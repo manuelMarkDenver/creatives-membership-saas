@@ -7,7 +7,8 @@ services:
     rootDir: backend
     # Migrations run at build time (the free plan has no preDeployCommand).
     # prisma migrate deploy only applies new migrations and never resets data.
-    buildCommand: npm ci && npx prisma generate && npm run build && npx prisma migrate deploy
+    # --include=dev: NODE_ENV=production would otherwise skip the Nest CLI and TypeScript.
+    buildCommand: npm ci --include=dev && npx prisma generate && npm run build && npx prisma migrate deploy
     startCommand: node dist/main
     healthCheckPath: /api/v1/health
     autoDeploy: true
