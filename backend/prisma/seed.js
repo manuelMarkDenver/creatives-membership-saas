@@ -6,6 +6,27 @@ const bcrypt = require('bcrypt');
 
 const prisma = new PrismaClient();
 
+// This seeder creates DEMO accounts whose passwords are written in this file (and the repo is
+// public), so it only runs against a local database. For a deliberate demo database (e.g. a Neon
+// "demo" branch), set ALLOW_DEMO_SEED=true and treat every seeded account as publicly known.
+// Create a real production admin with scripts/fix-admin-login.js instead.
+(function refuseNonLocalDatabase() {
+  const url = process.env.DIRECT_URL || process.env.DATABASE_URL || '';
+  let host = '';
+  try {
+    host = new URL(url).hostname;
+  } catch (_) {}
+  const localHosts = ['localhost', '127.0.0.1', '::1', 'postgres'];
+  const isLocal = localHosts.includes(host) && process.env.NODE_ENV !== 'production';
+  if (!isLocal && process.env.ALLOW_DEMO_SEED !== 'true') {
+    console.error(
+      `Refusing to seed demo data into "${host || 'unknown host'}": seed.js is for local development only.\n` +
+        'Set ALLOW_DEMO_SEED=true only for a throwaway demo database.',
+    );
+    process.exit(1);
+  }
+})();
+
 // Helper functions for generating realistic emergency contact data
 function generateEmergencyContactName() {
   const firstNames = [

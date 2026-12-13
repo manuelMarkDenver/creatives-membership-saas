@@ -1,6 +1,7 @@
 import { Injectable, CanActivate, ExecutionContext } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { Role } from '@prisma/client';
+import { hasAuthBypassHeader, isAuthBypassAllowed } from '../auth-bypass';
 
 @Injectable()
 export class RoleGuard implements CanActivate {
@@ -9,8 +10,8 @@ export class RoleGuard implements CanActivate {
   canActivate(context: ExecutionContext): boolean {
     const request = context.switchToHttp().getRequest();
 
-    // Check if auth was bypassed (for local testing)
-    if (request.headers['x-bypass-auth'] || request.headers['X-Bypass-Auth']) {
+    // Header-based bypass is for local development only (see auth-bypass.ts).
+    if (hasAuthBypassHeader(request) && isAuthBypassAllowed()) {
       return true;
     }
 

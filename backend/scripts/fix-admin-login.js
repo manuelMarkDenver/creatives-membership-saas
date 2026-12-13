@@ -7,7 +7,13 @@ async function fixAdminLogin() {
   console.log('🔍 Checking super admin user...\n');
 
   const superAdminEmail = process.env.SUPER_ADMIN_EMAIL || 'admin@creatives-saas.com';
-  const superAdminPassword = process.env.SUPER_ADMIN_PASSWORD || 'SuperAdmin123!';
+  const superAdminPassword = process.env.SUPER_ADMIN_PASSWORD;
+  if (!superAdminPassword || superAdminPassword.length < 12) {
+    console.error(
+      'Set SUPER_ADMIN_PASSWORD (12+ characters) and SUPER_ADMIN_EMAIL before running this script.',
+    );
+    process.exit(1);
+  }
 
   try {
     // Find the super admin user
@@ -35,7 +41,7 @@ async function fixAdminLogin() {
       console.log('✅ Super admin created successfully!\n');
       console.log('Login credentials:');
       console.log(`   Email: ${newSuperAdmin.email}`);
-      console.log(`   Password: ${superAdminPassword}`);
+      console.log('   Password: (the SUPER_ADMIN_PASSWORD you supplied)');
       console.log(`   Role: ${newSuperAdmin.role}\n`);
     } else {
       console.log('✅ Super admin found!\n');
@@ -66,14 +72,14 @@ async function fixAdminLogin() {
 
       // Check if password exists
       if (!superAdmin.password) {
-        console.log('⚠️  No password set. Setting default password...');
+        console.log('⚠️  No password set. Setting SUPER_ADMIN_PASSWORD...');
         updates.password = await bcrypt.hash(superAdminPassword, 12);
         needsUpdate = true;
       } else {
         // Verify if password is correct
         const isPasswordValid = await bcrypt.compare(superAdminPassword, superAdmin.password);
         if (!isPasswordValid) {
-          console.log('⚠️  Password mismatch detected. Resetting to default...');
+          console.log('⚠️  Password mismatch detected. Resetting to SUPER_ADMIN_PASSWORD...');
           updates.password = await bcrypt.hash(superAdminPassword, 12);
           needsUpdate = true;
         }
@@ -91,7 +97,7 @@ async function fixAdminLogin() {
 
       console.log('Login credentials:');
       console.log(`   Email: ${superAdminEmail}`);
-      console.log(`   Password: ${superAdminPassword}`);
+      console.log('   Password: (the SUPER_ADMIN_PASSWORD you supplied)');
       console.log(`   Role: SUPER_ADMIN\n`);
     }
 

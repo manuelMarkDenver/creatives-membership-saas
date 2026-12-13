@@ -7,6 +7,7 @@ import {
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthenticatedUser } from '../guard/rbac.guard';
 import { Role } from '@prisma/client';
+import { hasAuthBypassHeader, isAuthBypassAllowed } from './auth-bypass';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -15,8 +16,11 @@ export class AuthGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest();
 
-    // Check if auth was bypassed (for local testing)
-    if (request.headers['x-bypass-auth'] || request.headers['X-Bypass-Auth']) {
+    // Header-based bypass is for local development only (see auth-bypass.ts).
+    if (hasAuthBypassHeader(request)) {
+      if (!isAuthBypassAllowed()) {
+        throw new UnauthorizedException('Auth bypass is disabled');
+      }
       // Check for specific user email in bypass header
       const bypassUserEmail =
         request.headers['x-bypass-user'] ||

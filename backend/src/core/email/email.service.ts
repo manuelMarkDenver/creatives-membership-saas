@@ -3,6 +3,7 @@ import * as nodemailer from 'nodemailer';
 import { Injectable, Logger } from '@nestjs/common';
 import axios from 'axios';
 import { PrismaService } from '../prisma/prisma.service';
+import { defaultFromEmail } from './email-defaults';
 
 type EmailProvider = 'sendgrid' | 'resend' | 'mailgun' | 'brevo' | 'smtp';
 
@@ -175,7 +176,7 @@ export class EmailService {
     this.logger.log(`Token: ${token.substring(0, 50)}...`);
     this.logger.log('='.repeat(80) + '\n');
 
-    const fromEmail = process.env.EMAIL_FROM || 'noreply@gymbosslab.com';
+    const fromEmail = defaultFromEmail();
     const fromName = process.env.EMAIL_FROM_NAME || 'GymBossLab';
     const subject = 'Welcome to GymBossLab - Verify Your Email';
 
@@ -315,8 +316,7 @@ export class EmailService {
         processedHtml,
         processedText,
         this.settings?.fromEmail ||
-          process.env.EMAIL_FROM ||
-          'noreply@gymbosslab.com',
+          defaultFromEmail(),
         this.settings?.fromName || process.env.EMAIL_FROM_NAME || 'GymBossLab',
         'tenant_welcome',
         tenantId,
@@ -474,8 +474,7 @@ export class EmailService {
 
       const fromEmail =
         this.settings?.fromEmail ||
-        process.env.EMAIL_FROM ||
-        'noreply@gymbosslab.com';
+        defaultFromEmail();
       const fromName =
         this.settings?.fromName || process.env.EMAIL_FROM_NAME || 'GymBossLab';
 
@@ -592,8 +591,7 @@ export class EmailService {
 
         const fromEmail =
           this.settings?.fromEmail ||
-          process.env.EMAIL_FROM ||
-          'noreply@gymbosslab.com';
+          defaultFromEmail();
         const fromName =
           this.settings?.fromName ||
           process.env.EMAIL_FROM_NAME ||
@@ -647,8 +645,7 @@ export class EmailService {
 
           const fromEmail =
             this.settings?.fromEmail ||
-            process.env.EMAIL_FROM ||
-            'noreply@gymbosslab.com';
+            defaultFromEmail();
           const fromName =
             this.settings?.fromName ||
             process.env.EMAIL_FROM_NAME ||
@@ -767,8 +764,7 @@ export class EmailService {
 
       const fromEmail =
         this.settings?.fromEmail ||
-        process.env.EMAIL_FROM ||
-        'noreply@gymbosslab.com';
+        defaultFromEmail();
       const fromName =
         this.settings?.fromName || process.env.EMAIL_FROM_NAME || 'GymBossLab';
 
@@ -839,8 +835,7 @@ export class EmailService {
 
       const fromEmail =
         this.settings?.fromEmail ||
-        process.env.EMAIL_FROM ||
-        'noreply@gymbosslab.com';
+        defaultFromEmail();
       const fromName =
         this.settings?.fromName || process.env.EMAIL_FROM_NAME || 'GymBossLab';
 
@@ -926,8 +921,7 @@ export class EmailService {
 
       const fromEmail =
         this.settings?.fromEmail ||
-        process.env.EMAIL_FROM ||
-        'noreply@gymbosslab.com';
+        defaultFromEmail();
       const fromName =
         this.settings?.fromName ||
         process.env.EMAIL_FROM_NAME ||
@@ -1088,8 +1082,7 @@ export class EmailService {
 
       const fromEmail =
         this.settings?.fromEmail ||
-        process.env.EMAIL_FROM ||
-        'noreply@gymbosslab.com';
+        defaultFromEmail();
       const fromName =
         this.settings?.fromName || process.env.EMAIL_FROM_NAME || 'GymBossLab';
 
@@ -1308,7 +1301,7 @@ export class EmailService {
         </div>
         
         <div style="text-align: center; margin-top: 30px; color: #9ca3af; font-size: 13px;">
-          <p>Questions? Reply to this email or visit our <a href="https://gymbosslab.com/support" style="color: #8b5cf6;">support center</a>.</p>
+          <p>Questions? Just reply to this email.</p>
           <p style="margin-top: 10px;">Best regards,<br><strong>The GymBossLab Team</strong></p>
         </div>
       </body>

@@ -1,6 +1,5 @@
 import {
   Controller,
-  Get,
   Post,
   Body,
   Headers,
@@ -14,7 +13,6 @@ import { TerminalsService } from './terminals.service';
 import { TerminalAuthGuard } from './guards/terminal-auth.guard';
 import { AccessRateLimitGuard } from './guards/access-rate-limit.guard';
 import { CardAssignmentService } from './card-assignment.service';
-import { PrismaService } from '../../core/prisma/prisma.service';
 import {
   CheckAccessDto,
   CheckAccessResponseDto,
@@ -26,27 +24,7 @@ export class AccessController {
   constructor(
     private accessService: AccessService,
     private terminalsService: TerminalsService,
-    private prisma: PrismaService,
   ) {}
-
-  @Post('test')
-  async test() {
-    return { message: 'Access module is working' };
-  }
-
-  @Get('cards')
-  async getCards() {
-    const cards = await this.prisma.card.findMany({
-      include: { member: true },
-    });
-    return cards.map((c) => ({
-      uid: c.uid,
-      active: c.active,
-      memberName: c.member
-        ? `${c.member.firstName} ${c.member.lastName}`
-        : 'Unknown',
-    }));
-  }
 
   @Post('check')
   @UseGuards(TerminalAuthGuard, AccessRateLimitGuard)

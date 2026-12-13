@@ -52,16 +52,16 @@ export default function SystemSettingsPage() {
       smtpPort: 1025,
       smtpUser: '',
       smtpPassword: '',
-      fromEmail: 'noreply@gymbosslab.com',
+      fromEmail: 'noreply@localhost',
       fromName: 'GymBossLab',
       mailpitEnabled: true,
     },
     production: {
       smtpHost: 'smtp-relay.brevo.com',
       smtpPort: 587,
-      smtpUser: 'your-email@gymbosslab.com',
+      smtpUser: '',
       smtpPassword: '',
-      fromEmail: 'noreply@gymbosslab.com',
+      fromEmail: '',
       fromName: 'GymBossLab',
       mailpitEnabled: false,
     },
@@ -468,7 +468,7 @@ export default function SystemSettingsPage() {
                 value={emailForm.fromEmail}
                 onChange={(e) => setEmailForm(prev => ({ ...prev, fromEmail: e.target.value }))}
                 disabled={!editMode}
-                placeholder="noreply@gymbosslab.com"
+                placeholder="noreply@yourdomain.com"
               />
             </div>
             <div className="space-y-2">
@@ -573,7 +573,7 @@ export default function SystemSettingsPage() {
                   ...prev,
                   emails: e.target.value.split(',').map(email => email.trim()).filter(email => email)
                 }))}
-                placeholder="admin@gymbosslab.com, alerts@company.com"
+                placeholder="admin@yourdomain.com, alerts@company.com"
               />
               <p className="text-xs text-muted-foreground">
                 Comma-separated list of email addresses that will receive system notifications

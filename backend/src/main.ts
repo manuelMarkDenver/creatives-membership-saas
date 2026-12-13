@@ -4,6 +4,7 @@ import { ValidationPipe } from '@nestjs/common';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import * as https from 'https';
+import { isAuthBypassAllowed } from './core/auth/auth-bypass';
 async function bootstrap() {
   const isProduction = process.env.NODE_ENV === 'production';
   const PORT = process.env.PORT || 5000;
@@ -15,12 +16,13 @@ async function bootstrap() {
     allowedHeaders: [
       'Content-Type',
       'Authorization',
-      'x-bypass-auth',
-      'x-bypass-user',
       'x-tenant-id',
-      'x-user-email',
       'x-terminal-id-encoded',
       'x-terminal-secret-encoded',
+      // Auth-bypass headers are only accepted in local development.
+      ...(isAuthBypassAllowed()
+        ? ['x-bypass-auth', 'x-bypass-user', 'x-user-email']
+        : []),
     ],
     credentials: true,
   });

@@ -3,6 +3,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { RoleGuard } from '../auth/guards/role.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { defaultFromEmail } from './email-defaults';
 
 @Controller('admin/email-settings')
 @UseGuards(AuthGuard, RoleGuard)
@@ -19,7 +20,7 @@ export class EmailSettingsController {
         data: {
           smtpHost: 'localhost',
           smtpPort: 1025,
-          fromEmail: 'noreply@gymbosslab.com',
+          fromEmail: defaultFromEmail(),
           fromName: 'GymBossLab',
           mailpitEnabled: true,
         },
@@ -74,7 +75,7 @@ export class EmailSettingsController {
           smtpPort: data.smtpPort || 1025,
           smtpUser: data.smtpUser || null,
           smtpPassword: data.smtpPassword || null,
-          fromEmail: data.fromEmail || 'noreply@gymbosslab.com',
+          fromEmail: data.fromEmail || defaultFromEmail(),
           fromName: data.fromName || 'GymBossLab',
           brevoApiKey: data.brevoApiKey || null,
           mailpitEnabled:
