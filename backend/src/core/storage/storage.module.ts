@@ -1,6 +1,6 @@
 import { Module } from '@nestjs/common';
 import { ConfigModule } from '@nestjs/config';
-import { WasabiStorageService } from './wasabi-storage.service';
+import { R2StorageService } from './r2-storage.service';
 
 // Export a token for dependency injection
 export const STORAGE_PROVIDER = 'STORAGE_PROVIDER';
@@ -10,7 +10,7 @@ export const STORAGE_PROVIDER = 'STORAGE_PROVIDER';
   providers: [
     {
       provide: STORAGE_PROVIDER,
-      useClass: WasabiStorageService, // Switch to WasabiStorageService
+      useClass: R2StorageService, // Cloudflare R2 (private bucket, signed URLs)
     },
   ],
   exports: [STORAGE_PROVIDER],

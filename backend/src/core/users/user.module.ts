@@ -13,7 +13,7 @@ import { StorageModule } from '../storage/storage.module';
     NotificationsModule,
     TenantsModule,
     AuthModule,
-    StorageModule, // Now using Wasabi instead of Supabase
+    StorageModule, // Cloudflare R2
   ],
   controllers: [UsersController],
   providers: [UsersService],

@@ -41,20 +41,20 @@ services:
       - key: FRONTEND_URL
         value: https://frontend-manuelmarkdenvers-projects.vercel.app
 
-      # ── Email (Brevo) ─────────────────────────────────────────────────────
-      - key: BREVO_API_KEY
+      # ── Email (Resend) ────────────────────────────────────────────────────
+      - key: RESEND_API_KEY
         sync: false
       - key: EMAIL_FROM
-        sync: false   # a sender verified in Brevo
+        sync: false   # an address on a domain verified in Resend
       - key: EMAIL_FROM_NAME
         value: GymBossLab
 
-      # ── File storage (Wasabi) ─────────────────────────────────────────────
-      - key: WASABI_ACCESS_KEY_ID
-        sync: false
-      - key: WASABI_SECRET_ACCESS_KEY
-        sync: false
-      - key: WASABI_BUCKET_NAME
-        sync: false
-      - key: WASABI_REGION
+      # ── Member photos (Cloudflare R2, private bucket) ─────────────────────
+      - key: R2_ACCOUNT_ID
+        value: fa31dc473b22587636d1f7ee865ff004
+      - key: R2_BUCKET_NAME
+        value: gymbosslab-member-photos
+      - key: R2_ACCESS_KEY_ID
+        sync: false   # R2 API token scoped to gymbosslab-member-photos
+      - key: R2_SECRET_ACCESS_KEY
         sync: false

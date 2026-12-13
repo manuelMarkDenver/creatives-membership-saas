@@ -910,7 +910,7 @@ export class UsersService {
         mimeType: file.mimetype,
       });
 
-      // Upload to storage (Wasabi)
+      // Upload to storage (R2)
       const uploadResult = await this.storageService.uploadMemberPhoto(
         userId,
         user.tenantId!, // Use user's tenantId for organizing files
@@ -981,7 +981,7 @@ export class UsersService {
         };
       }
 
-      // Delete from storage (Wasabi)
+      // Delete from storage (R2)
       try {
         // Extract the path from the photoUrl or construct it
         const photoPath = this.storageService.extractPhotoPath?.(user.photoUrl);
