@@ -1712,11 +1712,16 @@ async function seedTestAccessData() {
   console.log(`   • SUPER_ADMIN card: 0000000001`);
 }
 
-main()
-  .catch((e) => {
-    console.error('❌ Error during seeding:', e);
-    process.exit(1);
-  })
-  .finally(async () => {
-    await prisma.$disconnect();
-  });
+// Run only when executed directly (npm run seed); seed-scenarios.js imports the email templates.
+if (require.main === module) {
+  main()
+    .catch((e) => {
+      console.error('❌ Error during seeding:', e);
+      process.exit(1);
+    })
+    .finally(async () => {
+      await prisma.$disconnect();
+    });
+}
+
+module.exports = { seedEmailTemplates };

@@ -9,3 +9,6 @@
 # Local credential files (never commit)
 /.secrets/
 .wrangler/
+
+# Real RFID card numbers for the scenario seeder
+backend/prisma/scenario-cards.local.json

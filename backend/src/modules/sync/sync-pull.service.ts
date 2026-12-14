@@ -102,6 +102,8 @@ export class SyncPullService {
       where: {
         tenantId,
         role: 'GYM_MEMBER',
+        // Owners and staff can have a member profile too; only real members (CLIENT users) go to devices.
+        user: { role: 'CLIENT' },
         // A full snapshot skips deleted members; an incremental one sends them as disabled.
         ...(since
           ? { OR: [{ updatedAt: { gt: since } }, { user: { updatedAt: { gt: since } } }] }

@@ -1,0 +1,8 @@
+{
+  "_readme": "Copy to scenario-cards.local.json (git-ignored). Map each real card number (as the USB reader types it) to a slot printed by npm run db:scenarios. Unmapped slots get made-up numbers.",
+  "0004453082": "mm-cebu/active",
+  "0004453083": "mm-cebu/expired",
+  "0004453084": "mm-mandaue/active",
+  "0004453085": "mm-cebu/daily",
+  "0004453086": "mm-cebu/available-1"
+}
