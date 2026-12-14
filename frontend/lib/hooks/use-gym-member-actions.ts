@@ -191,7 +191,7 @@ export function useRenewMembership() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ memberId, data }: { memberId: string; data: { days: number } }) =>
+    mutationFn: ({ memberId, data }: { memberId: string; data: { days: number; amount?: number } }) =>
       membersApi.renewMembership(memberId, data),
     onSuccess: (result, { memberId }) => {
       console.log('✅ RENEW MEMBERSHIP SUCCESS:', { result, memberId })

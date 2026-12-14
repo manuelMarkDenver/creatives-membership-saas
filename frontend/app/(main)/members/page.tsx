@@ -67,6 +67,7 @@ export default function MembersPage() {
   const [showRenewalModal, setShowRenewalModal] = useState(false)
   const [selectedMemberForAction, setSelectedMemberForAction] = useState<User | null>(null)
   const [renewalDays, setRenewalDays] = useState<number | null>(null)
+  const [renewalAmount, setRenewalAmount] = useState<string>('')
   const [showCustomRenewalInput, setShowCustomRenewalInput] = useState(false)
   const [reclaimInfo, setReclaimInfo] = useState<{ gymId: string; memberName: string; expiresAt: string } | null>(null)
   const [showReclaimModal, setShowReclaimModal] = useState(false)
@@ -205,12 +206,18 @@ export default function MembersPage() {
 
     const memberName = `${selectedMemberForAction.firstName} ${selectedMemberForAction.lastName}`
 
+    const amount = renewalAmount.trim() === '' ? undefined : Number(renewalAmount)
+    if (amount !== undefined && (!Number.isFinite(amount) || amount < 0)) {
+      toast.error('Enter the amount paid, or leave it empty to use the plan price')
+      return
+    }
+
     renewMembershipMutation.mutate({
       memberId: selectedMemberForAction.id,
-      data: { days: renewalDays }
+      data: { days: renewalDays, amount }
     }, {
       onSuccess: async (result) => {
-         toast.success(`Membership extended successfully for ${memberName}!\n${result.message}`, {
+         toast.success(`${memberName} renewed. ${result.message}`, {
           autoClose: 5000
         })
 
@@ -501,6 +508,9 @@ export default function MembersPage() {
                     }}
                       onRenewSubscription={(member: User) => {
                         setSelectedMemberForAction(member)
+                        const price = member.gymSubscriptions?.[0]?.price
+                        setRenewalAmount(price !== undefined && price !== null ? String(Number(price)) : '')
+                        setRenewalDays(30)
                         setShowRenewalModal(true)
                       }}
                        onAssignCard={(member: User) => {
@@ -631,10 +641,10 @@ export default function MembersPage() {
           <DialogHeader>
           <DialogTitle className="flex items-center gap-2">
             <Calendar className="h-5 w-5 text-blue-500" />
-            Extend Membership
+            Renew membership
           </DialogTitle>
           <DialogDescription>
-            Extend {selectedMemberForAction ? `${selectedMemberForAction.firstName} ${selectedMemberForAction.lastName}` : 'member'}'s membership using the same card
+            {selectedMemberForAction ? `${selectedMemberForAction.firstName} ${selectedMemberForAction.lastName}` : 'Member'} keeps the same card.
           </DialogDescription>
           </DialogHeader>
 
@@ -645,7 +655,15 @@ export default function MembersPage() {
                 <div className="p-3 bg-gray-50 rounded-md">
                   <p className="font-medium text-gray-900">{selectedMemberForAction.gymSubscriptions[0].gymMembershipPlan?.name}</p>
                   <p className="text-sm text-gray-700">₱{selectedMemberForAction.gymSubscriptions[0].price}</p>
-                  <p className="text-xs text-red-600">Expired: {new Date(selectedMemberForAction.gymSubscriptions[0].endDate).toLocaleDateString()}</p>
+                  {(() => {
+                    const end = new Date(selectedMemberForAction.gymSubscriptions[0].endDate)
+                    const expired = end.getTime() < Date.now()
+                    return (
+                      <p className={`text-xs ${expired ? 'text-red-600' : 'text-gray-600'}`}>
+                        {expired ? 'Expired' : 'Expires'}: {end.toLocaleDateString()}
+                      </p>
+                    )
+                  })()}
                 </div>
               </div>
             )}
@@ -653,7 +671,7 @@ export default function MembersPage() {
              <div className="space-y-2">
                <Label>Extension Period</Label>
                <p className="text-sm text-muted-foreground">
-                 Choose how many days to extend the membership
+                 Added to the current end date (or from today if it has lapsed)
                </p>
                 <div className="grid grid-cols-2 gap-2">
                   {[15, 30].map((days) => (
@@ -699,13 +717,32 @@ export default function MembersPage() {
                )}
              </div>
 
-            {renewalDays && (
-              <div className="p-3 bg-blue-50 border border-blue-200 rounded-md">
-                <p className="text-sm text-blue-800">
-                  <strong>Extension:</strong> {renewalDays} days from today
-                </p>
-              </div>
-            )}
+            <div className="space-y-2">
+              <Label htmlFor="renewalAmount">Amount paid (₱)</Label>
+              <Input
+                id="renewalAmount"
+                type="number"
+                min="0"
+                step="1"
+                inputMode="decimal"
+                value={renewalAmount}
+                onChange={(e) => setRenewalAmount(e.target.value)}
+                placeholder="Leave empty to use the plan price"
+              />
+            </div>
+
+            {renewalDays && (() => {
+              const currentEnd = selectedMemberForAction?.gymSubscriptions?.[0]?.endDate
+              const base = currentEnd && new Date(currentEnd).getTime() > Date.now() ? new Date(currentEnd) : new Date()
+              const newEnd = new Date(base.getTime() + renewalDays * 24 * 60 * 60 * 1000)
+              return (
+                <div className="p-3 bg-blue-50 border border-blue-200 rounded-md">
+                  <p className="text-sm text-blue-800">
+                    <strong>New end date:</strong> {newEnd.toLocaleDateString()} ({renewalDays} days)
+                  </p>
+                </div>
+              )
+            })()}
           </div>
 
           <DialogFooter className="flex gap-2">
@@ -722,7 +759,7 @@ export default function MembersPage() {
               onClick={handleRenewal}
             >
               <Calendar className="w-4 h-4 mr-2" />
-              {renewMembershipMutation.isPending ? 'Renewing...' : 'Renew Membership'}
+              {renewMembershipMutation.isPending ? 'Renewing...' : 'Renew'}
             </Button>
           </DialogFooter>
         </DialogContent>

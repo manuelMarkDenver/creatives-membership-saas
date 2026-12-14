@@ -575,14 +575,13 @@ export function MemberCard({
                }
                
                switch (memberStatus.displayStatus) {
+                 // Renew is the everyday action; Cancel lives in the Actions menu.
                  case 'ACTIVE':
-                   return 'Cancel Membership'
+                 case 'EXPIRING':
+                 case 'EXPIRED':
+                   return 'Renew'
                  case 'CANCELLED':
                    return 'Activate Member'
-                 case 'EXPIRED':
-                   return 'Renew Membership'
-                  case 'EXPIRING':
-                    return 'Cancel Membership'
                  case 'PENDING_CARD':
                    return 'Assign Card'
                  case 'NO_SUBSCRIPTION':
@@ -630,11 +629,9 @@ export function MemberCard({
                   case 'CANCELLED':
                     return () => openMemberActionModal('activate')
                   case 'EXPIRED':
+                  case 'EXPIRING':
+                  case 'ACTIVE':
                     return () => onRenewSubscription(member)
-                   case 'EXPIRING':
-                      return () => openMemberActionModal('cancel')
-                   case 'ACTIVE':
-                     return () => openMemberActionModal('cancel')
                   case 'NO_SUBSCRIPTION':
                     return () => openMemberActionModal('assign_plan')
                   case 'SUSPENDED':
@@ -672,15 +669,15 @@ export function MemberCard({
                  case 'PENDING_CARD':
                    return `${baseClasses} bg-purple-700 dark:bg-purple-400 text-white dark:text-black border-purple-700 dark:border-purple-400 hover:bg-purple-800 dark:hover:bg-purple-500 hover:border-purple-800 dark:hover:border-purple-500 hover:shadow-md`
                   case 'ACTIVE':
-                   return `${baseClasses} bg-orange-600 dark:bg-orange-500 text-white dark:text-black border-orange-600 dark:border-orange-500 hover:bg-orange-700 dark:hover:bg-orange-600 hover:border-orange-700 dark:hover:border-orange-600 hover:shadow-md`
+                   return `${baseClasses} bg-green-700 dark:bg-green-400 text-white dark:text-black border-green-700 dark:border-green-400 hover:bg-green-800 dark:hover:bg-green-500 hover:border-green-800 dark:hover:border-green-500 hover:shadow-md`
                 case 'CANCELLED':
                   return `${baseClasses} bg-orange-700 dark:bg-orange-400 text-white dark:text-black border-orange-700 dark:border-orange-400 hover:bg-orange-800 dark:hover:bg-orange-500 hover:border-orange-800 dark:hover:border-orange-500 hover:shadow-md`
                 case 'DELETED':
                   return `${baseClasses} bg-red-700 dark:bg-red-400 text-white dark:text-black border-red-700 dark:border-red-400 hover:bg-red-800 dark:hover:bg-red-500 hover:border-red-800 dark:hover:border-red-500 hover:shadow-md`
                case 'EXPIRED':
-                 return `${baseClasses} bg-red-700 dark:bg-red-400 text-white dark:text-black border-red-700 dark:border-red-400 hover:bg-red-800 dark:hover:bg-red-500 hover:border-red-800 dark:hover:border-red-500 hover:shadow-md`
+                 return `${baseClasses} bg-green-700 dark:bg-green-400 text-white dark:text-black border-green-700 dark:border-green-400 hover:bg-green-800 dark:hover:bg-green-500 hover:border-green-800 dark:hover:border-green-500 hover:shadow-md`
                  case 'EXPIRING':
-                   return `${baseClasses} bg-orange-600 dark:bg-orange-500 text-white dark:text-black border-orange-600 dark:border-orange-500 hover:bg-orange-700 dark:hover:bg-orange-600 hover:border-orange-700 dark:hover:border-orange-600 hover:shadow-md`
+                   return `${baseClasses} bg-green-700 dark:bg-green-400 text-white dark:text-black border-green-700 dark:border-green-400 hover:bg-green-800 dark:hover:bg-green-500 hover:border-green-800 dark:hover:border-green-500 hover:shadow-md`
                  case 'NO_SUBSCRIPTION':
                    return `${baseClasses} bg-blue-700 dark:bg-blue-400 text-white dark:text-black border-blue-700 dark:border-blue-400 hover:bg-blue-800 dark:hover:bg-blue-500 hover:border-blue-800 dark:hover:border-blue-500 hover:shadow-md`
                  case 'SUSPENDED':
@@ -790,7 +787,7 @@ export function MemberCard({
                   return (
                     <DropdownMenuItem 
                       className="text-purple-600"
-                      onClick={() => openMemberActionModal('renew')}
+                      onClick={() => onRenewSubscription(member)}
                     >
                       <RefreshCw className="mr-2 h-4 w-4" />
                       Renew Membership
