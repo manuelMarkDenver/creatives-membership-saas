@@ -1423,80 +1423,110 @@ export class GymMembersService {
     };
   }
 
-  async renewMembership(
-    memberId: string,
-    newEndDate: Date,
-    performedBy: string,
-  ) {
+  /**
+   * Renew for `days` days, starting where the current membership ends (or today if it has lapsed),
+   * and record the money as a payment. Creates a new subscription period rather than editing the old
+   * one, so history, revenue and the tablets (via sync) all see the renewal.
+   */
+  async renewMembership(memberId: string, days: number, amount: number | undefined, performedBy: string) {
     const member = await this.getMemberById(memberId);
+    const tenantId = member.tenantId!;
+    const DAY_MS = 24 * 60 * 60 * 1000;
 
-    // Check if member has an ACTIVE operational MONTHLY card
-    const activeCard = await this.prisma.card.findFirst({
-      where: {
-        memberId: memberId,
-        active: true,
-        type: 'MONTHLY',
-      },
+    const latest = await this.prisma.gymMemberSubscription.findFirst({
+      where: { memberId, tenantId },
+      orderBy: { endDate: 'desc' },
+      include: { gymMembershipPlan: true },
+    });
+    const currentActive = await this.prisma.gymMemberSubscription.findFirst({
+      where: { memberId, tenantId, status: 'ACTIVE' },
+      orderBy: { endDate: 'desc' },
     });
 
-    if (!activeCard) {
-      throw new BadRequestException(
-        'Member must have an active operational MONTHLY card',
-      );
-    }
+    const now = new Date();
+    const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
+    const startDate = currentActive && currentActive.endDate > today ? currentActive.endDate : today;
+    const endDate = new Date(startDate.getTime() + days * DAY_MS);
 
-    // Validate end_date is in the future
-    if (newEndDate <= new Date()) {
-      throw new BadRequestException('end_date must be in the future');
-    }
-
-    // Find the latest subscription (for renewal, we can extend expired subscriptions)
-    const latestSubscription =
-      await this.prisma.gymMemberSubscription.findFirst({
-        where: {
-          memberId: memberId,
-          tenantId: member.tenantId!,
+    // Keep the member's plan when there is one; otherwise a bookkeeping plan for this length.
+    const plan =
+      latest?.gymMembershipPlan ??
+      (await this.prisma.gymMembershipPlan.findFirst({
+        where: { tenantId, duration: days, deletedAt: null },
+        orderBy: { isActive: 'desc' },
+      })) ??
+      (await this.prisma.gymMembershipPlan.create({
+        data: {
+          tenantId,
+          name: `Front desk renewal (${days} days)`,
+          price: amount ?? 0,
+          duration: days,
+          type: 'CUSTOM',
+          isActive: false,
         },
-        orderBy: { endDate: 'desc' },
+      }));
+    const price = amount ?? Number(plan.price);
+
+    const subscription = await this.prisma.$transaction(async (tx) => {
+      const sub = await tx.gymMemberSubscription.create({
+        data: {
+          tenantId,
+          branchId: latest?.branchId ?? member.gymMemberProfile?.primaryBranchId ?? null,
+          memberId,
+          gymMembershipPlanId: plan.id,
+          status: 'ACTIVE',
+          startDate,
+          endDate,
+          price,
+          currency: 'PHP',
+          autoRenew: false,
+        },
       });
-
-    if (!latestSubscription) {
-      throw new BadRequestException(
-        'Member must have an existing subscription to renew',
-      );
-    }
-
-    // Get current endDate for audit
-    const currentEndDate = latestSubscription.endDate;
-
-    // Update the subscription endDate and status
-    await this.prisma.gymMemberSubscription.update({
-      where: { id: latestSubscription.id },
-      data: {
-        endDate: newEndDate,
-        status: 'ACTIVE', // Set status to ACTIVE since we're renewing/extending
-        updatedAt: new Date(),
-      },
+      await tx.customerTransaction.create({
+        data: {
+          tenantId,
+          customerId: memberId,
+          gymMemberSubscriptionId: sub.id,
+          businessType: 'gym',
+          transactionCategory: 'membership',
+          amount: price,
+          netAmount: price,
+          currency: 'PHP',
+          paymentMethod: 'cash',
+          transactionType: 'PAYMENT',
+          status: 'COMPLETED',
+          description: `Renewal: ${days} days`,
+          processedBy: performedBy,
+        },
+      });
+      await tx.gymMemberProfile.updateMany({
+        where: { userId: memberId, tenantId, status: { in: ['EXPIRED', 'INACTIVE', 'NO_SUBSCRIPTION'] } },
+        data: { status: 'ACTIVE' },
+      });
+      return sub;
     });
 
-    // Create audit log
     await this.createAuditLog({
       memberId,
       action: 'SUBSCRIPTION_RENEWED',
-      reason: 'Subscription extended via same-card renewal',
+      reason: `Renewed for ${days} days`,
       performedBy,
       metadata: {
-        oldEndDate: currentEndDate.toISOString(),
-        newEndDate: newEndDate.toISOString(),
-        subscriptionId: latestSubscription.id,
+        subscriptionId: subscription.id,
+        previousEndDate: currentActive?.endDate?.toISOString() ?? null,
+        newStartDate: startDate.toISOString(),
+        newEndDate: endDate.toISOString(),
+        amount: price,
       },
     });
 
     return {
       success: true,
-      message: 'Membership renewed successfully',
-      oldEndDate: currentEndDate,
-      newEndDate,
+      message: 'Membership renewed',
+      startDate,
+      newEndDate: endDate,
+      amount: price,
+      subscriptionId: subscription.id,
     };
   }
 

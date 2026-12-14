@@ -203,11 +203,12 @@ export class GymMembersController {
     );
   }
 
+  /** Renew from the current expiry (or today if lapsed) and record the amount paid. */
   @Post(':id/renew-membership')
   @RequiredRoles(Role.OWNER, Role.MANAGER, Role.STAFF)
   async renewMembership(
     @Param('id') id: string,
-    @Body() body: { days: number },
+    @Body() body: { days: number; amount?: number },
     @Req() req: RequestWithUser,
   ) {
     const performedBy = req.user?.id;
@@ -215,16 +216,16 @@ export class GymMembersController {
       throw new Error('User not authenticated');
     }
 
-    const days = body.days;
-    if (!days || days <= 0 || days > 365) {
-      throw new BadRequestException('days must be between 1 and 365');
+    const days = Number(body.days);
+    if (!Number.isInteger(days) || days <= 0 || days > 365) {
+      throw new BadRequestException('days must be a whole number between 1 and 365');
+    }
+    const amount = body.amount === undefined || body.amount === null ? undefined : Number(body.amount);
+    if (amount !== undefined && (!Number.isFinite(amount) || amount < 0 || amount > 1_000_000)) {
+      throw new BadRequestException('amount must be between 0 and 1,000,000');
     }
 
-    const newEndDate = new Date();
-    newEndDate.setDate(newEndDate.getDate() + days);
-    newEndDate.setHours(23, 59, 59, 999); // End of day
-
-    return this.gymMembersService.renewMembership(id, newEndDate, performedBy);
+    return this.gymMembersService.renewMembership(id, days, amount, performedBy);
   }
 
   @Post(':id/assign-card')

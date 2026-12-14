@@ -170,6 +170,11 @@ describe('Sync API (e2e)', () => {
     expect(profile).toMatchObject({ tenantId, primaryBranchId: branchA, accessLevel: 'SINGLE_BRANCH', cardStatus: 'ACTIVE', totalVisits: 1 });
     const subs = await prisma.gymMemberSubscription.findMany({ where: { memberId } });
     expect(subs).toHaveLength(1);
+    // The tablet renewal counts as money received, dated when it was paid.
+    const payments = await prisma.customerTransaction.findMany({ where: { customerId: memberId } });
+    expect(payments).toHaveLength(1);
+    expect(payments[0]).toMatchObject({ status: 'COMPLETED', gymMemberSubscriptionId: subs[0].id });
+    expect(Number(payments[0].amount)).toBe(1500);
     expect(subs[0].status).toBe('ACTIVE');
     expect(Math.round((subs[0].endDate.getTime() - subs[0].startDate.getTime()) / 86400000)).toBe(30);
     expect(await prisma.card.findUniqueOrThrow({ where: { uid: `A-${tenantId}-1` } })).toMatchObject({ memberId, active: true });
@@ -225,6 +230,7 @@ describe('Sync API (e2e)', () => {
     ]).expect(200);
     expect(res.body.rejected).toEqual([]);
     expect((await prisma.gymMemberSubscription.findFirstOrThrow({ where: { memberId } })).status).toBe('CANCELLED');
+    expect((await prisma.customerTransaction.findFirstOrThrow({ where: { customerId: memberId } })).status).toBe('CANCELLED');
     expect(await prisma.card.findUniqueOrThrow({ where: { uid: `A-${tenantId}-1` } })).toMatchObject({ active: false });
     expect((await prisma.gymMemberProfile.findUniqueOrThrow({ where: { userId: memberId } })).cardStatus).toBe('DISABLED');
 

@@ -319,6 +319,11 @@ export class SyncPushService {
           where: { id: subscriptionId },
           data: { status: 'CANCELLED', cancelledAt: new Date(), cancellationReason: 'Voided at front desk' },
         });
+        // The money didn't happen after all: take it out of revenue.
+        await tx.customerTransaction.updateMany({
+          where: { gymMemberSubscriptionId: subscriptionId, status: 'COMPLETED' },
+          data: { status: 'CANCELLED', notes: 'Voided at front desk' },
+        });
       }
       await tx.memberPayment.create({ data: ledger });
       return;
@@ -370,6 +375,26 @@ export class SyncPushService {
       select: { id: true },
     });
     await tx.memberPayment.create({ data: { ...ledger, subscriptionId: subscription.id } });
+    // Revenue counts transactions; date it when the money was taken at the front desk.
+    const amountPesos = new Prisma.Decimal(ledger.amountCents).div(100);
+    await tx.customerTransaction.create({
+      data: {
+        tenantId: ctx.tenantId,
+        customerId: profile.userId,
+        gymMemberSubscriptionId: subscription.id,
+        businessType: 'gym',
+        transactionCategory: 'membership',
+        amount: amountPesos,
+        netAmount: amountPesos,
+        currency: 'PHP',
+        paymentMethod: 'cash',
+        transactionType: 'PAYMENT',
+        status: 'COMPLETED',
+        description: `Renewal at the front desk tablet: ${ledger.durationDays} days`,
+        metadata: { source: 'device-sync', paymentId: ledger.id, terminalId: ctx.terminalId },
+        createdAt: ledger.paidAt,
+      },
+    });
     if (profile.status !== 'SUSPENDED' && profile.status !== 'ACTIVE') {
       await tx.gymMemberProfile.update({ where: { id: profile.id }, data: { status: 'ACTIVE' } });
     }

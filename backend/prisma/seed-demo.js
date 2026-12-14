@@ -171,11 +171,19 @@ async function main() {
         cardStatus: 'ACTIVE', cardUid: uid, cardAssignedAt: dateOnly(startOffset - 30), profileMetadata: { demo: true },
       },
     });
-    await prisma.gymMemberSubscription.create({
+    const sub = await prisma.gymMemberSubscription.create({
       data: {
         tenantId: tenant.id, branchId: branch.id, memberId: user.id, gymMembershipPlanId: plan.id,
         status: kind === 'expired' ? 'EXPIRED' : 'ACTIVE', startDate: dateOnly(startOffset), endDate: dateOnly(endOffset),
-        price: plan.price, currency: 'PHP', autoRenew: false,
+        price: plan.price, currency: 'PHP', autoRenew: false, createdAt: atDay(startOffset, 10),
+      },
+    });
+    // The payment, dated when it was paid (revenue counts payments).
+    await prisma.customerTransaction.create({
+      data: {
+        tenantId: tenant.id, customerId: user.id, gymMemberSubscriptionId: sub.id, amount: plan.price, netAmount: plan.price,
+        currency: 'PHP', paymentMethod: 'cash', transactionType: 'PAYMENT', status: 'COMPLETED',
+        description: `${plan.name} membership`, processedBy: desk.id, createdAt: atDay(startOffset, 10),
       },
     });
     await prisma.inventoryCard.create({ data: { uid, allocatedGymId: branch.id, status: 'ASSIGNED' } });

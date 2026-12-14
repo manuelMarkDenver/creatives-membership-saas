@@ -351,8 +351,8 @@ async function main() {
           },
         });
 
-        const sub = (startOffset, endOffset, subStatus) =>
-          prisma.gymMemberSubscription.create({
+        const sub = async (startOffset, endOffset, subStatus) => {
+          const created = await prisma.gymMemberSubscription.create({
             data: {
               tenantId: tenant.id,
               branchId: homeId,
@@ -362,9 +362,21 @@ async function main() {
               startDate: day(startOffset),
               endDate: day(endOffset),
               price: 1200,
+              createdAt: day(startOffset),
               ...(subStatus === 'CANCELLED' ? { cancelledAt: day(-1), cancellationReason: 'Scenario: cancelled' } : {}),
             },
           });
+          // The payment (revenue counts payments); a cancelled one doesn't count.
+          await prisma.customerTransaction.create({
+            data: {
+              tenantId: tenant.id, customerId: user.id, gymMemberSubscriptionId: created.id, amount: 1200, netAmount: 1200,
+              currency: 'PHP', paymentMethod: 'cash', transactionType: 'PAYMENT',
+              status: subStatus === 'CANCELLED' ? 'CANCELLED' : 'COMPLETED',
+              description: 'Monthly membership', createdAt: day(startOffset),
+            },
+          });
+          return created;
+        };
         const base = kind.startsWith('scope:') ? 'active' : kind;
         if (base === 'active' || base === 'suspended') await sub(-5, 25, 'ACTIVE');
         if (base === 'expiring') await sub(-28, 2, 'ACTIVE');

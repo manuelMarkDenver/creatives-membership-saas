@@ -136,8 +136,6 @@ export class GymAnalyticsService {
     const [
       currentTransactions,
       previousTransactions,
-      subscriptionRevenueDirect,
-      previousSubscriptionRevenueDirect,
       dailyRevenue,
       previousDailyRevenue,
       dailyEntryCount,
@@ -157,8 +155,6 @@ export class GymAnalyticsService {
         where: prevWhereClause,
         _sum: { amount: true },
       }),
-      this.getSubscriptionRevenueDirect(tenantId, start, end, query.branchId),
-      this.getSubscriptionRevenueDirect(tenantId, prevStart, prevEnd, query.branchId),
       this.getDailyRevenue(tenantId, start, end, query.branchId),
       this.getDailyRevenue(tenantId, prevStart, prevEnd, query.branchId),
       this.getDailyEntryCount(tenantId, start, end, query.branchId),
@@ -170,10 +166,11 @@ export class GymAnalyticsService {
       this.getActiveMemberCount(tenantId, query.branchId),
     ]);
 
-    // For v1: Use subscription prices directly if no transactions exist
-    const subscriptionRevenue = currentTransactions._sum.amount?.toNumber() || subscriptionRevenueDirect;
-    const previousSubscriptionRevenue =
-      previousTransactions._sum.amount?.toNumber() || previousSubscriptionRevenueDirect;
+    // Money received = completed payment transactions dated in the period. Every payment path writes one
+    // (new member, renewal on the web, renewal on a tablet via sync). Subscriptions "active during the
+    // period" are no longer used: they counted a quarterly plan again in each month it overlapped.
+    const subscriptionRevenue = currentTransactions._sum.amount?.toNumber() ?? 0;
+    const previousSubscriptionRevenue = previousTransactions._sum.amount?.toNumber() ?? 0;
     const totalDailyRevenue = dailyRevenue || 0;
     const previousDailyRevenueAmount = previousDailyRevenue || 0;
     
@@ -215,7 +212,6 @@ export class GymAnalyticsService {
       where: {
         tenantId,
         // Include subscriptions that were active during the time period
-        // (same logic as getSubscriptionRevenueDirect)
         OR: [
           {
             // Subscription started before period, ended after period
@@ -418,46 +414,6 @@ export class GymAnalyticsService {
       dto.percentage = totalAmount > 0 ? (data.amount / totalAmount) * 100 : 0;
       return dto;
     });
-  }
-
-  private async getSubscriptionRevenueDirect(
-    tenantId: string,
-    start: Date,
-    end: Date,
-    branchId?: string,
-  ): Promise<number> {
-    const whereClause: any = {
-      tenantId,
-      // Include subscriptions that were active during the time period
-      // (started before or during, and ended after or during)
-      OR: [
-        {
-          // Subscription started before period, ended after period
-          startDate: { lte: end },
-          endDate: { gte: start },
-        },
-        {
-          // Subscription started during period
-          startDate: {
-            gte: start,
-            lte: end,
-          },
-        },
-      ],
-      // Include ALL subscriptions regardless of status (cancelled members still paid)
-      // We'll filter out refunded transactions separately if needed
-    };
-
-    if (branchId) {
-      whereClause.branchId = branchId;
-    }
-
-    const result = await this.prisma.gymMemberSubscription.aggregate({
-      where: whereClause,
-      _sum: { price: true },
-    });
-
-    return result._sum.price?.toNumber() || 0;
   }
 
   private async getDailyRevenue(
