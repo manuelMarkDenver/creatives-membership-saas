@@ -23,6 +23,7 @@ describe('Sync API (e2e)', () => {
   let ownerId: string;
   let headers: Record<string, string>;
   const ownerEmail = `owner-${randomUUID()}@example.test`;
+  const adminEmail = `admin-${randomUUID()}@example.test`;
 
   const ev = (type: string, entityId: string, payload: any, createdAt = Date.now()) => ({
     id: randomUUID(),
@@ -60,6 +61,7 @@ describe('Sync API (e2e)', () => {
         data: { firstName: 'Olive', lastName: 'Owner', email: ownerEmail, role: 'OWNER', tenantId },
       })
     ).id;
+    await prisma.user.create({ data: { firstName: 'Sam', lastName: 'Super', email: adminEmail, role: 'SUPER_ADMIN' } });
     await prisma.inventoryCard.createMany({
       data: [
         { uid: `A-${tenantId}-1`, allocatedGymId: branchA },
@@ -113,7 +115,7 @@ describe('Sync API (e2e)', () => {
     const res = await pull().expect(200);
     const { changes, policy, hasMore } = res.body;
     expect(hasMore).toBe(false);
-    expect(policy).toEqual({ cooldownMs: 3000, maxOfflineMs: 72 * 3600 * 1000 });
+    expect(policy).toEqual({ cooldownMs: 3000, maxOfflineMs: 72 * 3600 * 1000, crossBranchEnabled: false });
     expect(changes.branches.map((b: any) => b.id).sort()).toEqual([branchA, branchB].sort());
     expect(changes.branches.find((b: any) => b.id === branchA).dailyWalkInAmountCents).toBe(15000);
     expect(changes.cards).toHaveLength(3);
@@ -163,7 +165,8 @@ describe('Sync API (e2e)', () => {
     expect(again.body.accepted).toEqual(events.map((e) => e.id));
 
     const profile = await prisma.gymMemberProfile.findUniqueOrThrow({ where: { userId: memberId } });
-    expect(profile).toMatchObject({ tenantId, primaryBranchId: branchA, accessLevel: 'ALL_BRANCHES', cardStatus: 'ACTIVE', totalVisits: 1 });
+    // The gym has no cross-branch add-on, so the device's 'ALL' is stored as home-branch only.
+    expect(profile).toMatchObject({ tenantId, primaryBranchId: branchA, accessLevel: 'SINGLE_BRANCH', cardStatus: 'ACTIVE', totalVisits: 1 });
     const subs = await prisma.gymMemberSubscription.findMany({ where: { memberId } });
     expect(subs).toHaveLength(1);
     expect(subs[0].status).toBe('ACTIVE');
@@ -197,10 +200,10 @@ describe('Sync API (e2e)', () => {
   it('incremental pull returns what changed, in the app shapes', async () => {
     const res = await pull(cursor).expect(200);
     const { changes, policy } = res.body;
-    expect(policy).toBeUndefined();
+    expect(policy).toEqual(expect.objectContaining({ crossBranchEnabled: false }));
     // Incremental pulls re-send the last few seconds (clock-skew overlap), so check inclusion.
     expect(changes.members).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: memberId, name: 'Juan Dela Cruz', homeBranchId: branchA, accessScope: 'ALL', disabled: false }),
+      expect.objectContaining({ id: memberId, name: 'Juan Dela Cruz', homeBranchId: branchA, accessScope: 'HOME', disabled: false }),
     ]));
     expect(changes.cards).toEqual(expect.arrayContaining([
       expect.objectContaining({ uid: `A-${tenantId}-1`, memberId, status: 'ASSIGNED', type: 'MONTHLY', branchId: branchA }),
@@ -248,5 +251,63 @@ describe('Sync API (e2e)', () => {
     // The device-made renewal's subscription is not duplicated as a synthetic payment.
     const subIds = (await prisma.memberPayment.findMany({ where: { subscriptionId: { not: null } } })).map((p) => p.subscriptionId);
     expect(res.body.changes.payments.filter((p: any) => subIds.includes(p.id))).toEqual([]);
+  });
+
+  it('cross-branch is a super-admin add-on; members follow their own scope only when it is on', async () => {
+    const toggle = (email: string, enabled: boolean) =>
+      request(app.getHttpServer())
+        .patch(`/api/v1/admin/tenants/${tenantId}/cross-branch`)
+        .set({ 'x-bypass-auth': 'true', 'x-bypass-user': email })
+        .send({ enabled });
+
+    await toggle(ownerEmail, true).expect(403); // owners can't buy the add-on themselves
+    const before = await pull(cursor).expect(200);
+
+    await toggle(adminEmail, true).expect(200);
+    // With the add-on on, the device can now give a member access to selected branches.
+    const now = Date.now();
+    const res = await push([
+      ev('MEMBER_UPSERTED', memberId, {
+        id: memberId, tenantId, homeBranchId: branchA, name: 'Juan Dela Cruz', phone: null,
+        accessScope: 'SELECTED', allowedBranchIds: [branchB], disabled: false, createdAt: now, updatedAt: now,
+      }),
+    ]).expect(200);
+    expect(res.body.rejected).toEqual([]);
+    expect((await prisma.gymMemberProfile.findUniqueOrThrow({ where: { userId: memberId } })).accessLevel).toBe('MULTI_BRANCH');
+
+    const on = await pull(before.body.nextCursor).expect(200);
+    expect(on.body.policy.crossBranchEnabled).toBe(true);
+    expect(on.body.changes.members).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: memberId, accessScope: 'SELECTED', allowedBranchIds: [branchB] })]),
+    );
+
+    // Switching the add-on off sends every member as home-only again on the next sync.
+    await toggle(adminEmail, false).expect(200);
+    const off = await pull(on.body.nextCursor).expect(200);
+    expect(off.body.policy.crossBranchEnabled).toBe(false);
+    expect(off.body.changes.members).toEqual(
+      expect.arrayContaining([expect.objectContaining({ id: memberId, accessScope: 'HOME', allowedBranchIds: [] })]),
+    );
+  });
+
+  it('owners set a member\'s branch access only when the add-on is on', async () => {
+    const asOwner = { 'x-bypass-auth': 'true', 'x-bypass-user': ownerEmail };
+    const setAccess = (body: any) =>
+      request(app.getHttpServer()).patch(`/api/v1/admin/members/${memberId}/branch-access`).set(asOwner).send(body);
+
+    // Add-on is off at this point (the previous test switched it off).
+    await setAccess({ scope: 'ALL' }).expect(400);
+    await setAccess({ scope: 'HOME' }).expect(200);
+
+    await request(app.getHttpServer())
+      .patch(`/api/v1/admin/tenants/${tenantId}/cross-branch`)
+      .set({ 'x-bypass-auth': 'true', 'x-bypass-user': adminEmail })
+      .send({ enabled: true })
+      .expect(200);
+    await setAccess({ scope: 'SELECTED', allowedBranchIds: [] }).expect(400);
+    await setAccess({ scope: 'SELECTED', allowedBranchIds: [branchB] }).expect(200);
+    const profile = await prisma.gymMemberProfile.findUniqueOrThrow({ where: { userId: memberId } });
+    expect(profile.accessLevel).toBe('MULTI_BRANCH');
+    expect((profile.profileMetadata as any).allowedBranchIds).toEqual([branchB]);
   });
 });

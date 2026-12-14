@@ -116,7 +116,7 @@ export class GymMembersService {
                 role: 'GYM_MEMBER',
                 status: 'ACTIVE',
                 primaryBranchId: branchId,
-                accessLevel: 'ALL_BRANCHES',
+                accessLevel: 'SINGLE_BRANCH',
                 cardStatus: 'NO_CARD',
                 joinedDate: new Date(),
               },
@@ -306,7 +306,7 @@ export class GymMembersService {
             role: 'GYM_MEMBER',
             status: 'ACTIVE',
             primaryBranchId: branch.id, // Set the primary branch
-            accessLevel: 'ALL_BRANCHES', // Default access level
+            accessLevel: 'SINGLE_BRANCH', // Cross-branch is opt-in (tenant add-on + per-member setting)
             cardStatus: 'PENDING_CARD', // Set card status for access control
             emergencyContactName: data.emergencyContactName,
             emergencyContactPhone: data.emergencyContactPhone,

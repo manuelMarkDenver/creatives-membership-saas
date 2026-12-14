@@ -222,8 +222,17 @@ export class SyncPushService {
       throw new Rejection('INVALID_EVENT', 'Malformed member');
     }
     const homeBranchId = await this.assertBranch(tx, ctx, m.homeBranchId);
-    const scope = m.accessScope === 'ALL' ? 'ALL_BRANCHES' : m.accessScope === 'SELECTED' ? 'MULTI_BRANCH' : 'SINGLE_BRANCH';
-    const allowed = Array.isArray(m.allowedBranchIds) ? m.allowedBranchIds.filter(isStr) : [];
+    const tenant = await tx.tenant.findUnique({ where: { id: ctx.tenantId }, select: { crossBranchAccessEnabled: true } });
+    // Without the cross-branch add-on, members are always stored as home-branch only.
+    const crossBranch = !!tenant?.crossBranchAccessEnabled;
+    const scope = !crossBranch
+      ? 'SINGLE_BRANCH'
+      : m.accessScope === 'ALL'
+        ? 'ALL_BRANCHES'
+        : m.accessScope === 'SELECTED'
+          ? 'MULTI_BRANCH'
+          : 'SINGLE_BRANCH';
+    const allowed = crossBranch && Array.isArray(m.allowedBranchIds) ? m.allowedBranchIds.filter(isStr) : [];
     if (allowed.length) {
       const found = await tx.branch.count({ where: { id: { in: allowed }, tenantId: ctx.tenantId } });
       if (found !== new Set(allowed).size) throw new Rejection('INVALID_EVENT', 'Allowed branch is not in this gym');

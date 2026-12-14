@@ -12,6 +12,9 @@ model Tenant {
   name                            String
   slug                            String                  @unique
   category                        BusinessCategory
+  /// Paid add-on, switched on by a super admin: members may be allowed into other branches.
+  /// Off = every member can only use their home branch, whatever their own access setting says.
+  crossBranchAccessEnabled        Boolean                 @default(false)
   status                          TenantStatus            @default(PENDING)
   logoUrl                         String?
   address                         String?
@@ -240,7 +243,7 @@ model GymMemberProfile {
   tenantId                 String
   externalMemberId         String?
   primaryBranchId          String?
-  accessLevel              BranchAccessLevel           @default(ALL_BRANCHES)
+  accessLevel              BranchAccessLevel           @default(SINGLE_BRANCH)
   role                     GymRole                     @default(GYM_MEMBER)
   status                   GymMemberSubscriptionStatus @default(ACTIVE)
   emergencyContactName     String?

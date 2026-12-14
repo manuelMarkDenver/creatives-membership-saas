@@ -8,6 +8,7 @@ import {
   HttpCode,
   NotFoundException,
   Param,
+  Patch,
   Post,
   Put,
   Query,
@@ -93,5 +94,95 @@ export class KioskPinAdminController {
     const user = await this.target(req, userId);
     await this.prisma.user.update({ where: { id: user.id }, data: { kioskPinHash: null } });
     return { success: true };
+  }
+}
+
+/**
+ * Cross-branch access is a paid add-on: only a super admin turns it on for a gym.
+ * Owners then choose, per member, which branches they may use.
+ */
+@Controller('admin/tenants')
+@UseGuards(AuthGuard, RBACGuard)
+export class CrossBranchAdminController {
+  constructor(private prisma: PrismaService) {}
+
+  @Get(':tenantId/cross-branch')
+  @RequiredRoles(Role.SUPER_ADMIN, Role.OWNER)
+  async get(@Req() req: any, @Param('tenantId') tenantId: string) {
+    if (req.user.role !== Role.SUPER_ADMIN && req.user.tenantId !== tenantId) {
+      throw new ForbiddenException('Not your gym');
+    }
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { crossBranchAccessEnabled: true },
+    });
+    if (!tenant) throw new NotFoundException('Gym not found');
+    return { enabled: tenant.crossBranchAccessEnabled };
+  }
+
+  @Patch(':tenantId/cross-branch')
+  @RequiredRoles(Role.SUPER_ADMIN)
+  async set(@Param('tenantId') tenantId: string, @Body() body: { enabled?: unknown }) {
+    if (typeof body?.enabled !== 'boolean') throw new BadRequestException('enabled must be true or false');
+    const enabled = body.enabled;
+    await this.prisma.$transaction([
+      this.prisma.tenant.update({ where: { id: tenantId }, data: { crossBranchAccessEnabled: enabled } }),
+      // Members' effective scope changes with the add-on: touch them so devices re-pull them.
+      this.prisma.gymMemberProfile.updateMany({ where: { tenantId }, data: { updatedAt: new Date() } }),
+    ]);
+    return { enabled };
+  }
+}
+
+/** Which branches a member may enter. Anything beyond the home branch needs the gym's cross-branch add-on. */
+@Controller('admin/members')
+@UseGuards(AuthGuard, RBACGuard)
+export class MemberBranchAccessController {
+  constructor(private prisma: PrismaService) {}
+
+  @Patch(':userId/branch-access')
+  @RequiredRoles(Role.SUPER_ADMIN, Role.OWNER)
+  async set(
+    @Req() req: any,
+    @Param('userId') userId: string,
+    @Body() body: { scope?: unknown; allowedBranchIds?: unknown },
+  ) {
+    const scope = body?.scope;
+    if (scope !== 'HOME' && scope !== 'ALL' && scope !== 'SELECTED') {
+      throw new BadRequestException('scope must be HOME, ALL or SELECTED');
+    }
+    const profile = await this.prisma.gymMemberProfile.findUnique({
+      where: { userId },
+      include: { tenant: { select: { crossBranchAccessEnabled: true } } },
+    });
+    if (!profile || profile.deletedAt) throw new NotFoundException('Member not found');
+    if (req.user.role !== Role.SUPER_ADMIN && req.user.tenantId !== profile.tenantId) {
+      throw new ForbiddenException('Member is not in your gym');
+    }
+    if (scope !== 'HOME' && !profile.tenant.crossBranchAccessEnabled) {
+      throw new BadRequestException('Cross-branch access is an add-on that is not enabled for this gym');
+    }
+
+    let allowed: string[] = [];
+    if (scope === 'SELECTED') {
+      allowed = Array.isArray(body.allowedBranchIds)
+        ? [...new Set(body.allowedBranchIds.filter((x): x is string => typeof x === 'string'))]
+        : [];
+      const found = await this.prisma.branch.count({
+        where: { id: { in: allowed }, tenantId: profile.tenantId, deletedAt: null },
+      });
+      if (allowed.length === 0 || found !== allowed.length) {
+        throw new BadRequestException('Pick one or more branches of this gym');
+      }
+    }
+
+    await this.prisma.gymMemberProfile.update({
+      where: { id: profile.id },
+      data: {
+        accessLevel: scope === 'ALL' ? 'ALL_BRANCHES' : scope === 'SELECTED' ? 'MULTI_BRANCH' : 'SINGLE_BRANCH',
+        profileMetadata: { ...((profile.profileMetadata as object) ?? {}), allowedBranchIds: allowed },
+      },
+    });
+    return { scope, allowedBranchIds: allowed };
   }
 }

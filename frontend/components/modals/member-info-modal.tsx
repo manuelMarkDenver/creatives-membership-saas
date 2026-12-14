@@ -46,6 +46,7 @@ import { gymMemberPhotosApi } from '@/lib/api/gym-member-photos'
 import { useBranchesByTenant } from '@/lib/hooks/use-branches'
 import { useProfile } from '@/lib/hooks/use-gym-users'
 import { BranchTransferModal } from './branch-transfer-modal'
+import { BranchAccessEditor } from '@/components/members/branch-access-editor'
 import { ChangePlanModal } from './change-plan-modal'
 import { RenewMembershipModal } from './renew-membership-modal'
 import { getDisplayName, splitName } from '@/lib/utils/member-helpers'
@@ -720,12 +721,7 @@ export function MemberInfoModal({
                            <div>
                              <span className="text-muted-foreground">Access Level:</span>
                              <div className="ml-2">
-                               <Badge variant="outline" className="text-xs">
-                                 {member.gymMemberProfile?.accessLevel === 'ALL_BRANCHES' ? 'All Branches' :
-                                  member.gymMemberProfile?.accessLevel === 'MULTI_BRANCH' ? 'Multiple Branches' :
-                                  member.gymMemberProfile?.accessLevel === 'SINGLE_BRANCH' ? 'Single Branch' :
-                                  'All Branches'}
-                               </Badge>
+                               <BranchAccessEditor member={member} />
                              </div>
                            </div>
                          </div>

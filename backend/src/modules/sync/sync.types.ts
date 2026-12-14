@@ -60,7 +60,15 @@ export type SyncStaff = {
   disabled: boolean;
 };
 
-export type AccessPolicy = { cooldownMs: number; maxOfflineMs: number };
+export type AccessPolicy = {
+  cooldownMs: number;
+  maxOfflineMs: number;
+  /**
+   * Tenant add-on. false = every member may only enter their home branch and a card only works at
+   * the branch it belongs to (card.branchId === device branch). true = a member's own accessScope applies.
+   */
+  crossBranchEnabled: boolean;
+};
 
 export type PullResult = {
   serverTime: number;
@@ -111,7 +119,7 @@ export type PushResult = {
 };
 
 export const MAX_PUSH_BATCH = 500;
-export const DEFAULT_POLICY: AccessPolicy = {
+export const DEFAULT_POLICY: Omit<AccessPolicy, 'crossBranchEnabled'> = {
   cooldownMs: 3_000,
   maxOfflineMs: 72 * 60 * 60 * 1000,
 };

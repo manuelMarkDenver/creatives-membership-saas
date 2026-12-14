@@ -48,6 +48,12 @@ export class SyncPullService {
     const full = sinceMs === null;
     const since = full ? undefined : new Date(sinceMs - CURSOR_OVERLAP_MS);
 
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { crossBranchAccessEnabled: true },
+    });
+    const crossBranchEnabled = !!tenant?.crossBranchAccessEnabled;
+
     const allBranches = await this.prisma.branch.findMany({
       where: { tenantId },
       select: { id: true, name: true, dailyWalkInAmount: true, isMainBranch: true, deletedAt: true, updatedAt: true },
@@ -70,7 +76,7 @@ export class SyncPullService {
       }));
 
     const [members, cards, payments, staff] = await Promise.all([
-      this.members(tenantId, since, fallbackBranchId),
+      this.members(tenantId, since, fallbackBranchId, crossBranchEnabled),
       this.cards(tenantId, branchIds, since),
       this.payments(tenantId, since, fallbackBranchId),
       this.staff(tenantId, since),
@@ -81,11 +87,17 @@ export class SyncPullService {
       nextCursor: encodeCursor(serverTime),
       hasMore: false,
       changes: { branches, staff, members, cards, payments },
-      ...(full ? { policy: DEFAULT_POLICY } : {}),
+      // Sent on every pull so turning the add-on on or off reaches devices on their next sync.
+      policy: { ...DEFAULT_POLICY, crossBranchEnabled },
     };
   }
 
-  private async members(tenantId: string, since: Date | undefined, fallbackBranchId: string): Promise<SyncMember[]> {
+  private async members(
+    tenantId: string,
+    since: Date | undefined,
+    fallbackBranchId: string,
+    crossBranchEnabled: boolean,
+  ): Promise<SyncMember[]> {
     const profiles = await this.prisma.gymMemberProfile.findMany({
       where: {
         tenantId,
@@ -103,8 +115,14 @@ export class SyncPullService {
       const allowed = Array.isArray(meta.allowedBranchIds)
         ? (meta.allowedBranchIds as unknown[]).filter((x): x is string => typeof x === 'string')
         : [];
-      const scope: AccessScope =
-        p.accessLevel === 'ALL_BRANCHES' ? 'ALL' : p.accessLevel === 'MULTI_BRANCH' ? 'SELECTED' : 'HOME';
+      // Without the cross-branch add-on every member is home-branch only, whatever is stored.
+      const scope: AccessScope = !crossBranchEnabled
+        ? 'HOME'
+        : p.accessLevel === 'ALL_BRANCHES'
+          ? 'ALL'
+          : p.accessLevel === 'MULTI_BRANCH'
+            ? 'SELECTED'
+            : 'HOME';
       return {
         id: p.userId,
         tenantId,

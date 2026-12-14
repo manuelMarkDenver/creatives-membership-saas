@@ -11,7 +11,7 @@ import { useProfile } from '@/lib/hooks/use-gym-users'
 import { useTenantContext } from '@/lib/providers/tenant-context'
 import { useQueryClient } from '@tanstack/react-query'
 import { Tenant, BusinessCategory } from '@/types'
-import { MoreHorizontal, Plus, Edit, Trash2, Crown, Gift, LogIn, ExternalLink, Building2, User, Palette, Settings, Copy, CheckCheck } from 'lucide-react'
+import { MoreHorizontal, Plus, Edit, Trash2, Crown, Gift, LogIn, ExternalLink, Building2, User, Palette, Settings, Copy, CheckCheck, Shuffle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Separator } from '@/components/ui/separator'
@@ -44,6 +44,7 @@ import {
 import CreateTenantForm from '@/components/forms/create-tenant-form'
 import { CreateTenantFormData } from '@/lib/schemas/tenant-schema'
 import { toast } from 'react-toastify'
+import { apiClient } from '@/lib/api/client'
 
 const businessCategories = [
   { value: 'GYM', label: 'Gym & Fitness' },
@@ -94,6 +95,18 @@ export default function TenantsPage() {
 
   // All hooks must be called before any conditional returns
   const queryClient = useQueryClient()
+
+  // Cross-branch access is a paid add-on: members may then be allowed into other branches.
+  const toggleCrossBranch = async (tenant: Tenant) => {
+    const enabled = !tenant.crossBranchAccessEnabled
+    try {
+      await apiClient.patch(`/admin/tenants/${tenant.id}/cross-branch`, { enabled })
+      toast.success(`Cross-branch add-on ${enabled ? 'enabled' : 'disabled'} for ${tenant.name}.`)
+      queryClient.invalidateQueries({ queryKey: ['tenants'] })
+    } catch {
+      toast.error('Failed to update the cross-branch add-on')
+    }
+  }
   const { data: tenantsData, isLoading } = useTenants()
   const createTenant = useCreateTenant()
   const deleteTenant = useDeleteTenant()
@@ -401,6 +414,10 @@ export default function TenantsPage() {
               <DropdownMenuItem onClick={() => openOverrideDialog(tenant)}>
                 <Gift className="mr-2 h-4 w-4" />
                 Free Branch Override
+              </DropdownMenuItem>
+              <DropdownMenuItem onClick={() => toggleCrossBranch(tenant)}>
+                <Shuffle className="mr-2 h-4 w-4" />
+                {tenant.crossBranchAccessEnabled ? 'Turn off cross-branch add-on' : 'Turn on cross-branch add-on'}
               </DropdownMenuItem>
               <DropdownMenuItem
                 onClick={() => handleDelete(tenant.id)}
