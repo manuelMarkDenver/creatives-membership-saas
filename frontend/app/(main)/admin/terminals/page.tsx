@@ -17,6 +17,15 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { Branch, Tenant } from '@/types'
 import { SearchableDropdown } from '@/components/ui/searchable-dropdown'
 
+const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1'
+
+/** The Android app's pairing format: {"v":1,"api":...,"terminalId":...,"secret":...}. */
+function pairingCode(result: { id?: string; terminalId?: string; secret?: string } | null): string {
+  const terminalId = result?.id ?? result?.terminalId
+  if (!terminalId || !result?.secret) return JSON.stringify(result, null, 2)
+  return JSON.stringify({ v: 1, api: API_BASE_URL, terminalId, secret: result.secret })
+}
+
 export default function AdminTerminalsPage() {
   const { data: profile } = useProfile()
   const [tenantId, setTenantId] = useState('')
@@ -281,11 +290,21 @@ export default function AdminTerminalsPage() {
       {createResult && (
         <Card>
           <CardHeader>
-            <CardTitle>Secret / Response</CardTitle>
-            <CardDescription>Copy the secret immediately; it won’t be shown again.</CardDescription>
+            <CardTitle>Pairing code</CardTitle>
+            <CardDescription>
+              Paste this into the GymBossLab Android app&apos;s setup screen. It contains the secret, which is
+              shown only once: copy it now, and don&apos;t share it.
+            </CardDescription>
           </CardHeader>
-          <CardContent>
-            <Textarea value={JSON.stringify(createResult, null, 2)} readOnly className="font-mono h-40" />
+          <CardContent className="space-y-3">
+            <Textarea value={pairingCode(createResult)} readOnly className="font-mono h-28" />
+            <Button
+              variant="outline"
+              size="sm"
+              onClick={() => navigator.clipboard?.writeText(pairingCode(createResult))}
+            >
+              Copy pairing code
+            </Button>
           </CardContent>
         </Card>
       )}

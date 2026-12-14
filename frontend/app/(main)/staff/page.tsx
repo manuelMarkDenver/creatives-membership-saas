@@ -23,7 +23,8 @@ import {
   Trash2,
   Globe,
   Building,
-  Building2
+  Building2,
+  KeyRound
 } from 'lucide-react'
 import {
   DropdownMenu,
@@ -34,6 +35,7 @@ import {
 import { User as UserType } from '@/types'
 import { BranchAssignmentBadge } from '@/components/ui/branch-assignment-badge'
 import { BranchAssignmentManager } from '@/components/branch-assignment-manager'
+import { KioskPinDialog } from '@/components/kiosk-pin-dialog'
 
 const roleConfig = {
   OWNER: { icon: Crown, color: 'text-amber-600', bg: 'bg-amber-100' },
@@ -47,6 +49,7 @@ export default function StaffPage() {
   const [filterRole, setFilterRole] = useState('ALL')
   const [selectedUser, setSelectedUser] = useState<any>(null)
   const [branchManagerOpen, setBranchManagerOpen] = useState(false)
+  const [pinUser, setPinUser] = useState<any>(null)
 
   const isSuperAdmin = profile?.role === 'SUPER_ADMIN'
   const isOwner = profile?.role === 'OWNER'
@@ -309,6 +312,12 @@ export default function StaffPage() {
                               Manage Branch Access
                             </DropdownMenuItem>
                           )}
+                          {canManageBranches && (
+                            <DropdownMenuItem onClick={() => setPinUser(staff)}>
+                              <KeyRound className="mr-2 h-4 w-4" />
+                              Set front-desk PIN
+                            </DropdownMenuItem>
+                          )}
                           <DropdownMenuItem className="text-red-600">
                             <Trash2 className="mr-2 h-4 w-4" />
                             Remove Staff
@@ -323,6 +332,10 @@ export default function StaffPage() {
           </div>
         </CardContent>
       </Card>
+
+      {pinUser && (
+        <KioskPinDialog user={pinUser} open={!!pinUser} onOpenChange={(o) => !o && setPinUser(null)} />
+      )}
 
       {/* Branch Assignment Manager */}
       {selectedUser && (
