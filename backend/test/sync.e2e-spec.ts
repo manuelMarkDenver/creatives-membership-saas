@@ -333,4 +333,21 @@ describe('Sync API (e2e)', () => {
     await request(app.getHttpServer()).post('/api/v1/access/terminals/ping').set(fresh).expect(201);
     headers = fresh;
   });
+
+  it('refuses a front-desk PIN already used by someone else in the gym', async () => {
+    const staffEmail = `staff-${randomUUID()}@example.test`;
+    const staff = await prisma.user.create({
+      data: { firstName: 'Fe', lastName: 'Desk', email: staffEmail, role: 'STAFF', tenantId },
+    });
+    const setPin = (userId: string, pin: string) =>
+      request(app.getHttpServer())
+        .put(`/api/v1/admin/staff/${userId}/kiosk-pin`)
+        .set({ 'x-bypass-auth': 'true', 'x-bypass-user': ownerEmail })
+        .send({ pin });
+
+    await setPin(staff.id, '2580').expect(409); // the owner's PIN (set earlier)
+    await setPin(staff.id, '4444').expect(200);
+    await setPin(ownerId, '4444').expect(409);
+    await setPin(ownerId, '2580').expect(200); // re-setting your own PIN is fine
+  });
 });

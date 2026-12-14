@@ -16,7 +16,9 @@
  * (git-ignored) and map your card numbers to slot names. The seeder prints every slot name.
  *
  * Local only: seed.js's guard refuses non-local databases (ALLOW_DEMO_SEED=true overrides).
- * All accounts use SEED_DEMO_PASSWORD (default below) and front-desk PIN SEED_DEMO_PIN; both are public demo values.
+ * All accounts use SEED_DEMO_PASSWORD (default below). Front-desk PINs are unique within each gym, because the
+ * tablet identifies the person and their role by PIN alone: owner 1111, manager 2222, front desk 333<n>
+ * (n = branch number). All are public demo values.
  */
 const path = require('path');
 const fs = require('fs');
@@ -29,7 +31,8 @@ const { seedEmailTemplates } = require('./seed'); // also runs seed.js's local-d
 const prisma = new PrismaClient();
 const DAY = 24 * 60 * 60 * 1000;
 const PASSWORD = process.env.SEED_DEMO_PASSWORD || 'Demo1234!';
-const PIN = process.env.SEED_DEMO_PIN || '1234';
+const PINS = { OWNER: '1111', MANAGER: '2222' };
+const staffPin = (branchIndex) => `333${branchIndex + 1}`; // unique per branch: 3331, 3332, 3333…
 const API_URL = process.env.SCENARIO_API_URL || 'http://localhost:5000/api/v1';
 
 // Same format as backend/src/modules/sync/kiosk-pin.ts.
@@ -146,7 +149,6 @@ async function main() {
   };
 
   const passwordHash = await bcrypt.hash(PASSWORD, 12);
-  const pinHash = hashPin(PIN);
   const report = { logins: [], cards: [], terminals: [] };
   let nameIdx = 0;
   const nextName = () => {
@@ -202,17 +204,34 @@ async function main() {
         emailVerified: true,
         initialPasswordSet: true,
         onboardingCompletedAt: new Date(),
-        kioskPinHash: pinHash,
+        kioskPinHash: hashPin(PINS.OWNER),
       },
     });
-    report.logins.push(['OWNER', owner.email, t.name]);
+    report.logins.push(['OWNER', owner.email, t.name, PINS.OWNER]);
+
+    // A manager per gym, so the tablet's role rules (owner vs manager vs front desk) can be tested.
+    const managerEmail = `manager@${t.slug.replace(/-/g, '')}.test`;
+    const manager = await prisma.user.create({
+      data: {
+        firstName: 'Mara',
+        lastName: 'Manager',
+        email: managerEmail,
+        password: passwordHash,
+        role: 'MANAGER',
+        tenantId: tenant.id,
+        emailVerified: true,
+        initialPasswordSet: true,
+        kioskPinHash: hashPin(PINS.MANAGER),
+      },
+    });
+    report.logins.push(['MANAGER', managerEmail, t.name, PINS.MANAGER]);
 
     const plan = await prisma.gymMembershipPlan.create({
       data: { tenantId: tenant.id, name: 'Monthly', price: 1200, duration: 30, type: 'MONTHLY', accessLevel: 'SINGLE_BRANCH' },
     });
 
     const branchIds = {};
-    for (const b of t.branches) {
+    for (const [bIndex, b] of t.branches.entries()) {
       const branch = await prisma.branch.create({
         data: { tenantId: tenant.id, name: b.name, isMainBranch: !!b.main, dailyWalkInAmount: b.walkIn },
       });
@@ -238,13 +257,16 @@ async function main() {
           tenantId: tenant.id,
           emailVerified: true,
           initialPasswordSet: true,
-          kioskPinHash: pinHash,
+          kioskPinHash: hashPin(staffPin(bIndex)),
         },
       });
       await prisma.gymUserBranch.create({
         data: { userId: staff.id, branchId: branch.id, tenantId: tenant.id, accessLevel: 'STAFF_ACCESS', isPrimary: true },
       });
-      report.logins.push(['STAFF', staffEmail, b.name]);
+      await prisma.gymUserBranch.create({
+        data: { userId: manager.id, branchId: branch.id, tenantId: tenant.id, accessLevel: 'MANAGER_ACCESS', isPrimary: !!b.main },
+      });
+      report.logins.push(['STAFF', staffEmail, b.name, staffPin(bIndex)]);
 
       // Terminal (tablet) for this branch, with a pairing code for the Android app.
       const secret = crypto.randomBytes(24).toString('base64url');
@@ -267,7 +289,7 @@ async function main() {
       }
       for (const [kind, type, expect] of [
         ['daily', 'DAILY', `walk-in: ALLOW + ₱${b.walkIn} charge, own branch only`],
-        ['admin', 'SUPER_ADMIN', 'opens admin mode (PIN), never entry'],
+        ['admin', 'SUPER_ADMIN', 'opens admin mode (then a staff PIN), never entry'],
       ]) {
         const slot = `${b.key}/${kind}`;
         const uid = uidFor(slot, tenantIndex);
@@ -369,8 +391,10 @@ async function main() {
   const pairingFile = path.join(secretsDir, 'scenario-pairing-codes.json');
   fs.writeFileSync(pairingFile, JSON.stringify(report.terminals, null, 2), { mode: 0o600 });
 
-  console.log('\n🔑 Logins (password for all: SEED_DEMO_PASSWORD, front-desk PIN for owners/staff: SEED_DEMO_PIN)');
-  for (const [role, email, where] of report.logins) console.log(`   ${role.padEnd(11)} ${email}${where ? `  (${where})` : ''}`);
+  console.log(`\n🔑 Logins (web password for all: ${PASSWORD}; tablet PIN per person)`);
+  for (const [role, email, where, pin] of report.logins) {
+    console.log(`   ${role.padEnd(11)} ${email.padEnd(40)} ${pin ? `PIN ${pin}` : '        '}${where ? `  (${where})` : ''}`);
+  }
   console.log('\n💳 Cards (slot → uid → what the door should do at the card\'s own branch)');
   for (const [slot, uid, what] of report.cards) console.log(`   ${slot.padEnd(28)} ${uid.padEnd(12)} ${what}`);
   console.log('\n📟 Tablet pairing codes (valid 7 days, one use each; or Admin → Terminals → Pair a tablet for a QR)');

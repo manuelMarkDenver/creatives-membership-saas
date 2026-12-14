@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Body,
   Controller,
   Delete,
@@ -20,7 +21,7 @@ import { AuthGuard } from '../../core/auth/auth.guard';
 import { AuthenticatedUser, RBACGuard, RequiredRoles } from '../../core/guard/rbac.guard';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { TerminalAuthGuard } from '../access/guards/terminal-auth.guard';
-import { hashKioskPin, isValidKioskPin } from './kiosk-pin';
+import { hashKioskPin, isValidKioskPin, verifyKioskPinAsync } from './kiosk-pin';
 import { SyncPullService } from './sync-pull.service';
 import { SyncPushService } from './sync-push.service';
 import { SyncRateLimitGuard } from './sync-rate-limit.guard';
@@ -84,6 +85,24 @@ export class KioskPinAdminController {
   async setPin(@Req() req: any, @Param('userId') userId: string, @Body() body: { pin?: unknown }) {
     if (!isValidKioskPin(body?.pin)) throw new BadRequestException('PIN must be 4 to 8 digits');
     const user = await this.target(req, userId);
+    // The tablet identifies the person (and their role) by PIN alone, so PINs must be unique within a gym.
+    if (user.tenantId) {
+      const others = await this.prisma.user.findMany({
+        where: {
+          tenantId: user.tenantId,
+          id: { not: user.id },
+          deletedAt: null,
+          kioskPinHash: { not: null },
+          role: { in: ['OWNER', 'MANAGER', 'STAFF'] },
+        },
+        select: { kioskPinHash: true },
+      });
+      for (const o of others) {
+        if (await verifyKioskPinAsync(body.pin, o.kioskPinHash!)) {
+          throw new ConflictException('That PIN is already in use by someone else in this gym. Choose another.');
+        }
+      }
+    }
     await this.prisma.user.update({ where: { id: user.id }, data: { kioskPinHash: hashKioskPin(body.pin) } });
     return { success: true };
   }
