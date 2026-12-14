@@ -5,3 +5,7 @@
 
 # Android app: separate repo (github.com/manuelMarkDenver/gymbosslab-access)
 /mobile/
+
+# Local credential files (never commit)
+/.secrets/
+.wrangler/
