@@ -77,8 +77,8 @@ services:
     container_name: creatives-saas-mailpit
     restart: unless-stopped
     ports:
-      - "1025:1025"  # SMTP port
-      - "8025:8025"  # Web UI port
+      - "1027:1025"  # SMTP port (1025 is used by Zentral's Mailpit)
+      - "8027:8025"  # Web UI port (8025 is used by Zentral's Mailpit)
     environment:
       MP_SMTP_AUTH_ACCEPT_ANY: 1
       MP_SMTP_AUTH_ALLOW_INSECURE: 1
