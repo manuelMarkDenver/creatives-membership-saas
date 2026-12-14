@@ -31,6 +31,7 @@ import { authApi } from "@/lib/api/client";
 import { type BusinessCategory } from "@/types";
 import { toast } from "react-toastify";
 import { loginPresetFor } from "@/lib/login-presets";
+import { APP_LOGO, APP_NAME } from "@/lib/branding";
 
 export default function LoginPage() {
   // Left-panel content: ?for=<preset> picks a niche, otherwise the default (gym).
@@ -192,12 +193,12 @@ export default function LoginPage() {
           <div>
             <div className="flex items-center gap-3 mb-4">
               <img
-                src="/gymbosslab-logo.jpeg"
-                alt="GymBossLab Logo"
+                src={APP_LOGO}
+                alt={`${APP_NAME} logo`}
                 className="w-12 h-12 rounded-xl shadow-xl object-cover"
               />
               <h2 className="text-2xl font-bold text-white drop-shadow-lg">
-                GymBossLab
+                {APP_NAME}
               </h2>
             </div>
           </div>
@@ -255,12 +256,12 @@ export default function LoginPage() {
           {/* Mobile Logo */}
           <div className="2xl:hidden text-center mb-2">
             <img
-              src="/gymbosslab-logo.jpeg"
-              alt="GymBossLab Logo"
+              src={APP_LOGO}
+              alt={`${APP_NAME} logo`}
               className="mx-auto w-14 h-14 rounded-2xl shadow-xl object-cover mb-3"
             />
             <h1 className="text-2xl sm:text-3xl font-bold bg-gradient-to-r from-pink-600 via-purple-600 to-orange-500 bg-clip-text text-transparent">
-              GymBossLab
+              {APP_NAME}
             </h1>
           </div>
 
@@ -613,7 +614,7 @@ export default function LoginPage() {
 
           {/* Footer */}
           <div className="text-center text-slate-500 dark:text-slate-400 text-sm">
-            <p>© 2025 GymBossLab. All rights reserved.</p>
+            <p>© {new Date().getFullYear()} {APP_NAME}. All rights reserved.</p>
           </div>
         </div>
       </div>
