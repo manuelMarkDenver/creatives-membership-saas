@@ -436,7 +436,7 @@ export class GymMembersService {
 
   // ========================================
   // NOTE: For basic user CRUD (read, update, delete, photo upload)
-  // use the Users controller at /users - it handles ALL user types (GYM_MEMBER, ECOM_CUSTOMER, etc.)
+  // use the Users controller at /users - it handles ALL user types (GYM_MEMBER, etc.)
   //
   // This service focuses ONLY on gym-specific business logic:
   // - Subscription management

@@ -1,8 +1,6 @@
 // Enums matching backend Prisma schema
 export enum BusinessCategory {
   GYM = 'GYM',
-  COFFEE_SHOP = 'COFFEE_SHOP',
-  ECOMMERCE = 'ECOMMERCE',
   OTHER = 'OTHER'
 }
 
@@ -24,25 +22,7 @@ export enum GymRole {
   GYM_MEMBER = 'GYM_MEMBER'
 }
 
-export enum CoffeeRole {
-  COFFEE_MANAGER = 'COFFEE_MANAGER',
-  BARISTA = 'BARISTA',
-  CASHIER = 'CASHIER',
-  BAKER = 'BAKER',
-  SHIFT_SUPERVISOR = 'SHIFT_SUPERVISOR',
-  COFFEE_CUSTOMER = 'COFFEE_CUSTOMER'
-}
 
-export enum EcommerceRole {
-  STORE_MANAGER = 'STORE_MANAGER',
-  PRODUCT_MANAGER = 'PRODUCT_MANAGER',
-  INVENTORY_MANAGER = 'INVENTORY_MANAGER',
-  CUSTOMER_SERVICE = 'CUSTOMER_SERVICE',
-  MARKETING_MANAGER = 'MARKETING_MANAGER',
-  FULFILLMENT_STAFF = 'FULFILLMENT_STAFF',
-  VENDOR = 'VENDOR',
-  ECOM_CUSTOMER = 'ECOM_CUSTOMER'
-}
 
 export enum AccessLevel {
   FULL_ACCESS = 'FULL_ACCESS',
@@ -148,7 +128,6 @@ export interface User {
   updatedAt: string
   userBranches?: UserBranch[]
   gymMemberProfile?: GymMemberProfile
-  coffeeCustomerProfile?: CoffeeCustomerProfile
   gymSubscriptions?: Array<{
     id: string
     status: string
@@ -298,17 +277,6 @@ export interface GymMemberProfile {
   updatedAt: string
 }
 
-export interface CoffeeCustomerProfile {
-  id: string
-  userId: string
-  user?: User
-  favoriteDrinks: string[]
-  dietaryPreferences?: string
-  loyaltyPoints: number
-  visitHistory?: any // JSON field for visit history
-  createdAt: string
-  updatedAt: string
-}
 
 // Legacy business-specific data types (for backward compatibility)
 export interface GymMemberData {
@@ -319,19 +287,7 @@ export interface GymMemberData {
   trainerId?: string
 }
 
-export interface CoffeeCustomerData {
-  loyaltyPoints: number
-  preferredDrink?: string
-  totalSpent: number
-  favoriteOrders: string[]
-}
 
-export interface EcommerceCustomerData {
-  totalOrders: number
-  lastPurchaseAt?: string
-  shippingAddresses: any[]
-  paymentMethods: any[]
-}
 
 // Form DTOs
 export interface CreateTenantDto {

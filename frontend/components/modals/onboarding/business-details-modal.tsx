@@ -169,12 +169,6 @@ export default function BusinessDetailsModal({
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value={BusinessCategory.GYM}>Gym & Fitness</SelectItem>
-                <SelectItem value={BusinessCategory.COFFEE_SHOP} disabled>
-                  Coffee Shop
-                </SelectItem>
-                <SelectItem value={BusinessCategory.ECOMMERCE} disabled>
-                  E-commerce
-                </SelectItem>
                 <SelectItem value={BusinessCategory.OTHER} disabled>
                   Other
                 </SelectItem>

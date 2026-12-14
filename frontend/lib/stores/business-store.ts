@@ -2,7 +2,7 @@ import { create } from 'zustand'
 import { devtools, persist } from 'zustand/middleware'
 
 // Types for multi-business architecture
-export type BusinessType = 'gym' | 'coffee' | 'ecommerce'
+export type BusinessType = 'gym'
 export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'MANAGER' | 'STAFF' | 'CLIENT'
 
 export interface BusinessContext {

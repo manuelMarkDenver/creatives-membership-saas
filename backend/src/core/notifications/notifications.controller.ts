@@ -68,7 +68,7 @@ export class NotificationsController {
       status: 'ok',
       service: 'notifications',
       providers: ['email', 'sms', 'push'],
-      businessTypes: ['GYM', 'COFFEE_SHOP', 'E_COMMERCE'],
+      businessTypes: ['GYM', 'OTHER'],
       notificationTypes: [
         'expired',
         'expiring_soon',

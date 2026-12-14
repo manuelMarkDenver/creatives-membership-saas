@@ -6,7 +6,7 @@ export interface NotificationData {
   email: string;
   phoneNumber?: string;
   tenantId: string;
-  businessType?: 'GYM' | 'COFFEE_SHOP' | 'E_COMMERCE';
+  businessType?: 'GYM' | 'OTHER';
   notificationType:
     | 'expired'
     | 'expiring_soon'
@@ -232,14 +232,6 @@ export class NotificationsService {
         return type === 'expired'
           ? `🏋️ Your Membership Has Expired - ${businessName}`
           : `⏰ Your Membership Is Expiring Soon - ${businessName}`;
-      case 'COFFEE_SHOP':
-        return type === 'expired'
-          ? `☕ Your Loyalty Card Has Expired - ${businessName}`
-          : `⏰ Your Loyalty Benefits Are Expiring - ${businessName}`;
-      case 'E_COMMERCE':
-        return type === 'expired'
-          ? `🛒 Your Account Benefits Have Expired - ${businessName}`
-          : `⏰ Your Premium Features Are Expiring - ${businessName}`;
       default:
         return type === 'expired'
           ? `Your Service Has Expired - ${businessName}`
@@ -279,10 +271,6 @@ export class NotificationsService {
     switch (data.businessType) {
       case 'GYM':
         return `Hi ${recipientName},\n\nYour ${template?.membershipType || 'membership'} has expired${template?.expirationDate ? ` on ${template.expirationDate}` : ''}. Please contact us to renew your membership and continue enjoying our facilities.\n\nBest regards,\nThe ${businessName} Team`;
-      case 'COFFEE_SHOP':
-        return `Hi ${recipientName},\n\nYour loyalty benefits have expired${template?.expirationDate ? ` on ${template.expirationDate}` : ''}. Visit us to renew and continue earning rewards on your favorite drinks!\n\nBest regards,\nThe ${businessName} Team`;
-      case 'E_COMMERCE':
-        return `Hi ${recipientName},\n\nYour premium account benefits have expired${template?.expirationDate ? ` on ${template.expirationDate}` : ''}. Renew now to continue enjoying exclusive discounts and features.\n\nBest regards,\nThe ${businessName} Team`;
       default:
         return `Hi ${recipientName},\n\nYour service has expired${template?.expirationDate ? ` on ${template.expirationDate}` : ''}. Please contact us to renew and continue using our services.\n\nBest regards,\nThe ${businessName} Team`;
     }
@@ -299,10 +287,6 @@ export class NotificationsService {
     switch (data.businessType) {
       case 'GYM':
         return `Hi ${recipientName},\n\nYour ${template?.membershipType || 'membership'} will expire in ${daysUntilExpiry} days${template?.expirationDate ? ` on ${template.expirationDate}` : ''}. Please renew to avoid any interruption to your fitness journey.\n\nBest regards,\nThe ${businessName} Team`;
-      case 'COFFEE_SHOP':
-        return `Hi ${recipientName},\n\nYour loyalty benefits will expire in ${daysUntilExpiry} days${template?.expirationDate ? ` on ${template.expirationDate}` : ''}. Don't miss out on your rewards - visit us soon!\n\nBest regards,\nThe ${businessName} Team`;
-      case 'E_COMMERCE':
-        return `Hi ${recipientName},\n\nYour premium features will expire in ${daysUntilExpiry} days${template?.expirationDate ? ` on ${template.expirationDate}` : ''}. Renew now to keep your exclusive benefits.\n\nBest regards,\nThe ${businessName} Team`;
       default:
         return `Hi ${recipientName},\n\nYour service will expire in ${daysUntilExpiry} days${template?.expirationDate ? ` on ${template.expirationDate}` : ''}. Please renew to continue using our services.\n\nBest regards,\nThe ${businessName} Team`;
     }
@@ -316,10 +300,6 @@ export class NotificationsService {
     switch (data.businessType) {
       case 'GYM':
         return `Hi ${recipientName},\n\nWelcome to ${businessName}! We're excited to have you as a member and look forward to supporting your fitness goals.\n\nEnjoy your workouts!\nThe ${businessName} Team`;
-      case 'COFFEE_SHOP':
-        return `Hi ${recipientName},\n\nWelcome to ${businessName}! We're thrilled to have you join our community of coffee lovers. Your loyalty journey starts now!\n\nEnjoy your first cup on us!\nThe ${businessName} Team`;
-      case 'E_COMMERCE':
-        return `Hi ${recipientName},\n\nWelcome to ${businessName}! Thank you for joining us. We're excited to help you discover amazing products and exclusive deals.\n\nHappy shopping!\nThe ${businessName} Team`;
       default:
         return `Hi ${recipientName},\n\nWelcome to ${businessName}! We're excited to have you with us and look forward to serving you.\n\nBest regards,\nThe ${businessName} Team`;
     }
@@ -418,10 +398,6 @@ export class NotificationsService {
     switch (businessType) {
       case 'GYM':
         return 'membership';
-      case 'COFFEE_SHOP':
-        return 'loyalty benefits';
-      case 'E_COMMERCE':
-        return 'premium features';
       default:
         return 'service';
     }

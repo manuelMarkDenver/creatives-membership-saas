@@ -48,8 +48,6 @@ import { apiClient } from '@/lib/api/client'
 
 const businessCategories = [
   { value: 'GYM', label: 'Gym & Fitness' },
-  { value: 'COFFEE_SHOP', label: 'Coffee Shop' },
-  { value: 'ECOMMERCE', label: 'E-commerce' },
   { value: 'OTHER', label: 'Other' },
 ]
 

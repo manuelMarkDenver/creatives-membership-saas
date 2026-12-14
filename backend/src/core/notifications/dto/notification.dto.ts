@@ -23,9 +23,9 @@ export class NotificationDataDto {
   @IsString()
   tenantId: string;
 
-  @IsEnum(['GYM', 'COFFEE_SHOP', 'E_COMMERCE'])
+  @IsEnum(['GYM', 'OTHER'])
   @IsOptional()
-  businessType?: 'GYM' | 'COFFEE_SHOP' | 'E_COMMERCE';
+  businessType?: 'GYM' | 'OTHER';
 
   @IsEnum([
     'expired',
@@ -82,9 +82,9 @@ export class SendNotificationDto {
   @IsString()
   tenantId: string;
 
-  @IsEnum(['GYM', 'COFFEE_SHOP', 'E_COMMERCE'])
+  @IsEnum(['GYM', 'OTHER'])
   @IsOptional()
-  businessType?: 'GYM' | 'COFFEE_SHOP' | 'E_COMMERCE';
+  businessType?: 'GYM' | 'OTHER';
 
   @IsEnum([
     'expired',

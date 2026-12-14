@@ -261,7 +261,7 @@ export default function MembersPage() {
   const isLoading = isSuperAdmin ? isLoadingSystemMembers : isLoadingTenantMembers
   const error = isSuperAdmin ? systemMembersError : tenantMembersError
   const rawMembers = isSuperAdmin ? 
-    (systemMemberStats?.members || []).filter(m => ['CLIENT', 'ECOM_CUSTOMER', 'COFFEE_CUSTOMER'].includes(m.role)) :
+    (systemMemberStats?.members || []).filter(m => m.role === 'CLIENT') :
     (membersData || []).filter((m: any) => m.role === 'CLIENT') // Filter for CLIENT role users only
   
   // Apply branch filtering to ensure consistency between stats and displayed members

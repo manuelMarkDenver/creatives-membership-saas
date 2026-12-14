@@ -42,7 +42,6 @@ model Tenant {
   authEvents                      AuthEvent[]
   branches                        Branch[]
   businessUnits                   BusinessUnit[]
-  coffeeCustomerProfiles          CoffeeCustomerProfile[]
   customerTransactions            CustomerTransaction[]
   emailLogs                       EmailLog[]
   emailTemplates                  EmailTemplate[]
@@ -201,7 +200,6 @@ model User {
   createdBranches           Branch[]                  @relation("BranchCreatedBy")
   deletedBranches           Branch[]                  @relation("BranchDeletedBy")
   cards                     Card[]
-  coffeeCustomerProfile     CoffeeCustomerProfile?
   customerTransactions      CustomerTransaction[]     @relation("CustomerTransactions")
   processedTransactions     CustomerTransaction[]     @relation("ProcessedTransactions")
   eventActors               Event[]                   @relation("EventActors")
@@ -282,24 +280,6 @@ model GymMemberProfile {
   user                     User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, externalMemberId])
-  @@index([tenantId])
-}
-
-model CoffeeCustomerProfile {
-  id                 String     @id @default(uuid())
-  userId             String     @unique
-  tenantId           String
-  role               CoffeeRole @default(COFFEE_CUSTOMER)
-  status             String     @default("active")
-  favoriteDrinks     String[]
-  dietaryPreferences String?
-  loyaltyPoints      Int        @default(0)
-  visitHistory       Json?
-  createdAt          DateTime   @default(now())
-  updatedAt          DateTime   @updatedAt
-  tenant             Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  user               User       @relation(fields: [userId], references: [id], onDelete: Cascade)
-
   @@index([tenantId])
 }
 
@@ -687,8 +667,6 @@ model AuthEvent {
 
 enum BusinessCategory {
   GYM
-  COFFEE_SHOP
-  ECOMMERCE
   OTHER
 }
 
@@ -713,26 +691,6 @@ enum GymRole {
   GYM_FRONT_DESK
   GYM_MAINTENANCE
   GYM_MEMBER
-}
-
-enum CoffeeRole {
-  COFFEE_MANAGER
-  BARISTA
-  CASHIER
-  BAKER
-  SHIFT_SUPERVISOR
-  COFFEE_CUSTOMER
-}
-
-enum EcommerceRole {
-  STORE_MANAGER
-  PRODUCT_MANAGER
-  INVENTORY_MANAGER
-  CUSTOMER_SERVICE
-  MARKETING_MANAGER
-  FULFILLMENT_STAFF
-  VENDOR
-  ECOM_CUSTOMER
 }
 
 enum AccessLevel {

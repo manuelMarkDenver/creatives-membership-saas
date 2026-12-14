@@ -520,12 +520,6 @@ export default function LoginPage() {
                           </SelectTrigger>
                           <SelectContent>
                             <SelectItem value="GYM">Gym & Fitness</SelectItem>
-                            <SelectItem value="COFFEE_SHOP" disabled>
-                              Coffee Shop
-                            </SelectItem>
-                            <SelectItem value="ECOMMERCE" disabled>
-                              E-commerce
-                            </SelectItem>
                             <SelectItem value="OTHER" disabled>
                               Other
                             </SelectItem>

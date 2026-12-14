@@ -71,7 +71,7 @@ export default function StaffPage() {
     allStaff = systemStaffData?.staff || []
   } else {
     allStaff = (tenantStaffData || []).filter((user: UserType) => 
-      ['OWNER', 'MANAGER', 'STAFF', 'GYM_TRAINER', 'GYM_NUTRITIONIST', 'GYM_FRONT_DESK', 'GYM_MAINTENANCE', 'STORE_MANAGER', 'PRODUCT_MANAGER', 'INVENTORY_MANAGER', 'CUSTOMER_SERVICE', 'MARKETING_MANAGER', 'FULFILLMENT_STAFF', 'COFFEE_MANAGER', 'BARISTA', 'CASHIER', 'BAKER', 'SHIFT_SUPERVISOR'].includes(user.role)
+      ['OWNER', 'MANAGER', 'STAFF', 'GYM_TRAINER', 'GYM_NUTRITIONIST', 'GYM_FRONT_DESK', 'GYM_MAINTENANCE'].includes(user.role)
     )
   }
 
