@@ -2,3 +2,6 @@
 .vercel
 .env*
 .neon
+
+# Android app: separate repo (github.com/manuelMarkDenver/gymbosslab-access)
+/mobile/
