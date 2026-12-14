@@ -18,6 +18,7 @@ import { BusinessUnitsModule } from './modules/business-units/business-units.mod
 import { SystemSettingsModule } from './core/system-settings/system-settings.module';
 import { EmailModule } from './core/email/email.module';
 import { AccessModule } from './modules/access/access.module';
+import { SyncModule } from './modules/sync/sync.module';
 import { DailyModule } from './modules/daily/daily.module';
 
 @Module({
@@ -40,6 +41,7 @@ import { DailyModule } from './modules/daily/daily.module';
     SystemSettingsModule,
     EmailModule,
     AccessModule,
+    SyncModule,
     DailyModule,
   ],
   controllers: [AppController],

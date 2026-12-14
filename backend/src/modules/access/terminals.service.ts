@@ -238,6 +238,8 @@ export class TerminalsService {
       name: terminal.name,
       gymId: terminal.gymId,
       gymName: terminal.gym.name,
+      tenantId: terminal.tenantId ?? terminal.gym.tenantId,
+      serverTime: Date.now(),
     };
   }
 }

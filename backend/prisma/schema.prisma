@@ -190,6 +190,8 @@ model User {
   emailVerificationExpiry   DateTime?
   emailVerifiedAt           DateTime?
   googleId                  String?                   @unique
+  /// Front-desk PIN for the Android app's admin mode: "pbkdf2-sha256$<iterations>$<saltB64>$<hashB64>".
+  kioskPinHash              String?
   authProvider              AuthProvider              @default(LOCAL)
   onboardingCompletedAt     DateTime?
   authEvents                AuthEvent[]
@@ -595,16 +597,16 @@ model InventoryCard {
 }
 
 model Card {
-  uid             String   @id
-  gymId           String
-  type            CardType @default(MONTHLY)
-  memberId        String?
-  active          Boolean  @default(true)
-  isReclaimPending Boolean @default(false)
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @updatedAt
-  gym             Branch   @relation(fields: [gymId], references: [id], onDelete: Cascade)
-  member          User?    @relation(fields: [memberId], references: [id])
+  uid              String   @id
+  gymId            String
+  type             CardType @default(MONTHLY)
+  memberId         String?
+  active           Boolean  @default(true)
+  isReclaimPending Boolean  @default(false)
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+  gym              Branch   @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member           User?    @relation(fields: [memberId], references: [id])
 
   @@index([gymId, uid])
 }
@@ -655,8 +657,8 @@ model DailyEntry {
   voidReason     String?
   createdAt      DateTime         @default(now())
 
-  gym            Branch           @relation(fields: [gymId], references: [id], onDelete: Cascade)
-  terminal       Terminal?        @relation(fields: [terminalId], references: [id], onDelete: SetNull)
+  gym      Branch    @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  terminal Terminal? @relation(fields: [terminalId], references: [id], onDelete: SetNull)
 
   @@index([gymId, occurredAt])
   @@index([cardUid, occurredAt])
@@ -892,4 +894,42 @@ enum AssignmentPurpose {
 enum AuthProvider {
   LOCAL
   GOOGLE
+}
+
+/// Append-only membership payments recorded on the Android app (offline-first).
+/// A RENEWAL also creates a GymMemberSubscription (subscriptionId) so the web admin
+/// and the server tap engine see it; a VOID cancels that subscription.
+model MemberPayment {
+  id               String   @id
+  tenantId         String
+  memberId         String
+  branchId         String
+  terminalId       String?
+  kind             String
+  durationDays     Int
+  amountCents      Int
+  paidAt           DateTime
+  voidsPaymentId   String?
+  createdByStaffId String?
+  subscriptionId   String?  @unique
+  createdAt        DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+  @@index([memberId])
+}
+
+/// One row per event pushed by a device; makes /sync/push idempotent on the device's event id.
+model SyncEvent {
+  id         String   @id
+  tenantId   String
+  terminalId String
+  type       String
+  entityId   String
+  status     String
+  code       String?
+  message    String?
+  occurredAt DateTime
+  receivedAt DateTime @default(now())
+
+  @@index([tenantId, receivedAt])
 }

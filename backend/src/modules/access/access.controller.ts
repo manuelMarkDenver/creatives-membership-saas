@@ -45,6 +45,8 @@ export class AccessController {
       name: terminal.name,
       gymId: terminal.gymId,
       gymName: terminal.gym.name,
+      tenantId: terminal.tenantId ?? terminal.gym.tenantId,
+      serverTime: Date.now(),
     };
   }
 }

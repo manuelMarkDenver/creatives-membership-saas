@@ -1,0 +1,253 @@
+import { Injectable } from '@nestjs/common';
+import { PrismaService } from '../../core/prisma/prisma.service';
+import {
+  AccessScope,
+  CardStatus,
+  CardType,
+  DEFAULT_POLICY,
+  PullResult,
+  SyncCard,
+  SyncMember,
+  SyncPayment,
+  SyncStaff,
+} from './sync.types';
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+// Re-send rows changed slightly before the cursor: guards against clock skew between
+// app instances and the database. Duplicates are harmless (the device upserts).
+const CURSOR_OVERLAP_MS = 5_000;
+const STAFF_ROLES = ['OWNER', 'MANAGER', 'STAFF'] as const;
+
+export function encodeCursor(serverTimeMs: number): string {
+  return Buffer.from(JSON.stringify({ v: 1, t: serverTimeMs })).toString('base64url');
+}
+
+export function decodeCursor(cursor: string | null | undefined): number | null {
+  if (!cursor) return null;
+  try {
+    const d = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+    return d?.v === 1 && typeof d.t === 'number' ? d.t : null;
+  } catch {
+    return null;
+  }
+}
+
+const ms = (d: Date | null | undefined) => (d ? d.getTime() : 0);
+
+@Injectable()
+export class SyncPullService {
+  constructor(private prisma: PrismaService) {}
+
+  /**
+   * Everything in the terminal's tenant changed since `cursor` (null = full snapshot).
+   * v1 returns one page: a small gym's whole dataset fits comfortably.
+   */
+  async pull(tenantId: string, cursor: string | null): Promise<PullResult> {
+    const serverTime = Date.now();
+    const sinceMs = decodeCursor(cursor);
+    const full = sinceMs === null;
+    const since = full ? undefined : new Date(sinceMs - CURSOR_OVERLAP_MS);
+
+    const allBranches = await this.prisma.branch.findMany({
+      where: { tenantId },
+      select: { id: true, name: true, dailyWalkInAmount: true, isMainBranch: true, deletedAt: true, updatedAt: true },
+      orderBy: { createdAt: 'asc' },
+    });
+    const branchIds = allBranches.map((b) => b.id);
+    const fallbackBranchId =
+      allBranches.find((b) => b.isMainBranch && !b.deletedAt)?.id ??
+      allBranches.find((b) => !b.deletedAt)?.id ??
+      '';
+
+    const branches = allBranches
+      .filter((b) => !b.deletedAt && (full || b.updatedAt > since!))
+      .map((b) => ({
+        id: b.id,
+        tenantId,
+        name: b.name,
+        // Stored in whole pesos; the app works in centavos.
+        dailyWalkInAmountCents: b.dailyWalkInAmount * 100,
+      }));
+
+    const [members, cards, payments, staff] = await Promise.all([
+      this.members(tenantId, since, fallbackBranchId),
+      this.cards(tenantId, branchIds, since),
+      this.payments(tenantId, since, fallbackBranchId),
+      this.staff(tenantId, since),
+    ]);
+
+    return {
+      serverTime,
+      nextCursor: encodeCursor(serverTime),
+      hasMore: false,
+      changes: { branches, staff, members, cards, payments },
+      ...(full ? { policy: DEFAULT_POLICY } : {}),
+    };
+  }
+
+  private async members(tenantId: string, since: Date | undefined, fallbackBranchId: string): Promise<SyncMember[]> {
+    const profiles = await this.prisma.gymMemberProfile.findMany({
+      where: {
+        tenantId,
+        role: 'GYM_MEMBER',
+        // A full snapshot skips deleted members; an incremental one sends them as disabled.
+        ...(since
+          ? { OR: [{ updatedAt: { gt: since } }, { user: { updatedAt: { gt: since } } }] }
+          : { deletedAt: null }),
+      },
+      include: { user: { select: { firstName: true, lastName: true, phoneNumber: true, updatedAt: true, deletedAt: true } } },
+    });
+
+    return profiles.map((p) => {
+      const meta = (p.profileMetadata ?? {}) as Record<string, unknown>;
+      const allowed = Array.isArray(meta.allowedBranchIds)
+        ? (meta.allowedBranchIds as unknown[]).filter((x): x is string => typeof x === 'string')
+        : [];
+      const scope: AccessScope =
+        p.accessLevel === 'ALL_BRANCHES' ? 'ALL' : p.accessLevel === 'MULTI_BRANCH' ? 'SELECTED' : 'HOME';
+      return {
+        id: p.userId,
+        tenantId,
+        homeBranchId: p.primaryBranchId ?? fallbackBranchId,
+        name: `${p.user.firstName} ${p.user.lastName}`.trim(),
+        phone: p.user.phoneNumber ?? null,
+        accessScope: scope,
+        allowedBranchIds: scope === 'SELECTED' ? allowed : [],
+        disabled: !!p.deletedAt || !!p.user.deletedAt || p.status === 'SUSPENDED',
+        createdAt: ms(p.createdAt),
+        updatedAt: Math.max(ms(p.updatedAt), ms(p.user.updatedAt)),
+      };
+    });
+  }
+
+  /** Operational cards (Card) win over inventory rows (InventoryCard) for the same uid. */
+  private async cards(tenantId: string, branchIds: string[], since: Date | undefined): Promise<SyncCard[]> {
+    if (branchIds.length === 0) return [];
+    const changedWhere = since ? { updatedAt: { gt: since } } : {};
+    const [changedCards, changedInventory] = await Promise.all([
+      this.prisma.card.findMany({ where: { gymId: { in: branchIds }, ...changedWhere }, select: { uid: true } }),
+      this.prisma.inventoryCard.findMany({ where: { allocatedGymId: { in: branchIds }, ...changedWhere }, select: { uid: true } }),
+    ]);
+    const uids = [...new Set([...changedCards, ...changedInventory].map((c) => c.uid))];
+    if (uids.length === 0) return [];
+
+    const [cardRows, inventoryRows] = await Promise.all([
+      this.prisma.card.findMany({ where: { uid: { in: uids } } }),
+      this.prisma.inventoryCard.findMany({ where: { uid: { in: uids } } }),
+    ]);
+    const byUid = new Map<string, SyncCard>();
+    for (const inv of inventoryRows) {
+      if (!branchIds.includes(inv.allocatedGymId)) continue;
+      byUid.set(inv.uid, {
+        uid: inv.uid,
+        tenantId,
+        branchId: inv.allocatedGymId,
+        memberId: null,
+        status: inv.status as CardStatus,
+        type: 'MONTHLY',
+        updatedAt: ms(inv.updatedAt),
+      });
+    }
+    for (const c of cardRows) {
+      if (!branchIds.includes(c.gymId)) continue;
+      const inv = byUid.get(c.uid);
+      const status: CardStatus = !c.active ? 'DISABLED' : 'ASSIGNED';
+      byUid.set(c.uid, {
+        uid: c.uid,
+        tenantId,
+        branchId: c.gymId,
+        memberId: c.memberId ?? null,
+        status,
+        type: c.type as CardType,
+        updatedAt: Math.max(ms(c.updatedAt), inv?.updatedAt ?? 0),
+      });
+    }
+    return [...byUid.values()];
+  }
+
+  /**
+   * Device-made payments come from the MemberPayment ledger. Subscriptions made in the web admin
+   * (no ledger row) are sent as synthetic RENEWALs (plus a VOID when cancelled) so the device's
+   * expiry replay matches the server.
+   */
+  private async payments(tenantId: string, since: Date | undefined, fallbackBranchId: string): Promise<SyncPayment[]> {
+    const [ledger, subs] = await Promise.all([
+      this.prisma.memberPayment.findMany({ where: { tenantId, ...(since ? { createdAt: { gt: since } } : {}) } }),
+      this.prisma.gymMemberSubscription.findMany({ where: { tenantId, ...(since ? { updatedAt: { gt: since } } : {}) } }),
+    ]);
+
+    const out: SyncPayment[] = ledger.map((p) => ({
+      id: p.id,
+      tenantId,
+      memberId: p.memberId,
+      branchId: p.branchId,
+      deviceId: p.terminalId,
+      kind: p.kind as 'RENEWAL' | 'VOID',
+      durationDays: p.durationDays,
+      amountCents: p.amountCents,
+      paidAt: ms(p.paidAt),
+      voidsPaymentId: p.voidsPaymentId,
+      createdBy: p.createdByStaffId,
+    }));
+
+    if (subs.length) {
+      const linked = await this.prisma.memberPayment.findMany({
+        where: { subscriptionId: { in: subs.map((s) => s.id) } },
+        select: { subscriptionId: true },
+      });
+      const deviceMade = new Set(linked.map((l) => l.subscriptionId));
+      for (const s of subs) {
+        if (deviceMade.has(s.id)) continue;
+        const base = {
+          tenantId,
+          memberId: s.memberId,
+          branchId: s.branchId ?? fallbackBranchId,
+          deviceId: null,
+          createdBy: null,
+        };
+        out.push({
+          ...base,
+          id: s.id,
+          kind: 'RENEWAL',
+          durationDays: Math.max(0, Math.round((ms(s.endDate) - ms(s.startDate)) / DAY_MS)),
+          amountCents: Math.round(Number(s.price) * 100),
+          paidAt: ms(s.startDate),
+          voidsPaymentId: null,
+        });
+        if (s.status === 'CANCELLED') {
+          out.push({
+            ...base,
+            id: `${s.id}:void`,
+            kind: 'VOID',
+            durationDays: 0,
+            amountCents: 0,
+            paidAt: ms(s.cancelledAt ?? s.updatedAt),
+            voidsPaymentId: s.id,
+          });
+        }
+      }
+    }
+    return out;
+  }
+
+  /** Staff who can unlock admin mode on the device: tenant users with a front-desk PIN. */
+  private async staff(tenantId: string, since: Date | undefined): Promise<SyncStaff[]> {
+    const users = await this.prisma.user.findMany({
+      where: {
+        tenantId,
+        role: { in: [...STAFF_ROLES] },
+        // Incremental pulls also send users whose PIN was removed or who were deleted, as disabled.
+        ...(since ? { updatedAt: { gt: since } } : { kioskPinHash: { not: null }, deletedAt: null }),
+      },
+      select: { id: true, firstName: true, lastName: true, role: true, kioskPinHash: true, deletedAt: true },
+    });
+    return users.map((u) => ({
+      id: u.id,
+      tenantId,
+      name: `${u.firstName} ${u.lastName}`.trim(),
+      role: u.role as SyncStaff['role'],
+      pinHash: u.kioskPinHash ?? '',
+      disabled: !!u.deletedAt || !u.kioskPinHash,
+    }));
+  }
+}

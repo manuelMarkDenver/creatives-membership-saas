@@ -1,0 +1,416 @@
+import { Injectable, Logger } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
+import { PrismaService } from '../../core/prisma/prisma.service';
+import { MAX_PUSH_BATCH, OutboxEvent, PushResult, TapPayload } from './sync.types';
+
+type Tx = Prisma.TransactionClient;
+type Ctx = { tenantId: string; terminalId: string };
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+const EVENT_TYPES = new Set([
+  'TAP',
+  'MEMBER_UPSERTED',
+  'PAYMENT_RECORDED',
+  'CARD_ASSIGNED',
+  'CARD_DISABLED',
+  'DAILY_ENTRY',
+]);
+
+/** A business-rule refusal: recorded, returned in rejected[], never retried by the device. */
+class Rejection extends Error {
+  constructor(
+    readonly code:
+      | 'CARD_NOT_AVAILABLE'
+      | 'CARD_NOT_IN_BRANCH'
+      | 'MEMBER_NOT_FOUND'
+      | 'PAYMENT_NOT_FOUND'
+      | 'INVALID_EVENT',
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'object' && !Array.isArray(v);
+const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
+const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
+
+function splitName(name: string): { firstName: string; lastName: string } {
+  const parts = name.trim().split(/\s+/);
+  if (parts.length === 1) return { firstName: parts[0], lastName: '' };
+  return { firstName: parts.slice(0, -1).join(' '), lastName: parts[parts.length - 1] };
+}
+
+function startOfUtcDay(ms: number): Date {
+  const d = new Date(ms);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
+}
+
+@Injectable()
+export class SyncPushService {
+  private readonly logger = new Logger(SyncPushService.name);
+
+  constructor(private prisma: PrismaService) {}
+
+  /**
+   * Applies events in order. Idempotent on event id: an event seen before returns its first result.
+   * Business-rule failures are rejected (the device stops retrying them). An unexpected error stops
+   * the batch; events not listed in accepted[] or rejected[] stay in the device's outbox for retry.
+   */
+  async push(ctx: Ctx, events: unknown): Promise<PushResult> {
+    const result: PushResult = { serverTime: 0, accepted: [], rejected: [] };
+    if (!Array.isArray(events)) {
+      result.serverTime = Date.now();
+      return result;
+    }
+
+    const batch = events.slice(0, MAX_PUSH_BATCH).filter(isObj) as OutboxEvent[];
+    batch.sort((a, b) => (isNum(a.createdAt) ? a.createdAt : 0) - (isNum(b.createdAt) ? b.createdAt : 0));
+
+    for (const ev of batch) {
+      if (!isStr(ev.id) || ev.id.length > 100) continue; // can't record or answer without a usable id
+
+      const seen = await this.prisma.syncEvent.findUnique({ where: { id: ev.id } });
+      if (seen) {
+        if (seen.tenantId !== ctx.tenantId) {
+          result.rejected.push({ id: ev.id, code: 'INVALID_EVENT', message: 'Event id already used' });
+        } else if (seen.status === 'ACCEPTED') {
+          result.accepted.push(ev.id);
+        } else {
+          result.rejected.push({ id: ev.id, code: seen.code ?? 'INVALID_EVENT', message: seen.message ?? '' });
+        }
+        continue;
+      }
+
+      try {
+        await this.prisma.$transaction(async (tx) => {
+          await this.apply(tx, ctx, ev);
+          await tx.syncEvent.create({ data: this.record(ctx, ev, 'ACCEPTED') });
+        });
+        result.accepted.push(ev.id);
+      } catch (err) {
+        if (err instanceof Rejection) {
+          await this.prisma.syncEvent
+            .create({ data: { ...this.record(ctx, ev, 'REJECTED'), code: err.code, message: err.message } })
+            .catch(() => undefined);
+          result.rejected.push({ id: ev.id, code: err.code, message: err.message });
+          continue;
+        }
+        if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
+          // A concurrent request recorded this event first.
+          result.accepted.push(ev.id);
+          continue;
+        }
+        this.logger.error(`Sync push stopped at event ${ev.id} (${ev.type}): ${(err as Error).message}`);
+        break;
+      }
+    }
+
+    result.serverTime = Date.now();
+    return result;
+  }
+
+  private record(ctx: Ctx, ev: OutboxEvent, status: 'ACCEPTED' | 'REJECTED') {
+    return {
+      id: ev.id,
+      tenantId: ctx.tenantId,
+      terminalId: ctx.terminalId,
+      type: String(ev.type ?? 'UNKNOWN').slice(0, 40),
+      entityId: String(ev.entityId ?? '').slice(0, 200),
+      status,
+      occurredAt: new Date(isNum(ev.createdAt) ? ev.createdAt : Date.now()),
+    };
+  }
+
+  private async apply(tx: Tx, ctx: Ctx, ev: OutboxEvent) {
+    if (!EVENT_TYPES.has(ev.type) || !isObj(ev.payload) || !isNum(ev.createdAt)) {
+      throw new Rejection('INVALID_EVENT', `Unsupported or malformed event (${String(ev.type)})`);
+    }
+    switch (ev.type) {
+      case 'TAP':
+        return this.tap(tx, ctx, ev.payload as TapPayload);
+      case 'DAILY_ENTRY':
+        return this.dailyEntry(tx, ctx, ev);
+      case 'MEMBER_UPSERTED':
+        return this.memberUpserted(tx, ctx, ev.payload);
+      case 'PAYMENT_RECORDED':
+        return this.paymentRecorded(tx, ctx, ev.payload);
+      case 'CARD_ASSIGNED':
+        return this.cardAssigned(tx, ctx, ev.payload);
+      case 'CARD_DISABLED':
+        return this.cardDisabled(tx, ctx, ev.payload);
+    }
+  }
+
+  // ── shared checks ──────────────────────────────────────────────────────────
+
+  private async assertBranch(tx: Tx, ctx: Ctx, branchId: unknown): Promise<string> {
+    if (!isStr(branchId)) throw new Rejection('INVALID_EVENT', 'Missing branchId');
+    const branch = await tx.branch.findFirst({ where: { id: branchId, tenantId: ctx.tenantId }, select: { id: true } });
+    if (!branch) throw new Rejection('INVALID_EVENT', 'Branch is not in this gym');
+    return branch.id;
+  }
+
+  private async memberProfile(tx: Tx, ctx: Ctx, memberId: unknown) {
+    if (!isStr(memberId)) throw new Rejection('MEMBER_NOT_FOUND', 'Missing memberId');
+    const profile = await tx.gymMemberProfile.findFirst({ where: { userId: memberId, tenantId: ctx.tenantId } });
+    if (!profile) throw new Rejection('MEMBER_NOT_FOUND', 'Member not found in this gym');
+    return profile;
+  }
+
+  // ── handlers ───────────────────────────────────────────────────────────────
+
+  private async tap(tx: Tx, ctx: Ctx, p: TapPayload) {
+    if (!isStr(p.cardUid) || !isStr(p.result) || !isNum(p.tappedAt)) {
+      throw new Rejection('INVALID_EVENT', 'Malformed tap');
+    }
+    const branchId = await this.assertBranch(tx, ctx, p.branchId);
+    const member = isStr(p.memberId)
+      ? await tx.gymMemberProfile.findFirst({ where: { userId: p.memberId, tenantId: ctx.tenantId } })
+      : null;
+    const tappedAt = new Date(p.tappedAt);
+
+    await tx.event.create({
+      data: {
+        gymId: branchId,
+        terminalId: ctx.terminalId,
+        type: p.result === 'ALLOW' ? 'ACCESS_ALLOW' : `ACCESS_${p.result}`.slice(0, 60),
+        cardUid: p.cardUid,
+        memberId: member ? member.userId : null,
+        createdAt: tappedAt,
+        meta: {
+          source: 'device-sync',
+          syncEventId: p.id ?? null,
+          reason: p.reason ?? null,
+          deviceWallClockAt: isNum(p.deviceWallClockAt) ? p.deviceWallClockAt : null,
+        },
+      },
+    });
+
+    if (member && p.result === 'ALLOW') {
+      await tx.gymMemberProfile.update({
+        where: { id: member.id },
+        data: {
+          totalVisits: { increment: 1 },
+          ...(!member.lastVisit || member.lastVisit < tappedAt ? { lastVisit: tappedAt } : {}),
+        },
+      });
+    }
+  }
+
+  private async dailyEntry(tx: Tx, ctx: Ctx, ev: OutboxEvent) {
+    const p = ev.payload;
+    if (!isStr(p.cardUid) || !isNum(p.amountCents) || p.amountCents < 0) {
+      throw new Rejection('INVALID_EVENT', 'Malformed walk-in entry');
+    }
+    const branchId = await this.assertBranch(tx, ctx, p.branchId);
+    await tx.dailyEntry.create({
+      data: {
+        id: ev.id,
+        gymId: branchId,
+        terminalId: ctx.terminalId,
+        cardUid: p.cardUid,
+        occurredAt: new Date(ev.createdAt),
+        // DailyEntry.amount is whole pesos.
+        amount: Math.round(p.amountCents / 100),
+      },
+    });
+  }
+
+  private async memberUpserted(tx: Tx, ctx: Ctx, m: Record<string, any>) {
+    if (!isStr(m.id) || !isStr(m.name) || m.tenantId !== ctx.tenantId) {
+      throw new Rejection('INVALID_EVENT', 'Malformed member');
+    }
+    const homeBranchId = await this.assertBranch(tx, ctx, m.homeBranchId);
+    const scope = m.accessScope === 'ALL' ? 'ALL_BRANCHES' : m.accessScope === 'SELECTED' ? 'MULTI_BRANCH' : 'SINGLE_BRANCH';
+    const allowed = Array.isArray(m.allowedBranchIds) ? m.allowedBranchIds.filter(isStr) : [];
+    if (allowed.length) {
+      const found = await tx.branch.count({ where: { id: { in: allowed }, tenantId: ctx.tenantId } });
+      if (found !== new Set(allowed).size) throw new Rejection('INVALID_EVENT', 'Allowed branch is not in this gym');
+    }
+    const { firstName, lastName } = splitName(m.name);
+    const phone = isStr(m.phone) ? m.phone.slice(0, 40) : null;
+
+    const existingUser = await tx.user.findUnique({ where: { id: m.id }, include: { gymMemberProfile: true } });
+    if (existingUser && existingUser.gymMemberProfile?.tenantId !== ctx.tenantId) {
+      throw new Rejection('INVALID_EVENT', 'Member id belongs to another gym');
+    }
+
+    if (!existingUser) {
+      await tx.user.create({
+        data: { id: m.id, firstName, lastName, phoneNumber: phone, role: 'CLIENT', tenantId: ctx.tenantId },
+      });
+      await tx.gymMemberProfile.create({
+        data: {
+          userId: m.id,
+          tenantId: ctx.tenantId,
+          role: 'GYM_MEMBER',
+          status: m.disabled ? 'SUSPENDED' : 'ACTIVE',
+          primaryBranchId: homeBranchId,
+          accessLevel: scope,
+          joinedDate: isNum(m.createdAt) ? new Date(m.createdAt) : new Date(),
+          profileMetadata: { allowedBranchIds: allowed, createdOnDevice: true },
+        },
+      });
+      return;
+    }
+
+    const profile = existingUser.gymMemberProfile!;
+    await tx.user.update({ where: { id: m.id }, data: { firstName, lastName, phoneNumber: phone } });
+    await tx.gymMemberProfile.update({
+      where: { id: profile.id },
+      data: {
+        primaryBranchId: homeBranchId,
+        accessLevel: scope,
+        profileMetadata: { ...((profile.profileMetadata as object) ?? {}), allowedBranchIds: allowed },
+        ...(m.disabled ? { status: 'SUSPENDED' } : profile.status === 'SUSPENDED' ? { status: 'ACTIVE' } : {}),
+      },
+    });
+  }
+
+  private async paymentRecorded(tx: Tx, ctx: Ctx, p: Record<string, any>) {
+    if (
+      !isStr(p.id) ||
+      p.tenantId !== ctx.tenantId ||
+      (p.kind !== 'RENEWAL' && p.kind !== 'VOID') ||
+      !isNum(p.paidAt) ||
+      !isNum(p.amountCents) ||
+      !isNum(p.durationDays)
+    ) {
+      throw new Rejection('INVALID_EVENT', 'Malformed payment');
+    }
+    const profile = await this.memberProfile(tx, ctx, p.memberId);
+    const branchId = await this.assertBranch(tx, ctx, p.branchId);
+    if (await tx.memberPayment.findUnique({ where: { id: p.id } })) return; // already recorded
+
+    const ledger = {
+      id: p.id,
+      tenantId: ctx.tenantId,
+      memberId: profile.userId,
+      branchId,
+      terminalId: ctx.terminalId,
+      kind: p.kind,
+      durationDays: Math.round(p.durationDays),
+      amountCents: Math.round(p.amountCents),
+      paidAt: new Date(p.paidAt),
+      voidsPaymentId: isStr(p.voidsPaymentId) ? p.voidsPaymentId : null,
+      createdByStaffId: isStr(p.createdBy) ? p.createdBy : null,
+    };
+
+    if (p.kind === 'VOID') {
+      if (!ledger.voidsPaymentId) throw new Rejection('PAYMENT_NOT_FOUND', 'VOID without voidsPaymentId');
+      const target = await tx.memberPayment.findFirst({ where: { id: ledger.voidsPaymentId, tenantId: ctx.tenantId } });
+      // A web-made subscription reaches the device as a synthetic RENEWAL whose id is the subscription id.
+      const subscriptionId =
+        target?.subscriptionId ??
+        (await tx.gymMemberSubscription.findFirst({ where: { id: ledger.voidsPaymentId, tenantId: ctx.tenantId }, select: { id: true } }))?.id;
+      if (!target && !subscriptionId) throw new Rejection('PAYMENT_NOT_FOUND', 'Payment to void not found');
+      if (subscriptionId) {
+        await tx.gymMemberSubscription.update({
+          where: { id: subscriptionId },
+          data: { status: 'CANCELLED', cancelledAt: new Date(), cancellationReason: 'Voided at front desk' },
+        });
+      }
+      await tx.memberPayment.create({ data: ledger });
+      return;
+    }
+
+    if (ledger.durationDays <= 0) throw new Rejection('INVALID_EVENT', 'Renewal needs durationDays > 0');
+
+    // Same rule as the device's replay: extend from the current expiry if still active, else from paidAt.
+    const current = await tx.gymMemberSubscription.findFirst({
+      where: { memberId: profile.userId, tenantId: ctx.tenantId, status: 'ACTIVE' },
+      orderBy: { endDate: 'desc' },
+      select: { endDate: true },
+    });
+    const startMs = current && current.endDate.getTime() > p.paidAt ? current.endDate.getTime() : p.paidAt;
+    const startDate = startOfUtcDay(startMs);
+    const endDate = new Date(startDate.getTime() + ledger.durationDays * DAY_MS);
+
+    const plan =
+      (await tx.gymMembershipPlan.findFirst({
+        where: { tenantId: ctx.tenantId, duration: ledger.durationDays, deletedAt: null },
+        orderBy: { isActive: 'desc' },
+        select: { id: true },
+      })) ??
+      (await tx.gymMembershipPlan.create({
+        data: {
+          tenantId: ctx.tenantId,
+          name: `Front desk renewal (${ledger.durationDays} days)`,
+          price: new Prisma.Decimal(ledger.amountCents).div(100),
+          duration: ledger.durationDays,
+          type: 'CUSTOM',
+          isActive: false, // bookkeeping only; not offered as a plan in the web admin
+        },
+        select: { id: true },
+      }));
+
+    const subscription = await tx.gymMemberSubscription.create({
+      data: {
+        tenantId: ctx.tenantId,
+        branchId,
+        memberId: profile.userId,
+        gymMembershipPlanId: plan.id,
+        status: 'ACTIVE',
+        startDate,
+        endDate,
+        price: new Prisma.Decimal(ledger.amountCents).div(100),
+        currency: 'PHP',
+        autoRenew: false,
+      },
+      select: { id: true },
+    });
+    await tx.memberPayment.create({ data: { ...ledger, subscriptionId: subscription.id } });
+    if (profile.status !== 'SUSPENDED' && profile.status !== 'ACTIVE') {
+      await tx.gymMemberProfile.update({ where: { id: profile.id }, data: { status: 'ACTIVE' } });
+    }
+  }
+
+  private async cardAssigned(tx: Tx, ctx: Ctx, p: Record<string, any>) {
+    if (!isStr(p.cardUid)) throw new Rejection('INVALID_EVENT', 'Missing cardUid');
+    const branchId = await this.assertBranch(tx, ctx, p.branchId);
+    const profile = await this.memberProfile(tx, ctx, p.memberId);
+
+    const inventory = await tx.inventoryCard.findUnique({ where: { uid: p.cardUid } });
+    if (!inventory) throw new Rejection('CARD_NOT_AVAILABLE', 'Card is not in inventory');
+    if (inventory.allocatedGymId !== branchId) throw new Rejection('CARD_NOT_IN_BRANCH', "Card belongs to another branch's inventory");
+
+    const existing = await tx.card.findUnique({ where: { uid: p.cardUid } });
+    if (inventory.status !== 'AVAILABLE') {
+      // Re-sent assignment of the same card to the same member: nothing to do.
+      if (existing?.active && existing.memberId === profile.userId) return;
+      throw new Rejection('CARD_NOT_AVAILABLE', 'Card is already assigned or disabled');
+    }
+
+    await tx.card.upsert({
+      where: { uid: p.cardUid },
+      create: { uid: p.cardUid, gymId: branchId, memberId: profile.userId, type: 'MONTHLY', active: true },
+      update: { gymId: branchId, memberId: profile.userId, type: 'MONTHLY', active: true, isReclaimPending: false },
+    });
+    await tx.inventoryCard.update({ where: { uid: p.cardUid }, data: { status: 'ASSIGNED' } });
+    await tx.gymMemberProfile.update({
+      where: { id: profile.id },
+      data: { cardStatus: 'ACTIVE', cardUid: p.cardUid, cardAssignedAt: new Date() },
+    });
+  }
+
+  private async cardDisabled(tx: Tx, ctx: Ctx, p: Record<string, any>) {
+    if (!isStr(p.cardUid)) throw new Rejection('INVALID_EVENT', 'Missing cardUid');
+    const branchIds = (await tx.branch.findMany({ where: { tenantId: ctx.tenantId }, select: { id: true } })).map((b) => b.id);
+
+    const card = await tx.card.findUnique({ where: { uid: p.cardUid } });
+    const inventory = await tx.inventoryCard.findUnique({ where: { uid: p.cardUid } });
+    const inTenant =
+      (card && branchIds.includes(card.gymId)) || (inventory && branchIds.includes(inventory.allocatedGymId));
+    if (!inTenant) throw new Rejection('CARD_NOT_AVAILABLE', 'Card not found in this gym');
+
+    if (card) await tx.card.update({ where: { uid: p.cardUid }, data: { active: false } });
+    if (inventory) await tx.inventoryCard.update({ where: { uid: p.cardUid }, data: { status: 'DISABLED' } });
+    if (card?.memberId) {
+      await tx.gymMemberProfile.updateMany({
+        where: { userId: card.memberId, tenantId: ctx.tenantId, cardUid: p.cardUid },
+        data: { cardStatus: 'DISABLED' },
+      });
+    }
+  }
+}
