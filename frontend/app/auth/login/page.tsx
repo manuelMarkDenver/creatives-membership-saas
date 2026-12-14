@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { useQueryClient } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
@@ -30,8 +30,15 @@ import { useTenantContext } from "@/lib/providers/tenant-context";
 import { authApi } from "@/lib/api/client";
 import { type BusinessCategory } from "@/types";
 import { toast } from "react-toastify";
+import { loginPresetFor } from "@/lib/login-presets";
 
 export default function LoginPage() {
+  // Left-panel content: ?for=<preset> picks a niche, otherwise the default (gym).
+  const [presetKey, setPresetKey] = useState<string | null>(null);
+  useEffect(() => {
+    setPresetKey(new URLSearchParams(window.location.search).get("for"));
+  }, []);
+  const preset = loginPresetFor(presetKey);
   const router = useRouter();
   const queryClient = useQueryClient();
   const { setCurrentTenant } = useTenantContext();
@@ -170,12 +177,12 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen flex">
-      {/* Left Side - Gym Image */}
+      {/* Left Side - niche preset (lib/login-presets.ts; ?for=<key>) */}
       <div className="hidden 2xl:flex 2xl:w-1/2 relative bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
         <div
           className="absolute inset-0 bg-cover bg-center"
           style={{
-            backgroundImage: `url('https://images.unsplash.com/photo-1571902943202-507ec2618e8f?q=80&w=2075&auto=format&fit=crop')`,
+            backgroundImage: `url('${preset.imageUrl}')`,
           }}
         >
           <div className="absolute inset-0 bg-gradient-to-br from-pink-600/40 via-purple-600/30 to-slate-900/60" />
@@ -198,10 +205,10 @@ export default function LoginPage() {
           <div className="space-y-6 max-w-lg">
             <div className="space-y-4">
               <h1 className="text-4xl xl:text-5xl font-bold leading-tight break-words text-white drop-shadow-lg">
-                Elevate Your
+                {preset.headline}
                 <br />
                 <span className="bg-gradient-to-r from-pink-300 via-purple-300 to-orange-300 bg-clip-text text-transparent drop-shadow-lg">
-                  Gym Business
+                  {preset.highlight}
                 </span>
               </h1>
               <p
@@ -211,49 +218,33 @@ export default function LoginPage() {
                     "2px 2px 8px rgba(0,0,0,0.8), 0 0 20px rgba(0,0,0,0.5)",
                 }}
               >
-                Complete management solution for Filipino gyms and fitness
-                centers.
+                {preset.subline}
               </p>
             </div>
 
             <div className="flex flex-wrap gap-2 xl:gap-3">
-              <div className="px-3 xl:px-4 py-2 bg-white/20 backdrop-blur-md rounded-full border border-white/40 text-xs xl:text-sm font-semibold whitespace-nowrap text-white drop-shadow-md">
-                💪 Member Management
-              </div>
-              <div className="px-3 xl:px-4 py-2 bg-white/20 backdrop-blur-md rounded-full border border-white/40 text-xs xl:text-sm font-semibold whitespace-nowrap text-white drop-shadow-md">
-                📊 Analytics Dashboard
-              </div>
-              <div className="px-3 xl:px-4 py-2 bg-white/20 backdrop-blur-md rounded-full border border-white/40 text-xs xl:text-sm font-semibold whitespace-nowrap text-white drop-shadow-md">
-                💳 Payment Tracking
-              </div>
+              {preset.chips.map((chip) => (
+                <div
+                  key={chip}
+                  className="px-3 xl:px-4 py-2 bg-white/20 backdrop-blur-md rounded-full border border-white/40 text-xs xl:text-sm font-semibold whitespace-nowrap text-white drop-shadow-md"
+                >
+                  {chip}
+                </div>
+              ))}
             </div>
           </div>
 
           <div className="grid grid-cols-3 gap-4 xl:gap-8 max-w-lg">
-            <div>
-              <div className="text-2xl xl:text-3xl font-bold bg-gradient-to-r from-pink-300 to-orange-300 bg-clip-text text-transparent drop-shadow-lg">
-                100+
+            {preset.stats.map((stat) => (
+              <div key={stat.label}>
+                <div className="text-2xl xl:text-3xl font-bold bg-gradient-to-r from-pink-300 to-orange-300 bg-clip-text text-transparent drop-shadow-lg">
+                  {stat.value}
+                </div>
+                <div className="text-xs xl:text-sm text-white font-medium drop-shadow-md break-words">
+                  {stat.label}
+                </div>
               </div>
-              <div className="text-xs xl:text-sm text-white font-medium drop-shadow-md break-words">
-                Active Gyms
-              </div>
-            </div>
-            <div>
-              <div className="text-2xl xl:text-3xl font-bold bg-gradient-to-r from-pink-300 to-orange-300 bg-clip-text text-transparent drop-shadow-lg">
-                5K+
-              </div>
-              <div className="text-xs xl:text-sm text-white font-medium drop-shadow-md break-words">
-                Happy Members
-              </div>
-            </div>
-            <div>
-              <div className="text-2xl xl:text-3xl font-bold bg-gradient-to-r from-pink-300 to-orange-300 bg-clip-text text-transparent drop-shadow-lg">
-                99%
-              </div>
-              <div className="text-xs xl:text-sm text-white font-medium drop-shadow-md">
-                Uptime
-              </div>
-            </div>
+            ))}
           </div>
         </div>
       </div>
