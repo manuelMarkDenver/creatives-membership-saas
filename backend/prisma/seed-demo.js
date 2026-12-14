@@ -114,6 +114,9 @@ async function main() {
       email: ownerEmail,
       adminEmailRecipients: [],
       // Demo data never emails anyone.
+        // Seeded gyms are already set up: skip the owner's first-time setup (password/business/branch steps).
+        onboardingCompletedAt: new Date(),
+        ownerPasswordChanged: true,
       emailNotificationsEnabled: false,
       welcomeEmailEnabled: false,
       adminAlertEmailEnabled: false,

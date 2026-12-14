@@ -191,6 +191,9 @@ async function main() {
         category: 'GYM',
         email: t.owner.email,
         crossBranchAccessEnabled: t.crossBranch,
+        // Seeded gyms are already set up: skip the owner's first-time setup (password/business/branch steps).
+        onboardingCompletedAt: new Date(),
+        ownerPasswordChanged: true,
         adminEmailRecipients: [t.owner.email],
       },
     });
