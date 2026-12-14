@@ -1,11 +1,11 @@
 'use client'
 
 import { useState } from 'react'
-import { AlertCircle, Crown, Monitor, RefreshCcw } from 'lucide-react'
+import { AlertCircle, Crown, Monitor, QrCode } from 'lucide-react'
+import { QRCodeSVG } from 'qrcode.react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
 import { useProfile } from '@/lib/hooks/use-gym-users'
 import { useTenants } from '@/lib/hooks/use-tenants'
 import { useBranchesByTenant } from '@/lib/hooks/use-branches'
@@ -19,11 +19,11 @@ import { SearchableDropdown } from '@/components/ui/searchable-dropdown'
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1'
 
-/** The Android app's pairing format: {"v":1,"api":...,"terminalId":...,"secret":...}. */
-function pairingCode(result: { id?: string; terminalId?: string; secret?: string } | null): string {
-  const terminalId = result?.id ?? result?.terminalId
-  if (!terminalId || !result?.secret) return JSON.stringify(result, null, 2)
-  return JSON.stringify({ v: 1, api: API_BASE_URL, terminalId, secret: result.secret })
+type Pairing = { code: string; expiresAt: string; terminalName: string }
+
+/** One link for every pairing method: the app's QR scanner, the tablet's camera app, or tapping a sent link. */
+function pairingLink(code: string): string {
+  return `gymbosslab://pair?code=${encodeURIComponent(code.replace('-', ''))}&api=${encodeURIComponent(API_BASE_URL)}`
 }
 
 export default function AdminTerminalsPage() {
@@ -38,7 +38,7 @@ export default function AdminTerminalsPage() {
 
   const [newBranchId, setNewBranchId] = useState('')
   const [newName, setNewName] = useState('')
-  const [createResult, setCreateResult] = useState<any>(null)
+  const [pairing, setPairing] = useState<Pairing | null>(null)
   const [isCreating, setIsCreating] = useState(false)
 
   if (!profile || profile.role !== 'SUPER_ADMIN') {
@@ -70,7 +70,7 @@ export default function AdminTerminalsPage() {
   const load = async () => {
     setBrowseError(null)
     setActionsError(null)
-    setCreateResult(null)
+    setPairing(null)
     setTerminals(null)
 
     if (!tenantId.trim()) {
@@ -96,7 +96,7 @@ export default function AdminTerminalsPage() {
 
   const create = async () => {
     setCreateError(null)
-    setCreateResult(null)
+    setPairing(null)
 
     if (!tenantId.trim() || !newBranchId.trim() || !newName.trim()) {
       setCreateError('Tenant, branch, and terminal name are required')
@@ -110,7 +110,9 @@ export default function AdminTerminalsPage() {
         branchId: newBranchId.trim(),
         name: newName.trim(),
       })
-      setCreateResult(res.data)
+      if (res.data?.pairingCode) {
+        setPairing({ code: res.data.pairingCode, expiresAt: res.data.pairingCodeExpiresAt, terminalName: res.data.name })
+      }
       await load()
     } catch (e) {
       setCreateError((e as any)?.message || 'Failed to create terminal')
@@ -119,22 +121,18 @@ export default function AdminTerminalsPage() {
     }
   }
 
-  const rotateSecret = async (terminalId: string) => {
+  const pairTablet = async (terminalId: string, terminalName: string) => {
     setActionsError(null)
-    setCreateResult(null)
-
+    setPairing(null)
     if (!tenantId.trim()) {
       setActionsError('Tenant is required')
       return
     }
-
     try {
-      const res = await apiClient.post(`/admin/terminals/${terminalId}/rotate-secret`, {
-        tenantId: tenantId.trim(),
-      })
-      setCreateResult(res.data)
+      const res = await apiClient.post(`/admin/terminals/${terminalId}/pairing-code`, { tenantId: tenantId.trim() })
+      setPairing({ code: res.data.code, expiresAt: res.data.expiresAt, terminalName })
     } catch (e) {
-      setActionsError((e as any)?.message || 'Failed to rotate secret')
+      setActionsError((e as Error)?.message || 'Failed to create a pairing code')
     }
   }
 
@@ -181,7 +179,7 @@ export default function AdminTerminalsPage() {
                   setBranchId('')
                   setNewBranchId('')
                   setTerminals(null)
-                  setCreateResult(null)
+                  setPairing(null)
                   setBrowseError(null)
                   setCreateError(null)
                   setActionsError(null)
@@ -242,7 +240,7 @@ export default function AdminTerminalsPage() {
         <CardHeader>
           <CardTitle>Create Terminal</CardTitle>
           <CardDescription>
-            The secret is shown once. Copy it into the kiosk setup screen.
+            After creating, scan the QR or type the pairing code on the tablet.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-4">
@@ -261,7 +259,7 @@ export default function AdminTerminalsPage() {
                 value={newBranchId}
                 onValueChange={(v) => {
                   setNewBranchId(v)
-                  setCreateResult(null)
+                  setPairing(null)
                 }}
                 items={branches.map((b) => ({
                   value: b.id,
@@ -287,24 +285,38 @@ export default function AdminTerminalsPage() {
         </CardContent>
       </Card>
 
-      {createResult && (
+      {pairing && (
         <Card>
           <CardHeader>
-            <CardTitle>Pairing code</CardTitle>
+            <CardTitle>Pair a tablet with “{pairing.terminalName}”</CardTitle>
             <CardDescription>
-              Paste this into the GymBossLab Android app&apos;s setup screen. It contains the secret, which is
-              shown only once: copy it now, and don&apos;t share it.
+              Valid until {new Date(pairing.expiresAt).toLocaleTimeString()} and works once. Pairing gives the tablet a
+              new secret, so a tablet paired before stops working.
             </CardDescription>
           </CardHeader>
-          <CardContent className="space-y-3">
-            <Textarea value={pairingCode(createResult)} readOnly className="font-mono h-28" />
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => navigator.clipboard?.writeText(pairingCode(createResult))}
-            >
-              Copy pairing code
-            </Button>
+          <CardContent className="flex flex-col gap-6 md:flex-row md:items-start">
+            <div className="rounded-lg bg-white p-3 self-start">
+              <QRCodeSVG value={pairingLink(pairing.code)} size={220} level="M" />
+            </div>
+            <div className="space-y-4">
+              <div>
+                <p className="text-sm text-muted-foreground">Pairing code</p>
+                <p className="font-mono text-4xl font-bold tracking-widest">{pairing.code}</p>
+              </div>
+              <ol className="list-decimal space-y-1 pl-5 text-sm">
+                <li>On the tablet, open GymBossLab Access and tap <strong>Scan QR</strong>, or point the tablet&apos;s camera at the QR.</li>
+                <li>No camera? Type the pairing code on the tablet.</li>
+                <li>Or copy the link below and send it to the tablet (Messenger, email), then tap it there.</li>
+              </ol>
+              <div className="flex flex-wrap gap-2">
+                <Button variant="outline" size="sm" onClick={() => navigator.clipboard?.writeText(pairingLink(pairing.code))}>
+                  Copy pairing link
+                </Button>
+                <Button variant="outline" size="sm" onClick={() => navigator.clipboard?.writeText(pairing.code)}>
+                  Copy code
+                </Button>
+              </div>
+            </div>
           </CardContent>
         </Card>
       )}
@@ -356,9 +368,9 @@ export default function AdminTerminalsPage() {
                     </TableCell>
                     <TableCell>
                       <div className="flex items-center gap-2">
-                        <Button variant="outline" size="sm" onClick={() => rotateSecret(t.id)}>
-                          <RefreshCcw className="h-4 w-4 mr-2" />
-                          Rotate secret
+                        <Button variant="outline" size="sm" onClick={() => pairTablet(t.id, t.name)}>
+                          <QrCode className="h-4 w-4 mr-2" />
+                          Pair a tablet
                         </Button>
                         <Button variant="outline" size="sm" onClick={() => toggleActive(t.id, !t.isActive)}>
                           {t.isActive ? 'Deactivate' : 'Activate'}

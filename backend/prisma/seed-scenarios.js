@@ -39,6 +39,21 @@ function hashPin(pin) {
   return `pbkdf2-sha256$100000$${salt.toString('base64')}$${hash.toString('base64')}`;
 }
 
+// Same scheme as src/modules/access/terminal-pairing.service.ts (stored as a SHA-256 hash).
+const PAIR_ALPHABET = 'ABCDEFGHJKMNPQRSTUVWXYZ23456789';
+async function createPairingCode(terminalId) {
+  let code = '';
+  for (let i = 0; i < 8; i += 1) code += PAIR_ALPHABET[crypto.randomInt(PAIR_ALPHABET.length)];
+  await prisma.terminalPairingCode.create({
+    data: {
+      codeHash: crypto.createHash('sha256').update(code).digest('hex'),
+      terminalId,
+      expiresAt: new Date(Date.now() + 7 * DAY), // long-lived for local testing; the admin web makes 15-minute codes
+    },
+  });
+  return `${code.slice(0, 4)}-${code.slice(4)}`;
+}
+
 const day = (offsetDays) => {
   const d = new Date(Date.now() + offsetDays * DAY);
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
@@ -236,9 +251,11 @@ async function main() {
       const terminal = await prisma.terminal.create({
         data: { gymId: branch.id, tenantId: tenant.id, name: `${b.name} front desk`, secretHash: await bcrypt.hash(secret, 10) },
       });
+      const code = await createPairingCode(terminal.id);
       report.terminals.push({
         branch: b.name,
-        pairingCode: JSON.stringify({ v: 1, api: API_URL, terminalId: terminal.id, secret }),
+        pairingCode: code,
+        link: `gymbosslab://pair?code=${code.replace('-', '')}&api=${encodeURIComponent(API_URL)}`,
       });
 
       // Branch-owned cards: 3 available, a walk-in card, a super-admin card, a disabled card.
@@ -356,7 +373,9 @@ async function main() {
   for (const [role, email, where] of report.logins) console.log(`   ${role.padEnd(11)} ${email}${where ? `  (${where})` : ''}`);
   console.log('\n💳 Cards (slot → uid → what the door should do at the card\'s own branch)');
   for (const [slot, uid, what] of report.cards) console.log(`   ${slot.padEnd(28)} ${uid.padEnd(12)} ${what}`);
-  console.log(`\n📟 Pairing codes for ${report.terminals.length} terminals written to ${pairingFile}`);
+  console.log('\n📟 Tablet pairing codes (valid 7 days, one use each; or Admin → Terminals → Pair a tablet for a QR)');
+  for (const t of report.terminals) console.log(`   ${t.branch.padEnd(26)} ${t.pairingCode}`);
+  console.log(`   (also in ${pairingFile})`);
   console.log(`   (api = ${API_URL}; set SCENARIO_API_URL=http://<this PC's LAN IP>:5000/api/v1 for a real tablet)`);
 }
 

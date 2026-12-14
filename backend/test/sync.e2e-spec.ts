@@ -11,6 +11,7 @@ import { PrismaModule } from '../src/core/prisma/prisma.module';
 import { PrismaService } from '../src/core/prisma/prisma.service';
 import { AccessModule } from '../src/modules/access/access.module';
 import { TerminalsService } from '../src/modules/access/terminals.service';
+import { TerminalPairingService } from '../src/modules/access/terminal-pairing.service';
 import { SyncModule } from '../src/modules/sync/sync.module';
 import { verifyKioskPin } from '../src/modules/sync/kiosk-pin';
 
@@ -309,5 +310,27 @@ describe('Sync API (e2e)', () => {
     const profile = await prisma.gymMemberProfile.findUniqueOrThrow({ where: { userId: memberId } });
     expect(profile.accessLevel).toBe('MULTI_BRANCH');
     expect((profile.profileMetadata as any).allowedBranchIds).toEqual([branchB]);
+  });
+
+  it('pairs a tablet with a short one-time code instead of the secret', async () => {
+    const pairing = app.get(TerminalPairingService);
+    const ping = await request(app.getHttpServer()).post('/api/v1/access/terminals/ping').set(headers).expect(201);
+    const { code } = await pairing.createCode({ tenantId, terminalId: ping.body.id });
+    expect(code).toMatch(/^[A-HJ-NP-Z2-9]{4}-[A-HJ-NP-Z2-9]{4}$/);
+
+    const claim = (c: string) => request(app.getHttpServer()).post('/api/v1/access/terminals/claim').send({ code: c });
+    await claim('AAAA-AAAA').expect(400);
+    // Lower case and without the dash still works.
+    const res = await claim(code.replace('-', '').toLowerCase()).expect(201);
+    expect(res.body).toMatchObject({ terminalId: ping.body.id, gymId: branchA, tenantId, secret: expect.any(String) });
+    await claim(code).expect(400); // single use
+
+    // The claimed secret works; the old one was rotated away.
+    const fresh = {
+      'x-terminal-id-encoded': Buffer.from(res.body.terminalId).toString('base64'),
+      'x-terminal-secret-encoded': Buffer.from(res.body.secret).toString('base64'),
+    };
+    await request(app.getHttpServer()).post('/api/v1/access/terminals/ping').set(fresh).expect(201);
+    headers = fresh;
   });
 });

@@ -936,3 +936,16 @@ model SyncEvent {
 
   @@index([tenantId, receivedAt])
 }
+
+/// Short one-time code a tablet types to pair with a terminal (instead of pasting the secret).
+/// Only a SHA-256 of the code is stored; claiming it rotates the terminal's secret.
+model TerminalPairingCode {
+  id         String    @id @default(uuid())
+  codeHash   String    @unique
+  terminalId String
+  expiresAt  DateTime
+  usedAt     DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([terminalId])
+}

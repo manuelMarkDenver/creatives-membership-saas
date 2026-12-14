@@ -13,6 +13,8 @@ import { PrismaModule } from '../../core/prisma/prisma.module';
 import { DailyModule } from '../daily/daily.module';
 import { InventoryCardsService } from './inventory-cards.service';
 import { AccessRateLimitGuard } from './guards/access-rate-limit.guard';
+import { PairingClaimRateLimitGuard } from './guards/pairing-claim-rate-limit.guard';
+import { TerminalPairingService } from './terminal-pairing.service';
 
 @Module({
   imports: [PrismaModule, forwardRef(() => DailyModule)],
@@ -31,8 +33,10 @@ import { AccessRateLimitGuard } from './guards/access-rate-limit.guard';
     TapCooldownService,
     InventoryCardsService,
     AccessRateLimitGuard,
+    PairingClaimRateLimitGuard,
+    TerminalPairingService,
   ],
-  exports: [TerminalsService, EventsService, CardAssignmentService],
+  exports: [TerminalsService, EventsService, CardAssignmentService, TerminalPairingService],
 })
 export class AccessModule {
 }
