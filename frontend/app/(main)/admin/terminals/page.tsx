@@ -1,6 +1,6 @@
 'use client'
 
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { AlertCircle, Crown, Monitor, QrCode } from 'lucide-react'
 import { QRCodeSVG } from 'qrcode.react'
 import { Button } from '@/components/ui/button'
@@ -17,17 +17,66 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import type { Branch, Tenant } from '@/types'
 import { SearchableDropdown } from '@/components/ui/searchable-dropdown'
 
-const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1'
+const CONFIGURED_API_URL = process.env.NEXT_PUBLIC_API_URL || ''
+const TABLET_HOST_KEY = 'gymboss.tabletServerHost'
 
 type Pairing = { code: string; expiresAt: string; terminalName: string }
 
+const isLocalHost = (host: string) => ['localhost', '127.0.0.1', '::1', '[::1]', ''].includes(host) || host.startsWith('127.')
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).hostname
+  } catch {
+    return ''
+  }
+}
+
+/** "192.168.1.7" or "http://192.168.1.7:5000/api/v1" -> a full API base URL. */
+function apiFromTyped(value: string): string {
+  const v = value.trim().replace(/\/+$/, '')
+  if (!v) return ''
+  if (/^https?:\/\//i.test(v)) return v
+  return `http://${v}:5000/api/v1`
+}
+
+/**
+ * The API address a tablet should use. Production: the configured URL. Local dev: "localhost" means the
+ * tablet itself, so use the address this page was opened on, or one the admin typed once (remembered).
+ */
+function useTabletApiUrl() {
+  const [typedHost, setTypedHost] = useState('')
+  const [pageHost, setPageHost] = useState('')
+  useEffect(() => {
+    setPageHost(window.location.hostname)
+    setTypedHost(localStorage.getItem(TABLET_HOST_KEY) ?? '')
+  }, [])
+  const saveTypedHost = (value: string) => {
+    setTypedHost(value)
+    localStorage.setItem(TABLET_HOST_KEY, value)
+  }
+
+  let url = ''
+  let needsTypedHost = false
+  if (CONFIGURED_API_URL && !isLocalHost(hostOf(CONFIGURED_API_URL))) {
+    url = CONFIGURED_API_URL
+  } else if (pageHost && !isLocalHost(pageHost)) {
+    url = `http://${pageHost}:5000/api/v1`
+  } else {
+    needsTypedHost = true
+    url = apiFromTyped(typedHost)
+  }
+  return { url, needsTypedHost, typedHost, saveTypedHost }
+}
+
 /** One link for every pairing method: the app's QR scanner, the tablet's camera app, or tapping a sent link. */
-function pairingLink(code: string): string {
-  return `gymbosslab://pair?code=${encodeURIComponent(code.replace('-', ''))}&api=${encodeURIComponent(API_BASE_URL)}`
+function pairingLink(code: string, apiUrl: string): string {
+  return `gymbosslab://pair?code=${encodeURIComponent(code.replace('-', ''))}&api=${encodeURIComponent(apiUrl)}`
 }
 
 export default function AdminTerminalsPage() {
   const { data: profile } = useProfile()
+  const tabletApi = useTabletApiUrl()
   const [tenantId, setTenantId] = useState('')
   const [branchId, setBranchId] = useState('')
   const [terminals, setTerminals] = useState<any[] | null>(null)
@@ -295,8 +344,31 @@ export default function AdminTerminalsPage() {
             </CardDescription>
           </CardHeader>
           <CardContent className="flex flex-col gap-6 md:flex-row md:items-start">
-            <div className="rounded-lg bg-white p-3 self-start">
-              <QRCodeSVG value={pairingLink(pairing.code)} size={220} level="M" />
+            <div className="space-y-2 self-start">
+              {tabletApi.url ? (
+                <div className="rounded-lg bg-white p-3">
+                  <QRCodeSVG value={pairingLink(pairing.code, tabletApi.url)} size={220} level="M" />
+                </div>
+              ) : (
+                <div className="flex h-[244px] w-[244px] items-center justify-center rounded-lg border p-4 text-center text-sm text-muted-foreground">
+                  Enter the server address for the tablet to show the QR.
+                </div>
+              )}
+              {tabletApi.needsTypedHost && (
+                <div className="space-y-1">
+                  <Label htmlFor="tablet-host" className="text-xs">Server address for the tablet (this PC&apos;s Wi-Fi IP)</Label>
+                  <Input
+                    id="tablet-host"
+                    placeholder="e.g. 192.168.1.7"
+                    value={tabletApi.typedHost}
+                    onChange={(e) => tabletApi.saveTypedHost(e.target.value)}
+                    className="h-8 w-[244px]"
+                  />
+                </div>
+              )}
+              <p className="max-w-[244px] break-all text-xs text-muted-foreground">
+                Tablet connects to: {tabletApi.url || '(not set)'}
+              </p>
             </div>
             <div className="space-y-4">
               <div>
@@ -309,7 +381,7 @@ export default function AdminTerminalsPage() {
                 <li>Or copy the link below and send it to the tablet (Messenger, email), then tap it there.</li>
               </ol>
               <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={() => navigator.clipboard?.writeText(pairingLink(pairing.code))}>
+                <Button variant="outline" size="sm" onClick={() => tabletApi.url && navigator.clipboard?.writeText(pairingLink(pairing.code, tabletApi.url))}>
                   Copy pairing link
                 </Button>
                 <Button variant="outline" size="sm" onClick={() => navigator.clipboard?.writeText(pairing.code)}>
