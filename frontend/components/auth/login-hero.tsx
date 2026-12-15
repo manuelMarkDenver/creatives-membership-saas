@@ -65,10 +65,9 @@ export function LoginHero({ preset }: { preset: LoginPreset }) {
             <h1 className="text-4xl xl:text-5xl font-bold leading-tight break-words text-white drop-shadow-lg">
               {preset.headline}
               <br />
-              <span
-                key={slide.highlight}
-                className="inline-block animate-in fade-in slide-in-from-bottom-2 duration-700 bg-gradient-to-r from-pink-300 via-purple-300 to-orange-300 bg-clip-text text-transparent drop-shadow-lg"
-              >
+              {/* No animation here: moving gradient-clipped text under the h1's drop-shadow leaves
+                  ghost copies in Chromium browsers. The photo crossfade carries the change. */}
+              <span className="bg-gradient-to-r from-pink-300 via-purple-300 to-orange-300 bg-clip-text text-transparent drop-shadow-lg">
                 {slide.highlight}
               </span>
             </h1>
