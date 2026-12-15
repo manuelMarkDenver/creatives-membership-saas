@@ -49,12 +49,13 @@ export function LoginHero({ preset }: { preset: LoginPreset }) {
         </div>
       ))}
       <div className="absolute inset-0 bg-gradient-to-br from-pink-600/40 via-purple-600/30 to-slate-900/60" />
-      {/* Stock photos vary in brightness: darken behind the text (the gym demo stays as it was). */}
-      {slide.credit && (
+      {/* Photos vary in brightness: darken behind the text when rotating (the gym demo stays as it was). */}
+      {slides.length > 1 && (
         <div className="absolute inset-0 bg-gradient-to-r from-slate-950/75 via-slate-950/35 to-transparent" />
       )}
 
-      <div className="relative z-10 flex flex-col justify-between p-8 xl:p-12 text-white w-full">
+      {/* Own compositing layer (transform-gpu), so the photo crossfade underneath never repaints the text. */}
+      <div className="relative z-10 flex flex-col justify-between p-8 xl:p-12 text-white w-full transform-gpu">
         <div className="flex items-center gap-3 mb-4">
           <img src={APP_LOGO} alt={`${APP_NAME} logo`} className="w-12 h-12 rounded-xl shadow-xl" />
           <h2 className="text-2xl font-bold text-white drop-shadow-lg">{APP_NAME}</h2>
@@ -62,12 +63,19 @@ export function LoginHero({ preset }: { preset: LoginPreset }) {
 
         <div className="space-y-6 max-w-lg">
           <div className="space-y-4">
-            <h1 className="text-4xl xl:text-5xl font-bold leading-tight break-words text-white drop-shadow-lg">
+            <h1
+              className="text-4xl xl:text-5xl font-bold leading-tight break-words text-white"
+              style={{ textShadow: "0 4px 12px rgba(0,0,0,0.45)" }}
+            >
               {preset.headline}
               <br />
-              {/* No animation here: moving gradient-clipped text under the h1's drop-shadow leaves
-                  ghost copies in Chromium browsers. The photo crossfade carries the change. */}
-              <span className="bg-gradient-to-r from-pink-300 via-purple-300 to-orange-300 bg-clip-text text-transparent drop-shadow-lg">
+              {/* Chromium leaves ghost copies of text under a CSS filter (drop-shadow) when it moves
+                  over a fading photo. So: no filters here, and when names rotate the name keeps two
+                  lines of space, so the block never changes height. */}
+              <span
+                className={`${slides.length > 1 ? "inline-block min-h-[2.5em]" : ""} bg-gradient-to-r from-pink-300 via-purple-300 to-orange-300 bg-clip-text text-transparent`}
+                style={{ textShadow: "none" }}
+              >
                 {slide.highlight}
               </span>
             </h1>
