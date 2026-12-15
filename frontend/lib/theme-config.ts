@@ -1,5 +1,5 @@
 /**
- * GymBossLab Theme Configuration
+ * Tap1k (formerly GymBossLab) theme configuration
  * 
  * Brand colors matching the logo's pink-to-orange gradient
  * Includes light and dark mode variants
@@ -100,9 +100,9 @@ export const themeConfig = {
   
   // Brand name
   brand: {
-    name: 'GymBossLab',
-    tagline: 'Complete management solution for gyms and fitness centers',
-    logo: '/gymbosslab-logo.jpeg',
+    name: 'Tap1k',
+    tagline: 'One tap at the door, for any place that charges for access',
+    logo: '/tap1k-logo.svg',
   },
 } as const
 

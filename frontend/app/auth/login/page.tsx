@@ -31,15 +31,16 @@ import { authApi } from "@/lib/api/client";
 import { type BusinessCategory } from "@/types";
 import { toast } from "react-toastify";
 import { loginPresetFor } from "@/lib/login-presets";
+import { LoginHero } from "@/components/auth/login-hero";
 import { APP_LOGO, APP_NAME } from "@/lib/branding";
 
 export default function LoginPage() {
-  // Left-panel content: ?for=<preset> picks a niche, otherwise the default (gym).
+  // Left-panel content: ?for=<preset> picks one, otherwise NEXT_PUBLIC_LOGIN_PRESET (default: all places).
   const [presetKey, setPresetKey] = useState<string | null>(null);
   useEffect(() => {
     setPresetKey(new URLSearchParams(window.location.search).get("for"));
   }, []);
-  const preset = loginPresetFor(presetKey);
+  const preset = React.useMemo(() => loginPresetFor(presetKey), [presetKey]);
   const router = useRouter();
   const queryClient = useQueryClient();
   const { setCurrentTenant } = useTenantContext();
@@ -178,77 +179,8 @@ export default function LoginPage() {
 
   return (
     <div className="min-h-screen flex">
-      {/* Left Side - niche preset (lib/login-presets.ts; ?for=<key>) */}
-      <div className="hidden 2xl:flex 2xl:w-1/2 relative bg-gradient-to-br from-slate-900 via-slate-800 to-slate-900">
-        <div
-          className="absolute inset-0 bg-cover bg-center"
-          style={{
-            backgroundImage: `url('${preset.imageUrl}')`,
-          }}
-        >
-          <div className="absolute inset-0 bg-gradient-to-br from-pink-600/40 via-purple-600/30 to-slate-900/60" />
-        </div>
-
-        <div className="relative z-10 flex flex-col justify-between p-8 xl:p-12 text-white w-full">
-          <div>
-            <div className="flex items-center gap-3 mb-4">
-              <img
-                src={APP_LOGO}
-                alt={`${APP_NAME} logo`}
-                className="w-12 h-12 rounded-xl shadow-xl object-cover"
-              />
-              <h2 className="text-2xl font-bold text-white drop-shadow-lg">
-                {APP_NAME}
-              </h2>
-            </div>
-          </div>
-
-          <div className="space-y-6 max-w-lg">
-            <div className="space-y-4">
-              <h1 className="text-4xl xl:text-5xl font-bold leading-tight break-words text-white drop-shadow-lg">
-                {preset.headline}
-                <br />
-                <span className="bg-gradient-to-r from-pink-300 via-purple-300 to-orange-300 bg-clip-text text-transparent drop-shadow-lg">
-                  {preset.highlight}
-                </span>
-              </h1>
-              <p
-                className="text-lg xl:text-xl text-white font-medium break-words"
-                style={{
-                  textShadow:
-                    "2px 2px 8px rgba(0,0,0,0.8), 0 0 20px rgba(0,0,0,0.5)",
-                }}
-              >
-                {preset.subline}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap gap-2 xl:gap-3">
-              {preset.chips.map((chip) => (
-                <div
-                  key={chip}
-                  className="px-3 xl:px-4 py-2 bg-white/20 backdrop-blur-md rounded-full border border-white/40 text-xs xl:text-sm font-semibold whitespace-nowrap text-white drop-shadow-md"
-                >
-                  {chip}
-                </div>
-              ))}
-            </div>
-          </div>
-
-          <div className="grid grid-cols-3 gap-4 xl:gap-8 max-w-lg">
-            {preset.stats.map((stat) => (
-              <div key={stat.label}>
-                <div className="text-2xl xl:text-3xl font-bold bg-gradient-to-r from-pink-300 to-orange-300 bg-clip-text text-transparent drop-shadow-lg">
-                  {stat.value}
-                </div>
-                <div className="text-xs xl:text-sm text-white font-medium drop-shadow-md break-words">
-                  {stat.label}
-                </div>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
+      {/* Left side: lib/login-presets.ts (?for=gym | all | <place>) */}
+      <LoginHero preset={preset} />
 
       {/* Right Side - Forms */}
       <div className="w-full 2xl:w-1/2 flex items-center justify-center p-4 sm:p-6 xl:p-8 bg-gradient-to-br from-slate-50 via-white to-slate-50 dark:from-slate-900 dark:via-slate-800 dark:to-slate-900 min-h-screen">

@@ -6,6 +6,7 @@ import { authApi } from '@/lib/api/client'
 import { Loader2, CheckCircle, XCircle, Mail } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { toast } from 'react-toastify'
+import { APP_NAME } from '@/lib/branding'
 
 function VerifyEmailContent() {
   const router = useRouter()
@@ -106,7 +107,7 @@ function VerifyEmailContent() {
         {/* Logo */}
         <div className="text-center mb-6">
           <h1 className="text-3xl font-bold bg-gradient-to-r from-pink-500 via-purple-500 to-orange-500 bg-clip-text text-transparent">
-            GymBossLab
+            {APP_NAME}
           </h1>
         </div>
 

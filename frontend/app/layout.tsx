@@ -1,6 +1,7 @@
 import type { Metadata } from 'next'
 import { Geist, Geist_Mono } from 'next/font/google'
 import './globals.css'
+import { APP_LOGO, APP_NAME } from '@/lib/branding'
 import ReactQueryProvider from '@/lib/providers/react-query'
 import { TenantProvider } from '@/lib/providers/tenant-context'
 import { ThemeProvider } from '@/lib/providers/theme-provider'
@@ -19,12 +20,12 @@ const geistMono = Geist_Mono({
 })
 
 export const metadata: Metadata = {
-  title: 'GymBossLab - Gym Management System',
-  description: 'Complete management solution for gyms and fitness centers',
+  title: `${APP_NAME} - Tap-card access and memberships`,
+  description: 'One tap at the door: card access, renewals and payments for gyms, studios, study hubs and any place that charges for access.',
   icons: {
-    icon: '/gymbosslab-logo.jpeg',
-    shortcut: '/gymbosslab-logo.jpeg',
-    apple: '/gymbosslab-logo.jpeg',
+    icon: APP_LOGO,
+    shortcut: APP_LOGO,
+    apple: APP_LOGO,
   },
 }
 

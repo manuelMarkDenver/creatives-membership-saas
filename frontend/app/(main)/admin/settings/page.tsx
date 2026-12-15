@@ -14,6 +14,7 @@ import { useEmailSettings, useUpdateEmailSettings } from '@/lib/hooks/use-email'
 import { EmailLogsViewer } from '@/components/admin/email-logs-viewer'
 import { EmailTemplateEditor } from '@/components/admin/email-template-editor'
 import type { PasswordSecurityLevel } from '@/lib/api/system-settings'
+import { APP_NAME } from '@/lib/branding'
 
 export default function SystemSettingsPage() {
   const { data: settings, isLoading } = useSystemSettings()
@@ -53,7 +54,7 @@ export default function SystemSettingsPage() {
       smtpUser: '',
       smtpPassword: '',
       fromEmail: 'noreply@localhost',
-      fromName: 'GymBossLab',
+      fromName: APP_NAME,
       mailpitEnabled: true,
     },
     production: {
@@ -62,7 +63,7 @@ export default function SystemSettingsPage() {
       smtpUser: '',
       smtpPassword: '',
       fromEmail: '',
-      fromName: 'GymBossLab',
+      fromName: APP_NAME,
       mailpitEnabled: false,
     },
   }
@@ -478,7 +479,7 @@ export default function SystemSettingsPage() {
                 value={emailForm.fromName}
                 onChange={(e) => setEmailForm(prev => ({ ...prev, fromName: e.target.value }))}
                 disabled={!editMode}
-                placeholder="GymBossLab"
+                placeholder="Tap1k"
               />
             </div>
           </div>

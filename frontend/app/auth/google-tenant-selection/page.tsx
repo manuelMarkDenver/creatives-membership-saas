@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Alert, AlertDescription } from "@/components/ui/alert";
 import { Loader2, Building2, AlertCircle } from "lucide-react";
 import { authApi } from "@/lib/api/client";
+import { APP_NAME } from "@/lib/branding";
 
 interface GoogleUser {
   google_id: string;
@@ -123,7 +124,7 @@ function GoogleTenantSelectionContent() {
           <div className="mx-auto w-12 h-12 bg-green-100 dark:bg-green-900/20 rounded-full flex items-center justify-center mb-4">
             <Building2 className="h-6 w-6 text-green-600" />
           </div>
-          <CardTitle className="text-2xl">Welcome to GymBossLab!</CardTitle>
+          <CardTitle className="text-2xl">Welcome to {APP_NAME}!</CardTitle>
           <CardDescription>
             Hi {googleUser.first_name}! We found your Google account but need to know which business you'd like to join.
           </CardDescription>
