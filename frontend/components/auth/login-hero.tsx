@@ -49,6 +49,10 @@ export function LoginHero({ preset }: { preset: LoginPreset }) {
         </div>
       ))}
       <div className="absolute inset-0 bg-gradient-to-br from-pink-600/40 via-purple-600/30 to-slate-900/60" />
+      {/* Stock photos vary in brightness: darken behind the text (the gym demo stays as it was). */}
+      {slide.credit && (
+        <div className="absolute inset-0 bg-gradient-to-r from-slate-950/75 via-slate-950/35 to-transparent" />
+      )}
 
       <div className="relative z-10 flex flex-col justify-between p-8 xl:p-12 text-white w-full">
         <div className="flex items-center gap-3 mb-4">
@@ -112,6 +116,29 @@ export function LoginHero({ preset }: { preset: LoginPreset }) {
           ))}
         </div>
       </div>
+
+      {slide.credit && (
+        <p className="absolute bottom-3 right-4 z-10 text-[11px] text-white/70 drop-shadow">
+          Photo:{" "}
+          <a
+            className="underline hover:text-white"
+            href={`https://unsplash.com/@${slide.credit.username}?utm_source=tap1k&utm_medium=referral`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {slide.credit.name}
+          </a>{" "}
+          on{" "}
+          <a
+            className="underline hover:text-white"
+            href="https://unsplash.com/?utm_source=tap1k&utm_medium=referral"
+            target="_blank"
+            rel="noreferrer"
+          >
+            Unsplash
+          </a>
+        </p>
+      )}
     </div>
   );
 }
