@@ -6,12 +6,13 @@ import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { DataTable } from '@/components/ui/data-table'
 import { useTenants, useCreateTenant, useDeleteTenant, useUpdateTenant, useTenantOwner, useUpdateTenantOwner, useResetTenantOwnerPassword } from '@/lib/hooks/use-tenants'
-import { useUpdateFreeBranchOverride } from '@/lib/hooks/use-subscription'
+import { useBillingList } from '@/lib/hooks/use-billing'
+import { BillingPill } from '@/components/billing/billing-pill'
 import { useProfile } from '@/lib/hooks/use-gym-users'
 import { useTenantContext } from '@/lib/providers/tenant-context'
 import { useQueryClient } from '@tanstack/react-query'
 import { Tenant, BusinessCategory } from '@/types'
-import { MoreHorizontal, Plus, Edit, Trash2, Crown, Gift, LogIn, ExternalLink, Building2, User, Palette, Settings, Copy, CheckCheck, Shuffle } from 'lucide-react'
+import { MoreHorizontal, Plus, Edit, Trash2, Crown, Receipt, LogIn, ExternalLink, Building2, User, Palette, Settings, Copy, CheckCheck, Shuffle } from 'lucide-react'
 import { useRouter } from 'next/navigation'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { Separator } from '@/components/ui/separator'
@@ -58,12 +59,10 @@ export default function TenantsPage() {
   const { setCurrentTenant, setTenantId } = useTenantContext()
   const router = useRouter()
   const [createFormOpen, setCreateFormOpen] = useState(false)
-  const [overrideDialogOpen, setOverrideDialogOpen] = useState(false)
   const [editDialogOpen, setEditDialogOpen] = useState(false)
   const [passwordResetModalOpen, setPasswordResetModalOpen] = useState(false)
   const [passwordResetData, setPasswordResetData] = useState<{ownerEmail: string, tempPassword: string, tenantName: string} | null>(null)
   const [selectedTenant, setSelectedTenant] = useState<Tenant | null>(null)
-  const [overrideValue, setOverrideValue] = useState(0)
   const [editFormData, setEditFormData] = useState({
     // Basic Information
     name: '',
@@ -84,8 +83,6 @@ export default function TenantsPage() {
     ownerLastName: '',
     ownerEmail: '',
     ownerPhoneNumber: '',
-    // Settings
-    freeBranchOverride: 0,
     // Email Notification Preferences
     emailNotificationsEnabled: true,
     welcomeEmailEnabled: true,
@@ -112,7 +109,7 @@ export default function TenantsPage() {
   const { data: tenantsData, isLoading } = useTenants()
   const createTenant = useCreateTenant()
   const deleteTenant = useDeleteTenant()
-  const updateOverride = useUpdateFreeBranchOverride()
+  const { data: billingRows } = useBillingList()
   const updateTenant = useUpdateTenant()
   const updateTenantOwner = useUpdateTenantOwner()
   const resetOwnerPassword = useResetTenantOwnerPassword()
@@ -187,38 +184,16 @@ export default function TenantsPage() {
         setPasswordResetModalOpen(true)
 
         // Show simple success toast
-        toast.success(`🎉 Tenant "${tenantName}" created successfully!\nOwner account and trial branch have been set up.`, {
+        toast.success(`🎉 Tenant "${tenantName}" created successfully!\nOwner account, first branch and free trial have been set up.`, {
           autoClose: 5000
         })
       } else {
-        toast.success('Tenant created successfully! Owner account and trial branch have been set up.')
+        toast.success('Tenant created successfully! Owner account, first branch and free trial have been set up.')
       }
     } catch (error) {
       toast.error('Failed to create tenant. Please try again.')
       throw error
     }
-  }
-
-  const handleUpdateOverride = async () => {
-    if (!selectedTenant) return
-    
-    try {
-      await updateOverride.mutateAsync({
-        tenantId: selectedTenant.id,
-        override: overrideValue,
-      })
-      toast.success(`Updated free branch override to ${overrideValue} for ${selectedTenant.name}`)
-      setOverrideDialogOpen(false)
-      setSelectedTenant(null)
-    } catch (error) {
-      toast.error('Failed to update free branch override')
-    }
-  }
-
-  const openOverrideDialog = (tenant: Tenant) => {
-    setSelectedTenant(tenant)
-    setOverrideValue(tenant.freeBranchOverride || 0)
-    setOverrideDialogOpen(true)
   }
 
   const openEditDialog = async (tenant: Tenant) => {
@@ -247,8 +222,6 @@ export default function TenantsPage() {
       ownerLastName: ownerData?.lastName || '',
       ownerEmail: ownerData?.email || '',
       ownerPhoneNumber: ownerData?.phoneNumber || '',
-      // Settings
-      freeBranchOverride: tenant.freeBranchOverride || 0,
       // Email Notification Preferences
       emailNotificationsEnabled: tenant.emailNotificationsEnabled ?? true,
       welcomeEmailEnabled: tenant.welcomeEmailEnabled ?? true,
@@ -278,7 +251,6 @@ export default function TenantsPage() {
         logoUrl: editFormData.logoUrl.trim() || undefined,
         primaryColor: editFormData.primaryColor.trim() || undefined,
         secondaryColor: editFormData.secondaryColor.trim() || undefined,
-        freeBranchOverride: editFormData.freeBranchOverride,
         // Email Notification Preferences
         emailNotificationsEnabled: editFormData.emailNotificationsEnabled,
         welcomeEmailEnabled: editFormData.welcomeEmailEnabled,
@@ -377,23 +349,9 @@ export default function TenantsPage() {
       },
     },
     {
-      accessorKey: 'freeBranchOverride',
-      header: 'Free Branches',
-      cell: ({ row }) => {
-        const override = row.getValue('freeBranchOverride') as number
-        return (
-          <div className="flex items-center gap-2">
-            <Badge variant="outline" className="text-xs">
-              {1 + (override || 0)} free
-            </Badge>
-            {override > 0 && (
-              <Badge variant="secondary" className="text-xs bg-amber-100 text-amber-700">
-                +{override} override
-              </Badge>
-            )}
-          </div>
-        )
-      },
+      id: 'billing',
+      header: 'Billing',
+      cell: ({ row }) => <BillingPill row={billingRows?.find((b) => b.tenantId === row.original.id)} />,
     },
     {
       id: 'actions',
@@ -415,9 +373,9 @@ export default function TenantsPage() {
                 <Edit className="mr-2 h-4 w-4" />
                 Edit Details
               </DropdownMenuItem>
-              <DropdownMenuItem onClick={() => openOverrideDialog(tenant)}>
-                <Gift className="mr-2 h-4 w-4" />
-                Free Branch Override
+              <DropdownMenuItem onClick={() => router.push(`/billing?tenantId=${tenant.id}`)}>
+                <Receipt className="mr-2 h-4 w-4" />
+                Billing
               </DropdownMenuItem>
               <DropdownMenuItem onClick={() => toggleCrossBranch(tenant)}>
                 <Shuffle className="mr-2 h-4 w-4" />
@@ -470,67 +428,6 @@ export default function TenantsPage() {
         onSubmit={handleCreateTenant}
         isLoading={createTenant.isPending}
       />
-
-      {/* Free Branch Override Dialog */}
-      <Dialog open={overrideDialogOpen} onOpenChange={setOverrideDialogOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle className="flex items-center gap-2">
-              <Gift className="h-5 w-5 text-amber-500" />
-              Free Branch Override
-            </DialogTitle>
-            <DialogDescription>
-              Grant additional free branches to {selectedTenant?.name} for proof of concept.
-              Standard is 1 trial branch. This allows extra free branches.
-            </DialogDescription>
-          </DialogHeader>
-          
-          <div className="grid gap-4 py-4">
-            <div className="grid gap-2">
-              <Label htmlFor="override">Additional Free Branches</Label>
-              <Input
-                id="override"
-                type="number"
-                min="0"
-                max="10"
-                value={overrideValue}
-                onChange={(e) => setOverrideValue(parseInt(e.target.value) || 0)}
-                placeholder="0"
-              />
-              <p className="text-xs text-muted-foreground">
-                Total free branches: {1 + overrideValue} (1 standard + {overrideValue} override)
-              </p>
-            </div>
-          </div>
-
-          <DialogFooter className="gap-2">
-            <Button 
-              variant="outline" 
-              onClick={() => setOverrideDialogOpen(false)}
-              disabled={updateOverride.isPending}
-            >
-              Cancel
-            </Button>
-            <Button 
-              onClick={handleUpdateOverride}
-              disabled={updateOverride.isPending}
-              className="bg-amber-600 hover:bg-amber-700"
-            >
-              {updateOverride.isPending ? (
-                <>
-                  <div className="w-4 h-4 border-2 border-white border-t-transparent rounded-full animate-spin mr-2" />
-                  Updating...
-                </>
-              ) : (
-                <>
-                  <Gift className="w-4 h-4 mr-2" />
-                  Update Override
-                </>
-              )}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
       {/* Edit Tenant Dialog */}
       <Dialog open={editDialogOpen} onOpenChange={setEditDialogOpen}>
@@ -767,30 +664,6 @@ export default function TenantsPage() {
                     <Crown className="h-4 w-4 text-amber-500" />
                     <h3 className="text-sm font-medium">Super Admin Settings</h3>
                   </div>
-
-                  <div className="bg-amber-50 p-4 rounded-lg border border-amber-200">
-                    <p className="text-sm text-amber-700">
-                      <strong>Free Branch Override:</strong> Grant additional free branches for proof of concept. 
-                      Default is 1 trial branch. Set to 0 for standard trial only.
-                    </p>
-                  </div>
-
-                  <div className="grid gap-2">
-                    <Label htmlFor="edit-freeBranchOverride">Additional Free Branches</Label>
-                    <Input
-                      id="edit-freeBranchOverride"
-                      type="number"
-                      min="0"
-                      max="10"
-                      placeholder="0"
-                      value={editFormData.freeBranchOverride}
-                      onChange={(e) => setEditFormData({ ...editFormData, freeBranchOverride: parseInt(e.target.value) || 0 })}
-                      className="w-full"
-                    />
-                     <p className="text-xs text-muted-foreground">
-                       Total free branches: {1 + editFormData.freeBranchOverride} (1 standard + {editFormData.freeBranchOverride} override)
-                     </p>
-                   </div>
 
                    {/* Email Notification Preferences */}
                    <div className="border-t pt-6 mt-6">

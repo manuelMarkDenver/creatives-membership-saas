@@ -14,7 +14,8 @@ import {
   Upload,
   Monitor,
   Clock,
-  ListChecks
+  ListChecks,
+  Receipt
 } from 'lucide-react'
 import { Role } from '@/types'
 import type { FeatureKey, PlaceConfig } from '@/lib/place-types'
@@ -159,12 +160,11 @@ const NAVIGATION_ITEMS: NavigationItem[] = [
     feature: 'revenue'
   },
   {
-    name: 'Subscription',
-    href: '/subscription',
-    icon: CreditCard,
+    name: 'Billing',
+    href: '/billing',
+    icon: Receipt,
     roles: ['SUPER_ADMIN' as Role, 'OWNER' as Role],
-    description: 'Billing and subscription status',
-    isFutureFeature: true
+    description: 'What this place pays Tap1k'
   },
   {
     name: 'System Settings',

@@ -112,6 +112,7 @@ export class BillingService {
       /** Set when the next period has other blocks than now (paid early, or a reduction). */
       nextBlocks:
         billing.nextBlocks ?? (terms.blocks !== blocks ? terms.blocks : null),
+      upcomingBlocks: terms.blocks,
       lowestNextBlocks: lowestNextBlocks(terms.blocks, needed),
       branches,
       cycle: billing.cycle,

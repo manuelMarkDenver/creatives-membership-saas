@@ -3,6 +3,8 @@
 import { useState, useEffect } from 'react'
 import { useProfile } from '@/lib/hooks/use-gym-users'
 import { useTenants, useSystemStats } from '@/lib/hooks/use-tenants'
+import { useBillingList } from '@/lib/hooks/use-billing'
+import { BillingPill } from '@/components/billing/billing-pill'
 import { useBranchesByTenant } from '@/lib/hooks/use-branches'
 import { useRevenueMetrics, useOwnerInsights, useBranchPerformance, useMemberGrowthStats } from '@/lib/hooks/use-analytics'
 import { formatPHPCompact, formatPHP } from '@/lib/utils/currency'
@@ -28,6 +30,7 @@ import {
 function SuperAdminDashboard() {
   const { data: systemStats, isLoading: statsLoading } = useSystemStats()
   const { data: tenantsData, isLoading: tenantsLoading } = useTenants(undefined, { enabled: true })
+  const { data: billingRows } = useBillingList()
   const tenants = tenantsData || []
   const [recentTenantsExpanded, setRecentTenantsExpanded] = useState(true)
 
@@ -39,10 +42,7 @@ function SuperAdminDashboard() {
     totalTenants: 0,
     totalBranches: 0,
     totalUsers: 0,
-    activeTenants: 0,
-    totalActiveSubscriptions: 0,
-    totalSubscriptions: 0,
-    totalRevenue: 0
+    activeTenants: 0
   }
 
   // Prepare stats for mobile-first layout
@@ -72,20 +72,20 @@ function SuperAdminDashboard() {
       description: 'Across all tenants'
     },
     {
-      key: 'activeSubscriptions',
-      label: 'Active Subs',
-      value: stats.totalActiveSubscriptions,
+      key: 'payingPlaces',
+      label: 'Paying',
+      value: billingRows?.filter((b) => !b.complimentary && !b.onTrial).length ?? 0,
       icon: TrendingUp,
       color: 'text-emerald-700 dark:text-emerald-400',
-      description: `of ${stats.totalSubscriptions} total`
+      description: `${billingRows?.filter((b) => b.onTrial).length ?? 0} on a trial`
     },
     {
-      key: 'revenue',
-      label: 'Revenue',
-      value: formatPHPCompact(stats.totalRevenue / 100),
+      key: 'toCollect',
+      label: 'To collect',
+      value: formatPHPCompact(billingRows?.reduce((sum, b) => sum + (b.unpaid ?? 0), 0) ?? 0),
       icon: TrendingUp,
       color: 'text-indigo-700 dark:text-indigo-400',
-      description: 'All time earnings'
+      description: 'Unpaid invoices'
     },
     {
       key: 'systemHealth',
@@ -101,7 +101,7 @@ function SuperAdminDashboard() {
   const compactSummary = [
     dashboardStats[0], // Tenants
     dashboardStats[1], // Users  
-    dashboardStats[3], // Active Subscriptions
+    dashboardStats[3], // Paying places
   ]
 
   return (
@@ -199,58 +199,8 @@ function SuperAdminDashboard() {
                 </div>
                 
                 <div className="flex items-center gap-4">
-                  {/* Subscription Status Pills */}
-                  <div className="hidden sm:flex flex-col gap-2 items-end">
-                    {tenant.branches?.map((branch: any, index: number) => {
-                      // Get the latest subscription for this branch
-                      const latestSubscription = branch.subscriptions?.[0];
-                      const isExpired = latestSubscription && new Date(latestSubscription.endDate) <= new Date();
-                      const daysRemaining = latestSubscription 
-                        ? Math.ceil((new Date(latestSubscription.endDate).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24))
-                        : 0;
-                      
-                      return (
-                        <div key={branch.id || index} className="flex items-center gap-2 bg-white dark:bg-gray-800 px-3 py-2 rounded-full border shadow-sm">
-                          <div className="w-2 h-2 bg-blue-500 rounded-full"></div>
-                          <span className="text-xs font-medium text-gray-700 dark:text-gray-300 truncate max-w-24">
-                            {branch.name}
-                          </span>
-                          {latestSubscription ? (
-                            <>
-                              <Badge 
-                                variant={isExpired ? 'destructive' : 
-                                        latestSubscription.status === 'ACTIVE' ? 'default' : 'secondary'}
-                                className="text-xs px-2 py-1 rounded-full"
-                              >
-                                {latestSubscription.plan?.name || 'Unknown'}
-                              </Badge>
-                              {!isExpired && latestSubscription.status === 'ACTIVE' && (
-                                <span className="text-xs text-green-600 dark:text-green-400 font-medium">
-                                  {daysRemaining > 0 
-                                    ? `${daysRemaining}d left`
-                                    : 'Expires today'}
-                                </span>
-                              )}
-                              {isExpired && (
-                                <span className="text-xs text-red-500 font-medium">
-                                  Expired
-                                </span>
-                              )}
-                            </>
-                          ) : (
-                            <Badge variant="outline" className="text-xs px-2 py-1 rounded-full border-orange-200 text-orange-600 dark:border-orange-800 dark:text-orange-400">
-                              No subscription
-                            </Badge>
-                          )}
-                        </div>
-                      );
-                    }) || (
-                      <div className="text-xs text-gray-500 dark:text-gray-400 bg-gray-100 dark:bg-gray-800 px-3 py-2 rounded-full">
-                        No subscription data available
-                      </div>
-                    )}
-                  </div>
-                  
+                  <BillingPill row={billingRows?.find((b) => b.tenantId === tenant.id)} />
+
                   {/* Action Buttons */}
                   <div className="flex items-center gap-2">
                     {/* Quick Actions */}

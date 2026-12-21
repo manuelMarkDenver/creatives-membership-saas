@@ -12,16 +12,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { Menu, Bell, Settings, LogOut, AlertCircle, Clock } from 'lucide-react'
+import { Menu, Bell, Settings, LogOut } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
-import { Alert, AlertDescription } from '@/components/ui/alert'
 import { ThemeToggle } from '@/components/ui/theme-toggle'
 import Link from 'next/link'
 import { useProfile } from '@/lib/hooks/use-gym-users'
 import { useTenantContext } from '@/lib/providers/tenant-context'
 import { setTenantContext } from '@/lib/api'
 import { useRoleNavigation, featureForPath } from '@/lib/hooks/use-role-navigation'
-import { useSubscriptionStatus } from '@/lib/hooks/use-subscription'
+import { BillingBanner } from '@/components/billing/billing-banner'
 import { authManager } from '@/lib/auth/auth-utils'
 import { useTenantValidation } from '@/lib/hooks/use-auth-validation'
 import TenantSwitcher from './tenant-switcher'
@@ -73,13 +72,6 @@ export default function MainLayout({ children }: MainLayoutProps) {
   const pageFeature = featureForPath(pathname ?? '')
   const pageUnavailable = placeLoaded && pageFeature !== null && !place.features[pageFeature]
 
-  // Get subscription status for owners only (must be called before early returns)
-  // Temporarily disabled due to backend tenant context issue
-  const { data: subscriptionStatus, error: subscriptionError } = useSubscriptionStatus(
-    currentTenant?.id,
-    { enabled: false } // Temporarily disabled
-  )
-
   // Enhanced authentication and tenant validation
   useEffect(() => {
     if (!mounted) return
@@ -102,15 +94,6 @@ export default function MainLayout({ children }: MainLayoutProps) {
     )
   }
   
-  // Show trial warning for owners
-  const showTrialWarning = profile?.role === 'OWNER' && 
-    subscriptionStatus?.branches && Array.isArray(subscriptionStatus.branches) &&
-    subscriptionStatus.branches.some(branch => 
-      branch?.status === 'ACTIVE' && 
-      branch?.subscription?.plan?.billingCycle === 'TRIAL' &&
-      branch?.daysRemaining <= 7 // Show warning when 7 days or less remaining
-    )
-
   const handleSignOut = async () => {
     // Use the centralized auth manager for consistent logout
     const { authManager } = await import('@/lib/auth/auth-utils')
@@ -276,22 +259,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
           </div>
         </div>
 
-        {/* Trial Warning */}
-        {showTrialWarning && (
-          <div className="bg-amber-50 border-b border-amber-200 px-4 sm:px-6 lg:px-8">
-            <Alert className="border-amber-200 bg-transparent">
-              <Clock className="h-4 w-4 text-amber-600" />
-              <AlertDescription className="text-amber-800">
-                <strong>Trial Ending Soon:</strong> Your free trial expires in{' '}
-                {subscriptionStatus?.branches
-                  .filter(b => b.subscription?.plan?.billingCycle === 'TRIAL')
-                  .map(b => `${b.daysRemaining} days`)
-                  .join(', ')}
-                . <Link href="/subscription" className="underline font-medium">Upgrade now</Link> to continue using all features.
-              </AlertDescription>
-            </Alert>
-          </div>
-        )}
+        <BillingBanner enabled={profile?.role === 'OWNER'} />
 
         {/* Page content */}
         <main className="py-8">
