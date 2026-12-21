@@ -63,6 +63,8 @@ model Tenant {
   users                           User[]
   activities                      Activity[]
   eventCorrections                EventCorrection[]
+  billing                         TenantBilling?
+  tenantInvoices                  TenantInvoice[]
 }
 
 model Branch {
@@ -1007,4 +1009,92 @@ enum EventCorrectionKind {
   TAP
   ACTIVITY_START
   ACTIVITY_END
+}
+
+/// What a place pays Tap1k: one record per tenant (src/modules/billing). Not the gym's own member plans.
+/// The unit prices are the ones this place agreed to, copied from src/modules/place-types/price-groups.ts.
+/// Dates are Asia/Manila days; periodEnd is the first day of the next period.
+model TenantBilling {
+  id                 String             @id @default(uuid())
+  tenantId           String             @unique
+  /// tens | bands | home
+  priceGroup         String
+  /// A super admin picked the group; otherwise it follows the place type.
+  priceGroupOverride Boolean            @default(false)
+  /// No limit and no charges.
+  complimentary      Boolean            @default(false)
+  cycle              TenantBillingCycle @default(MONTHLY)
+  blocks             Int                @default(1)
+  /// Blocks still in use until periodStart, when the next period was paid early.
+  carryBlocks        Int?
+  /// Fewer blocks from the next period on (chosen by the owner).
+  nextBlocks         Int?
+  blockSize          Int
+  firstBlockPrice    Int
+  extraBlockPrice    Int
+  extraBranchPrice   Int
+  yearlyMonths       Int
+  periodStart        DateTime           @db.Date
+  periodEnd          DateTime           @db.Date
+  /// Day of the month the place bills on (31 Jan -> 28 Feb -> 31 Mar).
+  anchorDay          Int
+  /// First day after the free trial. Equal to periodEnd until the first payment.
+  trialEndsOn        DateTime?          @db.Date
+  createdAt          DateTime           @default(now())
+  updatedAt          DateTime           @updatedAt
+  tenant             Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  invoices           TenantInvoice[]
+
+  @@index([periodEnd])
+}
+
+/// A charge from Tap1k to a place, in whole pesos. A super admin marks it paid by hand for now.
+model TenantInvoice {
+  id             String              @id @default(uuid())
+  tenantId       String
+  billingId      String
+  /// 1, 2, 3... per place.
+  number         Int
+  type           TenantInvoiceType
+  status         TenantInvoiceStatus @default(PENDING)
+  amount         Int
+  cycle          TenantBillingCycle
+  previousBlocks Int
+  blocks         Int
+  branches       Int
+  /// RENEWAL: the period it pays for. ADD_BLOCKS: the first day charged and the end of the period.
+  periodStart    DateTime            @db.Date
+  periodEnd      DateTime            @db.Date
+  daysLeft       Int?
+  daysInPeriod   Int?
+  createdById    String?
+  createdAt      DateTime            @default(now())
+  paidAt         DateTime?
+  paymentMethod  String?
+  paymentRef     String?
+  /// Null when a payment provider reported it.
+  paidById       String?
+  cancelledAt    DateTime?
+  cancelledById  String?
+  tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  billing        TenantBilling       @relation(fields: [billingId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, number])
+  @@index([status])
+}
+
+enum TenantBillingCycle {
+  MONTHLY
+  YEARLY
+}
+
+enum TenantInvoiceType {
+  ADD_BLOCKS
+  RENEWAL
+}
+
+enum TenantInvoiceStatus {
+  PENDING
+  PAID
+  CANCELLED
 }

@@ -23,6 +23,7 @@ import { DailyModule } from './modules/daily/daily.module';
 import { ActivitiesModule } from './modules/activities/activities.module';
 import { DemoModule } from './modules/demo/demo.module';
 import { PlaceTypesModule } from './modules/place-types/place-types.module';
+import { BillingModule } from './modules/billing/billing.module';
 
 @Module({
   imports: [
@@ -49,6 +50,7 @@ import { PlaceTypesModule } from './modules/place-types/place-types.module';
     ActivitiesModule,
     DemoModule,
     PlaceTypesModule,
+    BillingModule,
   ],
   controllers: [AppController],
   providers: [AppService],
