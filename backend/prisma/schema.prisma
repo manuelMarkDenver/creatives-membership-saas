@@ -216,6 +216,7 @@ model User {
   deletedByUser             User?                     @relation("UserDeletions", fields: [deletedBy], references: [id])
   deletedUsers              User[]                    @relation("UserDeletions")
   tenant                    Tenant?                   @relation(fields: [tenantId], references: [id])
+  createdActivities         Activity[]                @relation("ActivityCreatedBy")
 }
 
 model GymUserBranch {
@@ -912,15 +913,32 @@ model TerminalPairingCode {
 /// Something a person who is IN can switch to on the tablet (e.g. "Sleep", "Meeting").
 /// One list per tenant, shared by all its branches. Never deleted: archived ones stop showing
 /// on the tablet but keep their past time on the Hours page.
+/// IN and OUT (kind DEFAULT, codes "in"/"out") exist for every tenant: renamable, never removed.
+/// CUSTOM ones are what a person who is IN can pick on the tablet. `code` is the stable
+/// slug made at creation and never changes on rename; reports key off id (fallback code), never name.
 model Activity {
-  id         String    @id @default(uuid())
-  tenantId   String
-  name       String
-  sortOrder  Int       @default(0)
-  archivedAt DateTime?
-  createdAt  DateTime  @default(now())
-  updatedAt  DateTime  @updatedAt
-  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  id          String       @id @default(uuid())
+  tenantId    String
+  code        String
+  kind        ActivityKind @default(CUSTOM)
+  name        String
+  /// What "Revert to default" restores. Only set for DEFAULT ones ("IN" / "OUT").
+  defaultName String?
+  sortOrder   Int          @default(0)
+  /// "Removed" (CUSTOM only): hidden on tablets, restorable. Rows are never deleted; past time stays on Hours.
+  archivedAt  DateTime?
+  /// Who added it. Null for the defaults (made by the system).
+  createdById String?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy   User?        @relation("ActivityCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
+  @@unique([tenantId, code])
   @@index([tenantId, sortOrder])
+}
+
+enum ActivityKind {
+  DEFAULT
+  CUSTOM
 }
