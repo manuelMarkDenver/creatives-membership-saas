@@ -16,6 +16,8 @@ import { MetricCard } from '@/components/analytics/metric-card'
 import { Building2, Users, MapPin, Crown, TrendingUp, Activity, Plus, Globe, Key, MoreHorizontal, ExternalLink, Settings, Eye, DollarSign, UserCheck, Percent, CalendarDays, CreditCard, ChevronDown, ChevronUp, BarChart3 } from 'lucide-react'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import Link from 'next/link'
+import { usePlaceConfig, type DashboardWidgetKey, type PlaceConfig } from '@/lib/place-types'
+import { PRESENCE_WIDGETS, usePresenceDashboard } from '@/components/dashboard/presence-widgets'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -178,7 +180,7 @@ function SuperAdminDashboard() {
                       <h4 className="font-bold text-lg text-gray-900 dark:text-white truncate">{tenant.name}</h4>
                       <div className="flex gap-1">
                         <Badge variant="secondary" className="text-xs px-2 py-1 rounded-full">
-                          {tenant.category?.replace('_', ' ')}
+                          {tenant.placeConfig?.label ?? tenant.category?.replace('_', ' ')}
                         </Badge>
                         <Badge variant="outline" className="text-xs px-2 py-1 rounded-full border-blue-200 text-blue-700 dark:border-blue-800 dark:text-blue-400">
                           <MapPin className="w-3 h-3 mr-1" />
@@ -320,8 +322,11 @@ function SuperAdminDashboard() {
   )
 }
 
-function OwnerDashboard() {
-  const [changePasswordOpen, setChangePasswordOpen] = useState(false)
+/**
+ * The gym widgets (business overview, analytics, branch overview): today's owner dashboard,
+ * unchanged for a gym. They share the branch / period filters, so they live together.
+ */
+function GymWidgets({ widgets, place }: { widgets: DashboardWidgetKey[]; place: PlaceConfig }) {
   const [selectedBranch, setSelectedBranch] = useState<string>('all')
   const [selectedPeriod, setSelectedPeriod] = useState<'today' | 'this_week' | 'this_month' | 'this_year'>('this_month')
   const [analyticsExpanded, setAnalyticsExpanded] = useState(true)
@@ -386,17 +391,17 @@ function OwnerDashboard() {
       color: 'text-blue-700 dark:text-blue-400',
       description: `${activeBranches} of ${branches.length} active`
     },
-    {
+    ...(place.features.revenue ? [{
       key: 'revenue',
       label: 'Revenue',
       value: revenueMetrics?.totalRevenue ? formatPHPCompact(revenueMetrics.totalRevenue) : '₱0',
       icon: TrendingUp,
       color: 'text-green-700 dark:text-green-400',
       description: 'Total revenue'
-    },
+    }] : []),
     {
       key: 'activeMembers',
-      label: 'Members',
+      label: place.words.people,
       value: totalMembers.toLocaleString(),
       icon: Users,
       color: 'text-purple-700 dark:text-purple-400',
@@ -406,35 +411,17 @@ function OwnerDashboard() {
 
   return (
     <div className="space-y-4">
-      {/* Header - Mobile Optimized */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">
-            <Building2 className="h-6 w-6 sm:h-8 sm:w-8 text-blue-500" />
-            Owner Dashboard
-          </h1>
-          <p className="text-sm sm:text-base text-muted-foreground">
-            Welcome back, {profile?.firstName}! Here's your business overview.
-          </p>
-        </div>
-        <Button 
-          onClick={() => setChangePasswordOpen(true)}
-          variant="outline"
-          className="w-full sm:w-auto"
-        >
-          <Key className="w-4 h-4 mr-2" />
-          Change Password
-        </Button>
-      </div>
-
       {/* Mobile-First Stats Overview */}
+      {widgets.includes('business-overview') && (
       <CollapsibleStatsOverview 
         title="Business Overview"
         stats={ownerStats}
         compactSummary={ownerStats.slice(0, 3)} // Show all 3 stats in compact view
       />
+      )}
 
       {/* Analytics Section - Collapsible on Mobile */}
+      {widgets.includes('analytics') && (
       <Card className="border-2 shadow-md">
         <div 
           className="flex items-center justify-between p-4 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"
@@ -549,9 +536,10 @@ function OwnerDashboard() {
           </div>
         )}
       </Card>
+      )}
 
       {/* Branch Overview - Collapsible on Mobile */}
-      {branches.length > 0 && (
+      {widgets.includes('branch-overview') && branches.length > 0 && (
         <Card className="border-2 shadow-md bg-white dark:bg-gray-800">
           <div 
             className="flex items-center justify-between p-4 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"
@@ -596,7 +584,7 @@ function OwnerDashboard() {
                           <div className="flex items-center gap-3 mt-2 text-xs text-muted-foreground">
                             <span className="flex items-center gap-1">
                               <Users className="h-3 w-3" />
-                              {memberCount} members
+                              {memberCount} {place.words.people.toLowerCase()}
                             </span>
                             {performance.totalRevenue > 0 && (
                               <span className="flex items-center gap-1 text-green-600 dark:text-green-400">
@@ -620,7 +608,73 @@ function OwnerDashboard() {
           )}
         </Card>
       )}
-      
+    </div>
+  )
+}
+
+const GYM_WIDGETS: DashboardWidgetKey[] = ['business-overview', 'analytics', 'branch-overview']
+
+/** Splits the widget list into runs: gym widgets go together (shared filters), others one by one. */
+function widgetRuns(widgets: DashboardWidgetKey[]): DashboardWidgetKey[][] {
+  const runs: DashboardWidgetKey[][] = []
+  for (const w of widgets) {
+    const last = runs[runs.length - 1]
+    if (GYM_WIDGETS.includes(w) && last && GYM_WIDGETS.includes(last[0])) last.push(w)
+    else runs.push([w])
+  }
+  return runs
+}
+
+/**
+ * The owner's (and, for places with no gym widgets, the manager's) dashboard: the place type's
+ * widget list, in order. A gym gets exactly today's owner dashboard.
+ */
+function PlaceDashboard({ role }: { role: string }) {
+  const [changePasswordOpen, setChangePasswordOpen] = useState(false)
+  const { data: profile } = useProfile()
+  const { config: place, isLoaded } = usePlaceConfig()
+  // Managers see only the presence widgets (the money ones were never theirs).
+  const widgets = role === 'OWNER' ? place.dashboard : place.dashboard.filter((w) => w in PRESENCE_WIDGETS)
+  const needsPresence = widgets.some((w) => w in PRESENCE_WIDGETS)
+  const presence = usePresenceDashboard(isLoaded && needsPresence)
+
+  if (!isLoaded) {
+    return <div className="animate-pulse">Loading dashboard...</div>
+  }
+
+  return (
+    <div className="space-y-4">
+      {/* Header - Mobile Optimized */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+        <div>
+          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">
+            <Building2 className="h-6 w-6 sm:h-8 sm:w-8 text-blue-500" />
+            {role === 'OWNER' ? 'Owner Dashboard' : 'Dashboard'}
+          </h1>
+          <p className="text-sm sm:text-base text-muted-foreground">
+            Welcome back, {profile?.firstName}! Here's your business overview.
+          </p>
+        </div>
+        <Button 
+          onClick={() => setChangePasswordOpen(true)}
+          variant="outline"
+          className="w-full sm:w-auto"
+        >
+          <Key className="w-4 h-4 mr-2" />
+          Change Password
+        </Button>
+      </div>
+
+      {widgetRuns(widgets).map((run) => {
+        if (GYM_WIDGETS.includes(run[0])) {
+          return <GymWidgets key={run.join('+')} widgets={run} place={place} />
+        }
+        const Widget = PRESENCE_WIDGETS[run[0] as keyof typeof PRESENCE_WIDGETS]
+        return Widget ? (
+          <Widget key={run[0]} data={presence.data} isLoading={presence.isLoading} place={place} />
+        ) : null
+      })}
+
       {/* Change Password Modal */}
       <ChangePasswordModal 
         open={changePasswordOpen} 
@@ -628,6 +682,13 @@ function OwnerDashboard() {
       />
     </div>
   )
+}
+
+/** Managers: the presence widgets of places that track who is in; the default page otherwise. */
+function ManagerDashboard() {
+  const { config: place, isLoaded } = usePlaceConfig()
+  if (!isLoaded) return <div className="animate-pulse">Loading dashboard...</div>
+  return place.dashboard.some((w) => w in PRESENCE_WIDGETS) ? <PlaceDashboard role="MANAGER" /> : <DefaultDashboard />
 }
 
 function DefaultDashboard() {
@@ -686,7 +747,11 @@ export default function DashboardPage() {
   }
 
   if (profile.role === 'OWNER') {
-    return <OwnerDashboard />
+    return <PlaceDashboard role="OWNER" />
+  }
+
+  if (profile.role === 'MANAGER') {
+    return <ManagerDashboard />
   }
 
   if (profile.role === 'CLIENT') {
