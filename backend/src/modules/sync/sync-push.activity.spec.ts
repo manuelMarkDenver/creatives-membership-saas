@@ -10,7 +10,14 @@ function fakePrisma(opts: { activityExists?: boolean } = {}) {
       findFirst: jest.fn(async ({ where }: any) => (where.userId === 'ana' ? { id: 'p1', userId: 'ana' } : null)),
     },
     activity: {
-      findFirst: jest.fn(async () => (opts.activityExists === false ? null : { id: 'dota', name: 'Dota' })),
+      findFirst: jest.fn(async ({ where }: any) => {
+        if (opts.activityExists === false) return null;
+        const all = [
+          { id: 'dota', code: 'dota', name: 'Dota', kind: 'CUSTOM' },
+          { id: 'in-id', code: 'in', name: 'IN', kind: 'DEFAULT' },
+        ];
+        return all.find((a) => (where.id ? a.id === where.id : a.code === where.code)) ?? null;
+      }),
     },
     event: { create: jest.fn(async ({ data }: any) => events.push(data)) },
     syncEvent: { create: jest.fn(async ({ data }: any) => syncEvents.set(data.id, data)) },
@@ -59,7 +66,7 @@ describe('SyncPushService ACTIVITY events', () => {
       type: 'ACTIVITY_START',
       gymId: 'branch-a',
       memberId: 'ana',
-      meta: expect.objectContaining({ activityId: 'dota', activityName: 'Dota' }),
+      meta: expect.objectContaining({ activityId: 'dota', activityCode: 'dota', activityName: 'Dota' }),
     });
   });
 
@@ -95,5 +102,30 @@ describe('SyncPushService ACTIVITY events', () => {
     const res = await svc.push(ctx, [activityEvent({ memberId: 'someone-else' })]);
     expect(res.rejected[0].code).toBe('MEMBER_NOT_FOUND');
     expect(syncEvents.has('ev-1')).toBe(false);
+  });
+
+  it('finds the activity by code when the id is unknown (code is stable)', async () => {
+    const { prisma, events } = fakePrisma();
+    const svc = new SyncPushService(prisma as any);
+    const res = await svc.push(ctx, [activityEvent({ activityId: 'gone', activityCode: 'dota' })]);
+    expect(res.accepted).toEqual(['ev-1']);
+    expect(events[0].meta).toMatchObject({ activityId: 'dota', activityCode: 'dota' });
+  });
+
+  it('an older tablet without activityCode still works; the server fills in the code', async () => {
+    const { prisma, events } = fakePrisma();
+    const svc = new SyncPushService(prisma as any);
+    const ev = activityEvent();
+    delete (ev.payload as any).activityCode;
+    await svc.push(ctx, [ev]);
+    expect(events[0].meta.activityCode).toBe('dota');
+  });
+
+  it('refuses IN / OUT as an activity (those are plain taps)', async () => {
+    const { prisma, events } = fakePrisma();
+    const svc = new SyncPushService(prisma as any);
+    const res = await svc.push(ctx, [activityEvent({ activityId: 'in-id' })]);
+    expect(res.rejected.map((r) => r.code)).toEqual(['INVALID_EVENT']);
+    expect(events).toHaveLength(0);
   });
 });

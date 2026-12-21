@@ -236,7 +236,9 @@ export class SyncPushService {
   /**
    * Stored as an Event (ACTIVITY_START / ACTIVITY_END) next to the taps, never as ACCESS_ALLOW, so the
    * IN/OUT alternation the Hours page uses is untouched. Idempotent through SyncEvent like every event.
-   * An archived activity is still accepted: the tablet may have started it offline before the archive.
+   * A removed (archived) activity is still accepted: the tablet may have started it offline before.
+   * Looked up by id, then by code (stable across renames). IN / OUT can't be started or ended: those
+   * are plain TAP events.
    */
   private async activity(tx: Tx, ctx: Ctx, p: ActivityPayload) {
     if (
@@ -249,11 +251,14 @@ export class SyncPushService {
     }
     const branchId = await this.assertBranch(tx, ctx, p.branchId);
     const profile = await this.memberProfile(tx, ctx, p.memberId);
-    const activity = await tx.activity.findFirst({
-      where: { id: p.activityId, tenantId: ctx.tenantId },
-      select: { id: true, name: true },
-    });
+    const select = { id: true, name: true, code: true, kind: true } as const;
+    const activity =
+      (await tx.activity.findFirst({ where: { id: p.activityId, tenantId: ctx.tenantId }, select })) ??
+      (isStr(p.activityCode)
+        ? await tx.activity.findFirst({ where: { code: p.activityCode, tenantId: ctx.tenantId }, select })
+        : null);
     if (!activity) throw new Rejection('INVALID_EVENT', 'Activity is not in this place');
+    if (activity.kind === 'DEFAULT') throw new Rejection('INVALID_EVENT', 'IN and OUT are taps, not activities');
 
     await tx.event.create({
       data: {
@@ -267,6 +272,7 @@ export class SyncPushService {
           source: 'device-sync',
           syncEventId: isStr(p.id) ? p.id : null,
           activityId: activity.id,
+          activityCode: activity.code,
           activityName: isStr(p.activityName) ? p.activityName.slice(0, 80) : activity.name,
           deviceWallClockAt: isNum(p.deviceWallClockAt) ? p.deviceWallClockAt : null,
         },

@@ -60,10 +60,16 @@ export type SyncStaff = {
   disabled: boolean;
 };
 
-/** Settings → Activities. The whole list is sent on every pull (it is tiny); archived ones as archived. */
+/**
+ * Settings → Activities. The whole list is sent on every pull (it is tiny); removed ones as archived.
+ * `code` and `kind` are new in v2: tablets from before ignore them.
+ */
 export type SyncActivity = {
   id: string;
   tenantId: string;
+  /** Stable slug ("coffee-break"); never changes on rename. */
+  code: string;
+  kind: 'DEFAULT' | 'CUSTOM';
   name: string;
   sortOrder: number;
   archived: boolean;
@@ -90,8 +96,13 @@ export type PullResult = {
     members: SyncMember[];
     cards: SyncCard[];
     payments: SyncPayment[];
-    /** Full list every time (not only changes). Missing on servers older than activities. */
+    /**
+     * CUSTOM activities only (the menu), full list every time (not only changes). Missing on servers
+     * older than activities. IN / OUT are never in here: a 0.1.23 tablet would show them as menu buttons.
+     */
     activities: SyncActivity[];
+    /** IN and OUT (kind DEFAULT, codes "in" / "out") with their current names. Missing on servers before v2. */
+    activityDefaults: SyncActivity[];
   };
   policy?: Partial<AccessPolicy>;
 };
@@ -121,6 +132,8 @@ export type ActivityPayload = {
   cardUid: string;
   memberId: string;
   activityId: string;
+  /** Stable code (v2 tablets). Older tablets don't send it; the server fills it in from the activity. */
+  activityCode?: string | null;
   /** Name at the time of the tap, kept in the event so a later rename doesn't rewrite history. */
   activityName: string;
   action: 'START' | 'END';
