@@ -8,11 +8,15 @@ import { PrismaService } from '../prisma/prisma.service';
 import { EmailService } from '../email/email.service';
 import { RegisterTenantDto } from './dto/register-tenant.dto';
 import * as bcrypt from 'bcrypt';
-import * as jwt from 'jsonwebtoken';
 import slugify from 'slugify';
 import { SystemSettingsService } from '../system-settings/system-settings.service';
 import { validatePassword } from '../../common/utils/password-validator';
 import { AuthProvider } from '@prisma/client';
+import {
+  signEmailVerificationToken,
+  signLoginToken,
+  verifyEmailVerificationToken,
+} from './auth-tokens';
 import { placeTypeForCategory } from '../../modules/place-types/place-types';
 
 @Injectable()
@@ -186,15 +190,7 @@ export class AuthService {
   async verifyEmail(token: string) {
     try {
       // Decode and verify JWT token
-      const secret = process.env.JWT_SECRET || 'default-secret-change-me';
-      const decoded = jwt.verify(token, secret) as {
-        email: string;
-        type: string;
-      };
-
-      if (decoded.type !== 'email_verification') {
-        throw new BadRequestException('Invalid verification token');
-      }
+      const decoded = verifyEmailVerificationToken(token);
 
       // Find user by email and token
       const user = await this.prisma.user.findFirst({
@@ -372,15 +368,7 @@ export class AuthService {
   async setInitialPassword(token: string, newPassword: string) {
     try {
       // Decode and verify JWT token
-      const secret = process.env.JWT_SECRET || 'default-secret-change-me';
-      const decoded = jwt.verify(token, secret) as {
-        email: string;
-        type: string;
-      };
-
-      if (decoded.type !== 'email_verification') {
-        throw new BadRequestException('Invalid token');
-      }
+      const decoded = verifyEmailVerificationToken(token);
 
       // Find user by email and token
       const user = await this.prisma.user.findFirst({
@@ -762,27 +750,19 @@ export class AuthService {
   }
 
   private generateVerificationToken(email: string): string {
-    const secret = process.env.JWT_SECRET || 'default-secret-change-me';
-    return jwt.sign(
-      {
-        email,
-        type: 'email_verification',
-      },
-      secret,
-      { expiresIn: '24h' },
-    );
+    return signEmailVerificationToken(email);
   }
 
-  private generateLoginToken(user: any): string {
-    return Buffer.from(
-      JSON.stringify({
-        userId: user.id,
-        email: user.email,
-        role: user.role,
-        tenantId: user.tenantId,
-        timestamp: Date.now(),
-      }),
-    ).toString('base64');
+  /** The bearer token the web sends with every request. Never issued to a deactivated account. */
+  generateLoginToken(user: {
+    id: string;
+    email: string | null;
+    deletedAt?: Date | null;
+  }): string {
+    if (user.deletedAt) {
+      throw new BadRequestException('Account is deactivated');
+    }
+    return signLoginToken(user);
   }
 
   private formatUserResponse(user: any) {

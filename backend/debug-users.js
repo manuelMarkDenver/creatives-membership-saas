@@ -37,11 +37,6 @@ async function main() {
       
       if (users.length > 0) {
         const user = users[0];
-        const testToken = Buffer.from(JSON.stringify({
-          userId: user.id,
-          email: user.email
-        })).toString('base64');
-        
         console.log(`\n=== ${role} USER ===`);
         console.log('User:', {
           id: user.id,
@@ -63,8 +58,6 @@ async function main() {
           })));
         }
         
-        console.log('Test token:');
-        console.log('Bearer', testToken);
       } else {
         console.log(`\n=== ${role} USER ===`);
         console.log('No users found with this role');
