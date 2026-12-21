@@ -4,7 +4,7 @@
 # Source this file in your shell profile or run: source ./scripts/dev-aliases.sh
 
 # Change to the project directory
-PROJECT_ROOT="/home/mhackeedev/_apps/creatives-saas"
+PROJECT_ROOT="/home/mhackeedev/_apps/tapik"
 
 # Docker commands
 alias csaas-start="$PROJECT_ROOT/scripts/docker-dev.sh start"
