@@ -68,7 +68,9 @@ export function GymWidgets({
             value: r ? peso(r.totalRevenue) : DASH,
             note:
               r && r.previousPeriodRevenue > 0
-                ? `${r.growthAmount < 0 ? 'Down' : 'Up'} ${peso(Math.abs(r.growthAmount))} from ${before}`
+                ? r.growthAmount === 0
+                  ? `Same as ${before}`
+                  : `${r.growthAmount < 0 ? 'Down' : 'Up'} ${peso(Math.abs(r.growthAmount))} from ${before}`
                 : undefined,
           },
           ...(walkIns
@@ -84,9 +86,8 @@ export function GymWidgets({
         ]
       : []),
     {
-      label: people,
-      value: g ? g.totalMembers.toLocaleString() : DASH,
-      note: g ? `${g.activeMembers.toLocaleString()} active` : undefined,
+      label: `Active ${people.toLowerCase()}`,
+      value: g ? g.activeMembers.toLocaleString() : DASH,
     },
     ...(ADVANCED && money
       ? [{ label: 'Collected', value: insights.data ? `${insights.data.collectionRate.toFixed(1)}%` : DASH }]

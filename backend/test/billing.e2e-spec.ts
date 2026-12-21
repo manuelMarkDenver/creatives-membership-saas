@@ -725,6 +725,17 @@ describe('Tenant billing (e2e)', () => {
       await create(place).expect(201);
     });
 
+    it('days and payment are asked only where people pay', async () => {
+      const office = await makePlace('office');
+      const res = await create(office, { name: 'No Pass' }).expect(201);
+      expect(res.body.subscription).toBeNull();
+      expect(await prisma.gymMemberSubscription.count({ where: { memberId: res.body.userId } })).toBe(0);
+      expect(await prisma.customerTransaction.count({ where: { customerId: res.body.userId } })).toBe(0);
+      const gym = await makePlace('gym');
+      await create(gym, { name: 'No Pass' }).expect(400);
+      await create(gym).expect(201);
+    });
+
     it('restoring a deleted person is refused too, by every way there is', async () => {
       const place = await makePlace('office');
       await addPeople(place, 10);

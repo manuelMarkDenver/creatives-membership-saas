@@ -75,19 +75,30 @@ export function usePeople() {
   return { ...query, people }
 }
 
+/** The branches of the signed-in manager or staff member. Signing in doesn't tell; the place's list of everyone does. */
+export function useMyBranchIds(): string[] {
+  const { data: profile } = useProfile()
+  const { tenantId } = usePlaceConfig()
+  const { data } = useUsersByTenant(tenantId ?? '', {})
+  const me = (data as (Person & { gymUserBranches?: { branchId: string }[] })[] | undefined)?.find(
+    (u) => u.id === profile?.id,
+  )
+  return (me?.gymUserBranches ?? []).map((b) => b.branchId)
+}
+
 /** What the signed-in person may do, as the server has it. */
 export function usePeopleRights() {
   const { data: profile } = useProfile()
   const role = profile?.role as string | undefined
   const everywhere = role === 'OWNER' || role === 'SUPER_ADMIN'
-  const mine = new Set((profile?.userBranches ?? []).map((b) => b.branchId))
+  const mine = useMyBranchIds()
   return {
     /** Add, edit, photo, delete and bring back. */
     canManage: everywhere || role === 'MANAGER',
     /** Passes and cards: staff too, but only for people of their own branches. */
     canServe: (p: Person) => {
       const home = p.gymMemberProfile?.primaryBranchId
-      return everywhere || ((role === 'MANAGER' || role === 'STAFF') && (!home || mine.has(home)))
+      return everywhere || (!!home && mine.includes(home))
     },
   }
 }

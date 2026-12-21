@@ -200,6 +200,38 @@ describe('Staff data (e2e)', () => {
     await edit('admin', 'owner').expect(200);
   });
 
+  it('an owner takes staff off a branch, but never off their last one', async () => {
+    const second = (
+      await prisma.branch.create({ data: { tenantId, name: 'Second' } })
+    ).id;
+    const off = (who: string, branch: string, user = ids.staff) =>
+      call('delete', `/branches/${branch}/users/${user}`, who);
+    await off('owner', branchId).expect(409);
+    await prisma.gymUserBranch.updateMany({
+      where: { userId: ids.staff, branchId },
+      data: { isPrimary: true },
+    });
+    await prisma.gymUserBranch.create({
+      data: { userId: ids.staff, branchId: second, tenantId, accessLevel: 'STAFF_ACCESS' },
+    });
+    await off('manager', second).expect(403);
+    await off('staff', second).expect(403);
+    await off('owner', branchId, ids.client).expect(404);
+    await off('owner', branchId).expect(200);
+    const left = await prisma.gymUserBranch.findMany({ where: { userId: ids.staff } });
+    expect(left.map((b) => [b.branchId, b.isPrimary])).toEqual([[second, true]]);
+    await prisma.gymUserBranch.updateMany({
+      where: { userId: ids.staff },
+      data: { branchId },
+    });
+
+    const other = await prisma.tenant.create({
+      data: { name: 'Other', slug: `sd-${randomUUID()}`, category: 'GYM' },
+    });
+    const theirs = await prisma.branch.create({ data: { tenantId: other.id, name: 'Theirs' } });
+    await off('owner', theirs.id).expect(404);
+  });
+
   it('own profile still carries the first-password link code', async () => {
     const res = await call('get', '/auth/me', 'owner').expect(200);
     const { emailVerificationToken } = await secretsOf(ids.owner);

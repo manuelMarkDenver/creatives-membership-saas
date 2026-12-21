@@ -74,12 +74,8 @@ export function BranchAssignmentManager({ member, onClose }: { member: StaffMemb
         ) : (
           <div className="space-y-5">
             <div>
-              <BranchPicker branches={options} picked={picked} onChange={setPicked} locked={has} />
-              {has.length > 0 && (
-                <p className="mt-2 text-sm text-muted-foreground">
-                  You can add branches here, but not take one away yet.
-                </p>
-              )}
+              <BranchPicker branches={options} picked={picked} onChange={setPicked} />
+              {!picked.length && <p className="mt-2 text-sm text-muted-foreground">Pick at least one branch.</p>}
             </div>
 
             {picked.length > 1 && (

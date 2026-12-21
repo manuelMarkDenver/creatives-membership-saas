@@ -256,7 +256,7 @@ export default function TenantsPage() {
         welcomeEmailEnabled: editFormData.welcomeEmailEnabled,
         adminAlertEmailEnabled: editFormData.adminAlertEmailEnabled,
         tenantNotificationEmailEnabled: editFormData.tenantNotificationEmailEnabled,
-        digestFrequency: editFormData.digestFrequency || undefined,
+        digestFrequency: editFormData.digestFrequency,
         adminEmailRecipients: editFormData.adminEmailRecipients
       }
       
@@ -735,15 +735,15 @@ export default function TenantsPage() {
                        <div className="grid gap-2">
                          <Label htmlFor="edit-digestFrequency">Digest Frequency</Label>
                          <Select
-                           value={editFormData.digestFrequency}
-                           onValueChange={(value) => setEditFormData({ ...editFormData, digestFrequency: value })}
+                           value={editFormData.digestFrequency || 'none'}
+                           onValueChange={(value) => setEditFormData({ ...editFormData, digestFrequency: value === 'none' ? '' : value })}
                            disabled={!editFormData.emailNotificationsEnabled}
                          >
                            <SelectTrigger>
                              <SelectValue placeholder="No digest emails" />
                            </SelectTrigger>
                            <SelectContent>
-                             <SelectItem value="">No digest emails</SelectItem>
+                             <SelectItem value="none">No digest emails</SelectItem>
                              <SelectItem value="daily">Daily</SelectItem>
                              <SelectItem value="weekly">Weekly</SelectItem>
                              <SelectItem value="monthly">Monthly</SelectItem>

@@ -203,4 +203,15 @@ export class BranchesController {
       branchId,
     );
   }
+
+  @Delete(':branchId/users/:userId')
+  @RequiredRoles(Role.SUPER_ADMIN, Role.OWNER)
+  async removeStaffFromBranch(
+    @Param('branchId') branchId: string,
+    @Param('userId') userId: string,
+    @Request() req: any,
+  ) {
+    await this.branchesService.assertBranchInTenant(branchId, req.user);
+    return this.branchesService.removeStaffFromBranch(userId, branchId);
+  }
 }

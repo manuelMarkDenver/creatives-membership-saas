@@ -107,8 +107,8 @@ export function useRefreshStaff() {
 }
 
 /**
- * Gives someone branches and sets what they can do there. The server can't take a branch away yet
- * (its user-branches module isn't switched on), so `branchIds` only ever grows.
+ * Sets someone's branches and what they can do there. New ones are given before old ones are taken
+ * away, because staff always keep at least one. Only an owner may take one away.
  */
 export async function saveBranches(p: {
   userId: string
@@ -125,6 +125,9 @@ export async function saveBranches(p: {
     } else if (has.access !== p.access || !!has.isMain !== isPrimary) {
       await apiClient.put(`/branches/${branchId}/users/${p.userId}`, { accessLevel: p.access, isPrimary })
     }
+  }
+  for (const { id } of p.current) {
+    if (!p.branchIds.includes(id)) await apiClient.delete(`/branches/${id}/users/${p.userId}`)
   }
 }
 

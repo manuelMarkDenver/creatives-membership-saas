@@ -27,10 +27,13 @@ export function BranchAccessEditor({ person, branches }: { person: Person; branc
   const { data: viewer } = useProfile()
   const profile = person.gymMemberProfile
   const tenantId = person.tenantId ?? ''
+  const role = viewer?.role as string | undefined
+  const canChange = role === 'OWNER' || role === 'SUPER_ADMIN'
+  // The server tells only the owner whether the add-on is on.
   const { data: addOn, isError } = useQuery({
     queryKey: ['cross-branch', tenantId],
     queryFn: async () => !!(await apiClient.get(`/admin/tenants/${tenantId}/cross-branch`)).data?.enabled,
-    enabled: !!tenantId,
+    enabled: !!tenantId && canChange,
     retry: false,
   })
   const saved: Scope =
@@ -41,11 +44,10 @@ export function BranchAccessEditor({ person, branches }: { person: Person; branc
   )
   const action = usePersonAction()
 
-  const role = viewer?.role as string | undefined
-  if (!addOn || (role !== 'OWNER' && role !== 'SUPER_ADMIN')) {
+  if (!addOn || !canChange) {
     return (
       <p>
-        {isError || addOn === undefined ? LABELS[saved] : addOn ? LABELS[saved] : LABELS.HOME}
+        {!isError && addOn === false ? LABELS.HOME : LABELS[saved]}
         {addOn === false && (
           <span className="block text-sm text-muted-foreground">Using more branches is an add-on. Ask Tap1k to turn it on.</span>
         )}

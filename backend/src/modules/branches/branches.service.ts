@@ -1039,4 +1039,32 @@ export class BranchesService {
       data: updateUserBranchAccessDto,
     });
   }
+
+  /** Takes a manager or staff member off a branch. They keep at least one. */
+  async removeStaffFromBranch(userId: string, branchId: string) {
+    return this.prisma.$transaction(async (tx) => {
+      // One removal at a time per person, so two at once can't leave them with none.
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${userId}))`;
+      const all = await tx.gymUserBranch.findMany({
+        where: { userId, user: { role: { in: ['MANAGER', 'STAFF'] } } },
+        orderBy: { createdAt: 'asc' },
+      });
+      const found = all.find((a) => a.branchId === branchId);
+      if (!found) throw new NotFoundException('User not found in branch');
+      const next = all.find((a) => a.branchId !== branchId);
+      if (!next) {
+        throw new ConflictException(
+          'This is their only branch. Give them another one first, or remove their login.',
+        );
+      }
+      await tx.gymUserBranch.delete({ where: { id: found.id } });
+      if (found.isPrimary && !all.some((a) => a.id !== found.id && a.isPrimary)) {
+        await tx.gymUserBranch.update({
+          where: { id: next.id },
+          data: { isPrimary: true },
+        });
+      }
+      return { success: true };
+    });
+  }
 }

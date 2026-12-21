@@ -74,7 +74,7 @@ type Open = 'renew' | 'plan' | 'cancel' | 'reactivate' | 'restore' | 'delete' | 
 /** 'PAYMENT_RECEIVED' and "Payment received" both read as "Payment received". */
 const plain = (code: string) => {
   const text = code.replace(/_/g, ' ')
-  return /[a-z]/.test(text) ? text : text.charAt(0) + text.slice(1).toLowerCase()
+  return text.charAt(0).toUpperCase() + (/[a-z]/.test(text) ? text.slice(1) : text.slice(1).toLowerCase())
 }
 
 const DELETE_REASONS = [

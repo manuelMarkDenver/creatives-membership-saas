@@ -59,6 +59,7 @@ function ToDo() {
       ? [
           { status: 'ending', label: 'Ending soon', count: standings.filter((s) => s.pass === 'ending').length },
           { status: 'expired', label: 'Expired', count: standings.filter((s) => s.pass === 'expired').length },
+          { status: 'none', label: 'No plan', count: standings.filter((s) => s.pass === 'none').length },
         ]
       : []),
     { status: 'no-card', label: 'No card', count: standings.filter((s) => s.card !== 'active').length },
