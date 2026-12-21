@@ -14,6 +14,7 @@ import { AuthGuard } from '../../../core/auth/auth.guard';
 import { RBACGuard, RequiredRoles } from '../../../core/guard/rbac.guard';
 import { Role } from '@prisma/client';
 import { Request } from 'express';
+import { assertSameTenant } from '../../../core/guard/tenant-scope';
 
 interface RequestWithUser extends Request {
   user?: {
@@ -150,6 +151,7 @@ export class GymMembersController {
       throw new Error('Reason is required and cannot be empty');
     }
 
+    await this.gymMembersService.assertMemberInTenant(id, req.user);
     return await this.gymMembersService.activateMember(
       id,
       { reason: reason.trim(), notes },
@@ -171,6 +173,7 @@ export class GymMembersController {
       throw new Error('User not authenticated');
     }
 
+    await this.gymMembersService.assertMemberInTenant(id, req.user);
     return this.gymMembersService.cancelMember(
       id,
       { reason: reason?.trim(), cardReturned },
@@ -196,6 +199,7 @@ export class GymMembersController {
       throw new Error('Membership plan ID is required');
     }
 
+    await this.gymMembersService.assertMemberInTenant(id, req.user);
     return this.gymMembersService.renewMemberSubscription(
       id,
       membershipPlanId,
@@ -225,6 +229,7 @@ export class GymMembersController {
       throw new BadRequestException('amount must be between 0 and 1,000,000');
     }
 
+    await this.gymMembersService.assertMemberInTenant(id, req.user);
     return this.gymMembersService.renewMembership(id, days, amount, performedBy);
   }
 
@@ -242,6 +247,7 @@ export class GymMembersController {
       throw new Error('User not authenticated');
     }
 
+    await this.gymMembersService.assertMemberInTenant(id, req.user);
     return this.gymMembersService.assignCardToMember(id, purpose, performedBy);
   }
 
@@ -263,6 +269,7 @@ export class GymMembersController {
       throw new Error('Membership plan ID is required');
     }
 
+    await this.gymMembersService.assertMemberInTenant(id, req.user);
     return this.gymMembersService.assignMembershipPlan(
       id,
       membershipPlanId,
@@ -288,6 +295,7 @@ export class GymMembersController {
       throw new Error('Reason is required for member deletion');
     }
 
+    await this.gymMembersService.assertMemberInTenant(id, req.user);
     return this.gymMembersService.softDeleteMember(id, performedBy, {
       reason: reason.trim(),
       notes,
@@ -312,6 +320,7 @@ export class GymMembersController {
       throw new Error('Reason is required for member restoration');
     }
 
+    await this.gymMembersService.assertMemberInTenant(id, req.user);
     return this.gymMembersService.restoreMember(id, performedBy, {
       reason: reason.trim(),
       notes,
@@ -320,7 +329,11 @@ export class GymMembersController {
 
   @Get(':id/status')
   @RequiredRoles(Role.OWNER, Role.MANAGER, Role.STAFF)
-  async getMemberWithStatus(@Param('id') id: string) {
+  async getMemberWithStatus(
+    @Param('id') id: string,
+    @Req() req: RequestWithUser,
+  ) {
+    await this.gymMembersService.assertMemberInTenant(id, req.user);
     return this.gymMembersService.getMemberWithStatus(id);
   }
 
@@ -336,7 +349,10 @@ export class GymMembersController {
       startDate?: string;
       endDate?: string;
     },
+    @Req() req: RequestWithUser,
   ) {
+    await this.gymMembersService.assertMemberInTenant(id, req.user);
+
     // Convert string numbers to integers
     const parsedQuery = {
       page: query.page ? parseInt(query.page, 10) : undefined,
@@ -366,8 +382,10 @@ export class GymMembersController {
   @RequiredRoles(Role.OWNER, Role.MANAGER, Role.STAFF)
   async getExpiringMembers(
     @Param('tenantId') tenantId: string,
+    @Req() req: RequestWithUser,
     @Query('daysBefore') daysBefore?: string,
   ) {
+    assertSameTenant(req.user, tenantId, 'Tenant not found');
     const days = parseInt(daysBefore || '7', 10);
     return this.gymMembersService.getExpiringGymMembers(tenantId, days);
   }
@@ -377,8 +395,10 @@ export class GymMembersController {
   @RequiredRoles(Role.OWNER, Role.MANAGER, Role.STAFF)
   async getExpiringMembersWithNotifications(
     @Param('tenantId') tenantId: string,
+    @Req() req: RequestWithUser,
     @Query('daysBefore') daysBefore?: string,
   ) {
+    assertSameTenant(req.user, tenantId, 'Tenant not found');
     const days = parseInt(daysBefore || '7', 10);
     return this.gymMembersService.getExpiringGymMembersWithNotifications(
       tenantId,
@@ -394,6 +414,7 @@ export class GymMembersController {
     @Req() req: RequestWithUser,
     @Query('daysBefore') daysBefore?: string,
   ) {
+    assertSameTenant(req.user, tenantId, 'Tenant not found');
     const days = parseInt(daysBefore || '7', 10);
 
     // Pass user context for role-based filtering

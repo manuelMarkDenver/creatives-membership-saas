@@ -6,6 +6,7 @@ import {
   Query,
   Body,
   UseGuards,
+  NotFoundException,
 } from '@nestjs/common';
 import { DailyService } from './daily.service';
 import {
@@ -20,6 +21,7 @@ import type { User } from '@prisma/client';
 import { Roles } from '../../core/auth/decorators/roles.decorator';
 import { Role } from '@prisma/client';
 import { RBACGuard } from '../../core/guard/rbac.guard';
+import { assertSameTenant } from '../../core/guard/tenant-scope';
 import { PrismaService } from '../../core/prisma/prisma.service';
 
 @Controller('admin/daily-entries')
@@ -179,6 +181,7 @@ export class DailyController {
     @Body() body: VoidEntryDto,
     @GetUser() user: User,
   ) {
+    await this.assertEntryAccess(id, user);
     return this.dailyService.voidEntry(id, user.id, body.reason);
   }
 
@@ -189,6 +192,28 @@ export class DailyController {
     @Body() body: UnvoidEntryDto,
     @GetUser() user: User,
   ) {
+    await this.assertEntryAccess(id, user);
     return this.dailyService.unvoidEntry(id, user.id, body.reason);
+  }
+
+  /** Same reach as the list above: the caller's tenant, and a manager's assigned branches if any. */
+  private async assertEntryAccess(id: string, user: User) {
+    const entry = await this.prisma.dailyEntry.findUnique({
+      where: { id },
+      select: { gymId: true, gym: { select: { tenantId: true } } },
+    });
+    assertSameTenant(user, entry?.gym.tenantId, 'Daily entry not found');
+    if (user.role === Role.OWNER || user.role === Role.SUPER_ADMIN) return;
+
+    const assigned = await this.prisma.gymUserBranch.findMany({
+      where: { userId: user.id },
+      select: { branchId: true },
+    });
+    if (
+      assigned.length > 0 &&
+      !assigned.some((ub) => ub.branchId === entry?.gymId)
+    ) {
+      throw new NotFoundException('Daily entry not found');
+    }
   }
 }

@@ -27,6 +27,7 @@ import {
 } from '../guard/rbac.guard';
 import { AuthGuard } from '../auth/auth.guard';
 import { UsersService } from './user.service';
+import { assertSameTenant } from '../guard/tenant-scope';
 import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { BusinessCategory, Role, AccessLevel } from '@prisma/client';
@@ -49,6 +50,7 @@ export class UsersController {
     @Query('limit') limit?: string,
   ) {
     if (tenantId) {
+      assertSameTenant(req.user, tenantId, 'Tenant not found');
       const filters = {
         role: role as Role,
         search,
@@ -75,8 +77,11 @@ export class UsersController {
   @RequiredRoles(Role.OWNER, Role.MANAGER)
   @RequiredAccessLevel(AccessLevel.MANAGER_ACCESS)
   @AllowedBusinessTypes(BusinessCategory.GYM)
-  create(@Body() data: CreateUserDto) {
-    return this.usersService.createUser(data);
+  create(@Body() data: CreateUserDto, @Req() req: any) {
+    this.usersService.assertCanGrantRole(data.role, req.user);
+    // The new user joins the caller's tenant; a super admin names it in x-tenant-id.
+    const tenantId = req.user.tenantId || req.headers['x-tenant-id'];
+    return this.usersService.createUser(data, tenantId);
   }
 
   @Get('tenant/:tenantId')
@@ -91,6 +96,7 @@ export class UsersController {
     @Query('page') page?: string,
     @Query('limit') limit?: string,
   ) {
+    assertSameTenant(req.user, tenantId, 'Tenant not found');
     const filters = {
       role: role as Role,
       search,
@@ -107,7 +113,8 @@ export class UsersController {
   @RequiredRoles(Role.OWNER, Role.MANAGER, Role.STAFF)
   @RequiredAccessLevel(AccessLevel.STAFF_ACCESS)
   @AllowedBusinessTypes(BusinessCategory.GYM)
-  getOne(@Param('id') id: string) {
+  async getOne(@Param('id') id: string, @Req() req: any) {
+    await this.usersService.assertUserInTenant(id, req.user);
     return this.usersService.getUser(id);
   }
 
@@ -115,7 +122,17 @@ export class UsersController {
   @RequiredRoles(Role.OWNER, Role.MANAGER)
   @RequiredAccessLevel(AccessLevel.MANAGER_ACCESS)
   @AllowedBusinessTypes(BusinessCategory.GYM)
-  update(@Param('id') id: string, @Body() data: UpdateUserDto) {
+  async update(
+    @Param('id') id: string,
+    @Body() data: UpdateUserDto,
+    @Req() req: any,
+  ) {
+    const { tenantId } = await this.usersService.assertUserInTenant(
+      id,
+      req.user,
+    );
+    this.usersService.assertCanGrantRole(data.role, req.user);
+    await this.usersService.assertUpdateStaysInTenant(tenantId, data, req.user);
     return this.usersService.updateUser(id, data);
   }
 
@@ -123,7 +140,8 @@ export class UsersController {
   @RequiredRoles(Role.OWNER)
   @RequiredAccessLevel(AccessLevel.FULL_ACCESS)
   @AllowedBusinessTypes(BusinessCategory.GYM)
-  remove(@Param('id') id: string) {
+  async remove(@Param('id') id: string, @Req() req: any) {
+    await this.usersService.assertUserInTenant(id, req.user);
     return this.usersService.deleteUser(id);
   }
 
@@ -132,7 +150,7 @@ export class UsersController {
   @RequiredRoles(Role.OWNER, Role.MANAGER)
   @RequiredAccessLevel(AccessLevel.MANAGER_ACCESS)
   @AllowedBusinessTypes(BusinessCategory.GYM)
-  softDelete(
+  async softDelete(
     @Param('id') id: string,
     @Body() body: { reason: string; notes?: string },
     @Req() req: any,
@@ -148,6 +166,7 @@ export class UsersController {
       throw new BadRequestException('Reason is required for member deletion');
     }
 
+    await this.usersService.assertUserInTenant(id, req.user);
     return this.usersService.softDeleteUser(id, deletedBy, {
       reason: reason.trim(),
       notes,
@@ -159,7 +178,7 @@ export class UsersController {
   @RequiredRoles(Role.OWNER, Role.MANAGER)
   @RequiredAccessLevel(AccessLevel.MANAGER_ACCESS)
   @AllowedBusinessTypes(BusinessCategory.GYM)
-  restoreUser(
+  async restoreUser(
     @Param('id') id: string,
     @Body() body: { reason: string; notes?: string },
     @Req() req: any,
@@ -177,6 +196,7 @@ export class UsersController {
       );
     }
 
+    await this.usersService.assertUserInTenant(id, req.user);
     return this.usersService.restoreUser(id, performedBy, {
       reason: reason.trim(),
       notes,
@@ -213,6 +233,7 @@ export class UsersController {
       throw new BadRequestException('Photo file is required');
     }
 
+    await this.usersService.assertUserInTenant(userId, req.user);
     return this.usersService.uploadUserPhoto(userId, file);
   }
 
@@ -222,6 +243,7 @@ export class UsersController {
   @SkipBusinessTypeGuard()
   @AllowedBusinessTypes(BusinessCategory.GYM)
   async deleteUserPhoto(@Param('id') userId: string, @Req() req: any) {
+    await this.usersService.assertUserInTenant(userId, req.user);
     return this.usersService.deleteUserPhoto(userId);
   }
 }

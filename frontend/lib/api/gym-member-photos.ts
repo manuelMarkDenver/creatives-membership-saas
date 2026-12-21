@@ -1,4 +1,4 @@
-import { apiClient } from './client';
+import { authManager } from '@/lib/auth/auth-utils';
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000/api/v1';
 if (!API_BASE_URL || API_BASE_URL === 'undefined') {
@@ -91,6 +91,10 @@ class GymMemberPhotosApi {
       body: formData,
     });
 
+    if (response.status === 401) {
+      authManager.handleAuthFailure('Authentication token invalid or expired');
+      throw new Error('Please sign in again.');
+    }
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({ 
         message: `Upload failed (Status: ${response.status})`,
@@ -111,6 +115,10 @@ class GymMemberPhotosApi {
       headers: await this.getAuthHeaders(),
     });
 
+    if (response.status === 401) {
+      authManager.handleAuthFailure('Authentication token invalid or expired');
+      throw new Error('Please sign in again.');
+    }
     if (!response.ok) {
       const errorData = await response.json().catch(() => ({ 
         message: `Delete failed (Status: ${response.status})`,

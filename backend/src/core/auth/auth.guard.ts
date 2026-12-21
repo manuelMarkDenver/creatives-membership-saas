@@ -8,6 +8,7 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuthenticatedUser } from '../guard/rbac.guard';
 import { Role } from '@prisma/client';
 import { hasAuthBypassHeader, isAuthBypassAllowed } from './auth-bypass';
+import { LoginTokenClaims, verifyLoginToken } from './auth-tokens';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -101,52 +102,47 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException('Access token is required');
     }
 
-    // Decode the base64 token to get user information
+    let claims: LoginTokenClaims;
     try {
-      // Extract user info from the base64 encoded token
-      const tokenPayload = JSON.parse(Buffer.from(token, 'base64').toString());
-
-      if (!tokenPayload.userId || !tokenPayload.email) {
-        throw new UnauthorizedException('Invalid token format');
-      }
-
-      // Verify the user still exists and get fresh data
-      const targetUser = await this.prisma.user.findUnique({
-        where: { id: tokenPayload.userId },
-        include: {
-          gymUserBranches: { include: { branch: true } },
-          gymMemberProfile: true,
-        },
-      });
-
-      if (!targetUser) {
-        throw new UnauthorizedException('User not found');
-      }
-
-      // Verify email matches (extra security check)
-      if (targetUser.email !== tokenPayload.email) {
-        throw new UnauthorizedException('Token email mismatch');
-      }
-
-      const authenticatedUser: AuthenticatedUser = {
-        id: targetUser.id,
-        email: targetUser.email || tokenPayload.email,
-        role: targetUser.role as Role,
-        tenantId:
-          targetUser.tenantId || targetUser.gymMemberProfile?.tenantId || null,
-        branchAccess: targetUser.gymUserBranches.map((ub) => ({
-          branchId: ub.branchId,
-          accessLevel: ub.accessLevel,
-          permissions: (ub.permissions as Record<string, boolean>) || {},
-          isPrimary: ub.isPrimary,
-        })),
-      };
-
-      request.user = authenticatedUser;
-      return true;
-    } catch (error) {
+      claims = verifyLoginToken(token);
+    } catch {
       throw new UnauthorizedException('Authentication failed');
     }
+
+    // The token only identifies the user: role, tenant and branches always come from the database.
+    const targetUser = await this.prisma.user.findUnique({
+      where: { id: claims.userId },
+      include: {
+        gymUserBranches: { include: { branch: true } },
+        gymMemberProfile: true,
+      },
+    });
+
+    // Unknown or deactivated user, or their email changed since the token was issued.
+    if (
+      !targetUser ||
+      targetUser.deletedAt ||
+      targetUser.email !== claims.email
+    ) {
+      throw new UnauthorizedException('Authentication failed');
+    }
+
+    const authenticatedUser: AuthenticatedUser = {
+      id: targetUser.id,
+      email: targetUser.email,
+      role: targetUser.role as Role,
+      tenantId:
+        targetUser.tenantId || targetUser.gymMemberProfile?.tenantId || null,
+      branchAccess: targetUser.gymUserBranches.map((ub) => ({
+        branchId: ub.branchId,
+        accessLevel: ub.accessLevel,
+        permissions: (ub.permissions as Record<string, boolean>) || {},
+        isPrimary: ub.isPrimary,
+      })),
+    };
+
+    request.user = authenticatedUser;
+    return true;
   }
 
   private extractTokenFromHeader(request: any): string | undefined {
