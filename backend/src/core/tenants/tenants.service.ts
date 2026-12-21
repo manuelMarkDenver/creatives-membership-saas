@@ -15,6 +15,11 @@ import { Prisma } from '@prisma/client';
 import slugify from 'slugify';
 import { SubscriptionsService } from '../../modules/subscriptions/subscriptions.service';
 import * as bcrypt from 'bcrypt';
+import {
+  cleanFeatureOverrides,
+  placeTypeForCategory,
+  resolvePlaceConfig,
+} from '../../modules/place-types/place-types';
 
 @Injectable()
 export class TenantsService {
@@ -78,6 +83,7 @@ export class TenantsService {
             name: data.name.trim(),
             slug,
             category: data.category,
+            placeType: data.placeType ?? placeTypeForCategory(data.category),
             logoUrl: data.logoUrl,
             address: data.address,
             phoneNumber: data.phoneNumber,
@@ -273,7 +279,11 @@ export class TenantsService {
       this.logger.log(
         `Retrieved ${tenants.length} tenants${category ? ` with category ${category}` : ''}`,
       );
-      return tenants;
+      // Each place's type with its feature switches, resolved (words, features, dashboard).
+      return tenants.map((t) => ({
+        ...t,
+        placeConfig: resolvePlaceConfig(t.placeType, t.featureOverrides),
+      }));
     } catch (error) {
       if (error instanceof BadRequestException) {
         throw error;
@@ -378,6 +388,7 @@ export class TenantsService {
       return {
         ...tenant,
         adminEmailRecipients,
+        placeConfig: resolvePlaceConfig(tenant.placeType, tenant.featureOverrides),
       };
     } catch (error) {
       if (
@@ -422,7 +433,13 @@ export class TenantsService {
         );
       }
 
-      const updateData: UpdateTenantDto = { ...data };
+      const { featureOverrides, ...rest } = data;
+      const updateData: Prisma.TenantUpdateInput & { slug?: string } = { ...rest };
+      // Only known feature keys with true/false are kept; {} or null means "the type's defaults".
+      if (featureOverrides !== undefined) {
+        const clean = cleanFeatureOverrides(featureOverrides);
+        updateData.featureOverrides = Object.keys(clean).length ? clean : Prisma.DbNull;
+      }
 
       // Only regenerate slug if a new name is provided
       if (data.name?.trim()) {
@@ -454,7 +471,10 @@ export class TenantsService {
       this.logger.log(
         `Updated tenant: ${updatedTenant.name} (${updatedTenant.id})`,
       );
-      return updatedTenant;
+      return {
+        ...updatedTenant,
+        placeConfig: resolvePlaceConfig(updatedTenant.placeType, updatedTenant.featureOverrides),
+      };
     } catch (error) {
       if (
         error instanceof BadRequestException ||

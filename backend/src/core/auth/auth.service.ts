@@ -13,6 +13,7 @@ import slugify from 'slugify';
 import { SystemSettingsService } from '../system-settings/system-settings.service';
 import { validatePassword } from '../../common/utils/password-validator';
 import { AuthProvider } from '@prisma/client';
+import { placeTypeForCategory } from '../../modules/place-types/place-types';
 
 @Injectable()
 export class AuthService {
@@ -73,6 +74,7 @@ export class AuthService {
             name: data.name.trim(),
             slug,
             category: data.category,
+            placeType: placeTypeForCategory(data.category),
             status: 'PENDING', // Will be activated after email verification
             adminEmailRecipients: [ownerEmail], // Default to owner's email
           },
@@ -551,6 +553,7 @@ export class AuthService {
             name: tenantName,
             slug,
             category: 'GYM',
+            placeType: 'gym',
             status: 'ACTIVE', // Skip email verification, go straight to active
             adminEmailRecipients: [googleUser.email], // Default to owner's email
             ownerPasswordChanged: true, // Google OAuth users don't need password change
