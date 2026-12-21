@@ -2,7 +2,7 @@
 
 import { Fragment, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Download } from 'lucide-react'
+import { ChevronDown, ChevronRight, Download, Pencil, Plus, RotateCcw, X } from 'lucide-react'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -11,6 +11,8 @@ import { Badge } from '@/components/ui/badge'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { hoursApi, HoursRow } from '@/lib/api/hours'
+import { activitiesApi } from '@/lib/api/activities'
+import { CorrectionDialog, EditSpec, HistoryDialog } from './corrections'
 
 /** Taps are grouped into days in this timezone (the backend uses the same one). */
 const DEFAULT_TIMEZONE = 'Asia/Manila'
@@ -67,6 +69,9 @@ export default function HoursPage() {
   const [branchFilter, setBranchFilter] = useState('all')
   const [personFilter, setPersonFilter] = useState('all')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
+  /** Open correction form (web-only edits) and the day whose history is shown. */
+  const [edit, setEdit] = useState<{ row: HoursRow; spec: EditSpec } | null>(null)
+  const [historyRow, setHistoryRow] = useState<HoursRow | null>(null)
 
   const { data, isLoading, isError, error } = useQuery({
     queryKey: ['hours', range.from, range.to, branchFilter, personFilter],
@@ -81,7 +86,19 @@ export default function HoursPage() {
     refetchOnWindowFocus: false,
   })
 
+  // Activities that can be added in a correction (custom, not removed).
+  const { data: activityList } = useQuery({
+    queryKey: ['activities'],
+    queryFn: activitiesApi.list,
+    refetchOnWindowFocus: false,
+  })
+  const addableActivities = useMemo(
+    () => (activityList ?? []).filter((a) => a.kind === 'CUSTOM' && !a.archived),
+    [activityList],
+  )
+
   const timeZone = data?.timezone || DEFAULT_TIMEZONE
+  const utcOffset = data?.utcOffset || '+08:00'
   const rows = data?.rows ?? []
   const people = data?.people ?? []
   const branches = useMemo(() => data?.branches ?? [], [data?.branches])
@@ -118,6 +135,7 @@ export default function HoursPage() {
       ...(activities.length ? ['Activity still open'] : []),
       'Taps',
       ...(activities.length ? ['Activities'] : []),
+      'Edited',
     ]
     const lines = rows.map((row) =>
       [
@@ -138,6 +156,7 @@ export default function HoursPage() {
                 .join('; '),
             ]
           : []),
+        row.edited ? 'yes' : 'no',
       ]
         .map(csvCell)
         .join(','),
@@ -321,6 +340,19 @@ export default function HoursPage() {
                             <div className="flex flex-wrap gap-1">
                               {row.missingTapOut && <Badge variant="destructive">Missing tap out</Badge>}
                               {row.openActivity && <Badge variant="outline">Activity not ended</Badge>}
+                              {row.edited && (
+                                <Badge
+                                  variant="secondary"
+                                  className="cursor-pointer underline-offset-2 hover:underline"
+                                  title="Show the edit history"
+                                  onClick={(e) => {
+                                    e.stopPropagation()
+                                    setHistoryRow(row)
+                                  }}
+                                >
+                                  edited
+                                </Badge>
+                              )}
                             </div>
                           </TableCell>
                         </TableRow>
@@ -328,24 +360,14 @@ export default function HoursPage() {
                           <TableRow className="bg-muted/40 hover:bg-muted/40">
                             <TableCell></TableCell>
                             <TableCell colSpan={6 + activities.length}>
-                              <div className="flex flex-wrap gap-2">
-                                {row.taps.map((tap, i) => (
-                                  <Badge key={`${tap.at}-${i}`} variant={tap.direction === 'IN' ? 'secondary' : 'outline'}>
-                                    {tapLabel(tap.direction)} {formatTime(tap.at, timeZone)}
-                                    {branches.length > 1 && ` · ${branchName.get(tap.branchId) ?? ''}`}
-                                  </Badge>
-                                ))}
-                              </div>
-                              {(row.activityPeriods?.length ?? 0) > 0 && (
-                                <div className="flex flex-wrap gap-2 mt-2">
-                                  {row.activityPeriods!.map((p, i) => (
-                                    <Badge key={`${p.start}-${i}`} variant="outline" className="border-dashed">
-                                      {p.name} {formatTime(p.start, timeZone)}–
-                                      {p.end ? `${formatTime(p.end, timeZone)} · ${formatDuration(p.seconds)}` : 'not ended'}
-                                    </Badge>
-                                  ))}
-                                </div>
-                              )}
+                              <DayDetails
+                                row={row}
+                                timeZone={timeZone}
+                                tapLabel={tapLabel}
+                                branchLabel={(id) => (branches.length > 1 ? branchName.get(id) ?? '' : '')}
+                                canAddActivity={addableActivities.length > 0}
+                                onEdit={(spec) => setEdit({ row, spec })}
+                              />
                             </TableCell>
                           </TableRow>
                         )}
@@ -358,6 +380,200 @@ export default function HoursPage() {
           )}
         </CardContent>
       </Card>
+
+      {edit && (
+        <CorrectionDialog
+          key={`${rowKey(edit.row)}|${edit.spec.type}|${edit.spec.title}`}
+          row={edit.row}
+          spec={edit.spec}
+          timeZone={timeZone}
+          utcOffset={utcOffset}
+          branchId={edit.row.taps.at(-1)?.branchId ?? edit.row.cancelled?.at(-1)?.branchId ?? branches[0]?.id ?? ''}
+          activities={addableActivities}
+          onClose={() => setEdit(null)}
+        />
+      )}
+      {historyRow && <HistoryDialog row={historyRow} timeZone={timeZone} onClose={() => setHistoryRow(null)} />}
+    </div>
+  )
+}
+
+/** Small icon button for a correction (web-only edits). */
+function EditButton({ title, onClick, children }: { title: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <Button type="button" variant="ghost" size="icon" className="h-6 w-6" title={title} aria-label={title} onClick={onClick}>
+      {children}
+    </Button>
+  )
+}
+
+/** The expanded day: taps and activity periods with their corrections, cancelled ones, and add shortcuts. */
+function DayDetails({
+  row,
+  timeZone,
+  tapLabel,
+  branchLabel,
+  canAddActivity,
+  onEdit,
+}: {
+  row: HoursRow
+  timeZone: string
+  tapLabel: (direction: 'IN' | 'OUT') => string
+  branchLabel: (branchId: string) => string
+  canAddActivity: boolean
+  onEdit: (spec: EditSpec) => void
+}) {
+  const time = (iso: string) => formatTime(iso, timeZone)
+  const openPeriod = row.activityPeriods?.find((p) => p.end === null)
+  return (
+    <div className="space-y-2">
+      <div className="flex flex-wrap gap-2">
+        {row.taps.map((tap, i) => {
+          const label = `${tapLabel(tap.direction)} ${time(tap.at)}`
+          return (
+            <span key={`${tap.at}-${i}`} className="inline-flex items-center gap-0.5">
+              <Badge
+                variant={tap.direction === 'IN' ? 'secondary' : 'outline'}
+                title={
+                  tap.edited
+                    ? tap.originalAt
+                      ? `Edited. Really tapped at ${time(tap.originalAt)}`
+                      : 'Added on the web'
+                    : undefined
+                }
+              >
+                {label}
+                {tap.edited && ' ✎'}
+                {branchLabel(tap.branchId) && ` · ${branchLabel(tap.branchId)}`}
+              </Badge>
+              {tap.ref && (
+                <>
+                  <EditButton
+                    title={`Change the time of ${label}`}
+                    onClick={() => onEdit({ type: 'change', title: `Change ${label}`, target: tap.ref!, at: tap.at })}
+                  >
+                    <Pencil className="h-3 w-3" />
+                  </EditButton>
+                  <EditButton
+                    title={`Cancel ${label}`}
+                    onClick={() => onEdit({ type: 'cancel', title: `Cancel ${label}`, targets: [tap.ref!], what: label })}
+                  >
+                    <X className="h-3 w-3" />
+                  </EditButton>
+                </>
+              )}
+            </span>
+          )
+        })}
+      </div>
+      {(row.activityPeriods?.length ?? 0) > 0 && (
+        <div className="flex flex-wrap gap-2">
+          {row.activityPeriods!.map((p, i) => {
+            const label = `${p.name} ${time(p.start)}–${p.end ? time(p.end) : 'not ended'}`
+            return (
+              <span key={`${p.start}-${i}`} className="inline-flex items-center gap-0.5">
+                <Badge variant="outline" className="border-dashed">
+                  {p.name} {time(p.start)}–
+                  {p.end ? `${time(p.end)} · ${formatDuration(p.seconds)}` : 'not ended'}
+                  {p.edited && ' ✎'}
+                </Badge>
+                {p.startRef && (
+                  <EditButton
+                    title={`Change when ${p.name} started`}
+                    onClick={() =>
+                      onEdit({ type: 'change', title: `Change ${p.name} start`, target: p.startRef!, at: p.start })
+                    }
+                  >
+                    <Pencil className="h-3 w-3" />
+                  </EditButton>
+                )}
+                {p.endRef && p.end && (
+                  <EditButton
+                    title={`Change when ${p.name} ended`}
+                    onClick={() => onEdit({ type: 'change', title: `Change ${p.name} end`, target: p.endRef!, at: p.end! })}
+                  >
+                    <Pencil className="h-3 w-3 rotate-90" />
+                  </EditButton>
+                )}
+                {p.startRef && (
+                  <EditButton
+                    title={`Cancel ${label}`}
+                    onClick={() =>
+                      onEdit({
+                        type: 'cancel',
+                        title: `Cancel ${p.name}`,
+                        targets: [p.startRef!, ...(p.endRef ? [p.endRef] : [])],
+                        what: label,
+                      })
+                    }
+                  >
+                    <X className="h-3 w-3" />
+                  </EditButton>
+                )}
+              </span>
+            )
+          })}
+        </div>
+      )}
+      {(row.cancelled?.length ?? 0) > 0 && (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="text-xs text-muted-foreground">Cancelled:</span>
+          {row.cancelled!.map((c) => {
+            const what =
+              c.kind === 'TAP'
+                ? `Tap ${time(c.at)}`
+                : `${c.activityName ?? 'Activity'} ${c.kind === 'ACTIVITY_START' ? 'start' : 'end'} ${time(c.at)}`
+            return (
+              <span key={c.ref} className="inline-flex items-center gap-0.5">
+                <Badge variant="outline" className="line-through text-muted-foreground">
+                  {what}
+                </Badge>
+                <EditButton
+                  title={`Bring back ${what}`}
+                  onClick={() => onEdit({ type: 'restore', title: `Bring back ${what}`, target: c.ref, at: c.at })}
+                >
+                  <RotateCcw className="h-3 w-3" />
+                </EditButton>
+              </span>
+            )
+          })}
+        </div>
+      )}
+      <div className="flex flex-wrap gap-2 pt-1">
+        <Button
+          type="button"
+          size="sm"
+          variant={row.missingTapOut ? 'default' : 'outline'}
+          onClick={() => onEdit({ type: 'add-tap', title: row.missingTapOut ? 'Add the missing tap out' : 'Add a tap' })}
+        >
+          <Plus className="h-3 w-3" />
+          {row.missingTapOut ? 'Add tap out' : 'Add tap'}
+        </Button>
+        {openPeriod && (
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() =>
+              onEdit({ type: 'add-activity-end', title: `End ${openPeriod.name}`, activityId: openPeriod.activityId })
+            }
+          >
+            <Plus className="h-3 w-3" />
+            End {openPeriod.name}
+          </Button>
+        )}
+        {canAddActivity && (
+          <Button type="button" size="sm" variant="outline" onClick={() => onEdit({ type: 'add-activity', title: 'Add an activity' })}>
+            <Plus className="h-3 w-3" />
+            Add activity
+          </Button>
+        )}
+        {row.edited && (
+          <span className="self-center text-xs text-muted-foreground">
+            Edited · {row.corrections?.length ?? 0} {(row.corrections?.length ?? 0) === 1 ? 'change' : 'changes'}
+          </span>
+        )}
+      </div>
     </div>
   )
 }

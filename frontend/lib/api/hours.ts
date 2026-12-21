@@ -6,6 +6,36 @@ export interface HoursTap {
   at: string
   direction: TapDirection
   branchId: string
+  /** "e:<eventId>" or "c:<correctionId>" (added on the web): what a correction targets. */
+  ref?: string
+  /** Time changed, or added on the web. */
+  edited?: boolean
+  /** The time it really had; null = added on the web. */
+  originalAt?: string | null
+}
+
+export type CorrectionAction = 'ADD' | 'CHANGE' | 'CANCEL'
+export type CorrectionKind = 'TAP' | 'ACTIVITY_START' | 'ACTIVITY_END'
+
+export interface HoursCorrection {
+  id: string
+  action: CorrectionAction
+  kind: CorrectionKind
+  ref: string
+  activityName: string | null
+  oldAt: string | null
+  newAt: string | null
+  reason: string
+  createdAt: string
+  createdBy: { id: string; name: string }
+}
+
+export interface HoursCancelled {
+  ref: string
+  kind: CorrectionKind
+  at: string
+  branchId: string
+  activityName: string | null
 }
 
 export interface HoursActivityTotal {
@@ -21,6 +51,10 @@ export interface HoursActivityPeriod {
   /** null = still open at the end of the day (adds no time). */
   end: string | null
   seconds: number
+  startRef?: string
+  /** Set when an END event closed it (not an OUT tap or the next start). */
+  endRef?: string
+  edited?: boolean
 }
 
 export interface HoursRow {
@@ -39,10 +73,16 @@ export interface HoursRow {
   activities?: HoursActivityTotal[]
   activityPeriods?: HoursActivityPeriod[]
   openActivity?: boolean
+  /** The day has corrections made on the web; the times above include them. */
+  edited?: boolean
+  corrections?: HoursCorrection[]
+  cancelled?: HoursCancelled[]
 }
 
 export interface HoursReport {
   timezone: string
+  /** e.g. "+08:00". Missing on older servers. */
+  utcOffset?: string
   from: string
   to: string
   maxRangeDays: number
@@ -62,9 +102,35 @@ export interface HoursQuery {
   memberId?: string
 }
 
+export interface HoursCorrectionItem {
+  action: CorrectionAction
+  /** ADD only. */
+  kind?: CorrectionKind
+  /** CHANGE / CANCEL. */
+  target?: string
+  /** ADD of an activity start / end. */
+  activityId?: string
+  /** ADD only. */
+  branchId?: string
+  /** ADD / CHANGE: ISO time on the row's day. */
+  at?: string
+}
+
+export interface CreateHoursCorrections {
+  memberId: string
+  date: string
+  reason: string
+  items: HoursCorrectionItem[]
+}
+
 export const hoursApi = {
   async get(query: HoursQuery): Promise<HoursReport> {
     const response = await apiClient.get('/admin/hours', { params: query })
+    return response.data
+  },
+  /** Web-only corrections (owners and managers). The original taps are never changed. */
+  async correct(body: CreateHoursCorrections): Promise<{ corrections: HoursCorrection[] }> {
+    const response = await apiClient.post('/admin/hours/corrections', body)
     return response.data
   },
 }
