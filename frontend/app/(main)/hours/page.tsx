@@ -1,22 +1,23 @@
 'use client'
 
-import { Fragment, useMemo, useState } from 'react'
+import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { ChevronDown, ChevronRight, Download, Pencil, Plus, RotateCcw, X } from 'lucide-react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { ChevronDown, Download, Pencil, Plus, RotateCcw, Timer, X } from 'lucide-react'
+import { PageHeader } from '@/components/layout/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { hoursApi, HoursRow } from '@/lib/api/hours'
 import { activitiesApi } from '@/lib/api/activities'
+import { cn } from '@/lib/utils'
 import { CorrectionDialog, EditSpec, HistoryDialog } from './corrections'
 
 /** Taps are grouped into days in this timezone (the backend uses the same one). */
 const DEFAULT_TIMEZONE = 'Asia/Manila'
 const DAY_MS = 24 * 60 * 60 * 1000
+const NEEDS_A_LOOK = 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200'
 
 /** YYYY-MM-DD of an instant in a timezone. */
 function dateIn(timeZone: string, at: Date): string {
@@ -119,7 +120,7 @@ export default function HoursPage() {
 
   const errorMessage =
     (error as { response?: { data?: { message?: string } } } | null)?.response?.data?.message ||
-    'Failed to load hours'
+    'Could not load hours. Refresh the page to try again.'
 
   const handleExport = () => {
     // One column per activity (hours, part of the total). No activities = the same CSV as before.
@@ -170,216 +171,187 @@ export default function HoursPage() {
     window.URL.revokeObjectURL(url)
   }
 
+  const today = dateIn(timeZone, new Date())
+  const week = lastSevenDays(timeZone)
+  const isRange = (r: { from: string; to: string }) => range.from === r.from && range.to === r.to
+  // One heading per day, in the order the server sent them.
+  const days = [...new Set(rows.map((row) => row.date))].map((date) => ({
+    date,
+    rows: rows.filter((row) => row.date === date),
+  }))
+  const totalSeconds = rows.reduce((sum, row) => sum + row.totalSeconds, 0)
+
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Hours</h1>
-          <p className="text-muted-foreground">
-            First in and last out per person per day, from card taps ({timeZone} time)
-          </p>
-        </div>
-        <Button onClick={handleExport} disabled={rows.length === 0}>
-          <Download className="mr-2 h-4 w-4" />
-          Download CSV
-        </Button>
-      </div>
+    <div className="max-w-3xl space-y-6">
+      <PageHeader
+        title="Hours"
+        about="From card taps. Open a day to see the taps or fix one."
+        action={
+          <Button variant="outline" onClick={handleExport} disabled={rows.length === 0}>
+            <Download />
+            Download CSV
+          </Button>
+        }
+      />
 
-      {/* Filters */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Filters</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label>Date Range</Label>
-              <div className="grid grid-cols-2 gap-2">
-                <div>
-                  <Label htmlFor="hours-from" className="text-sm">From</Label>
-                  <Input
-                    id="hours-from"
-                    type="date"
-                    value={range.from}
-                    max={range.to}
-                    onChange={(e) => e.target.value && setRange((prev) => ({ ...prev, from: e.target.value }))}
-                  />
-                </div>
-                <div>
-                  <Label htmlFor="hours-to" className="text-sm">To</Label>
-                  <Input
-                    id="hours-to"
-                    type="date"
-                    value={range.to}
-                    min={range.from}
-                    onChange={(e) => e.target.value && setRange((prev) => ({ ...prev, to: e.target.value }))}
-                  />
-                </div>
-              </div>
-              <div className="flex flex-wrap gap-2 mt-2">
-                <Button variant="outline" size="sm" onClick={() => {
-                  const today = dateIn(timeZone, new Date())
-                  setRange({ from: today, to: today })
-                }}>
-                  Today
-                </Button>
-                <Button variant="outline" size="sm" onClick={() => setRange(lastSevenDays(timeZone))}>
-                  Last 7 days
-                </Button>
-              </div>
+      <div className="space-y-3">
+        <div className="flex flex-wrap items-end gap-3">
+          <div className="flex gap-2 max-sm:w-full">
+            {(
+              [
+                ['Today', { from: today, to: today }],
+                ['Last 7 days', week],
+              ] as const
+            ).map(([name, r]) => (
+              <Button
+                key={name}
+                variant={isRange(r) ? 'secondary' : 'outline'}
+                aria-pressed={isRange(r)}
+                className="max-sm:flex-1"
+                onClick={() => setRange(r)}
+              >
+                {name}
+              </Button>
+            ))}
+          </div>
+          <div className="grid flex-1 grid-cols-2 gap-2">
+            <div>
+              <Label htmlFor="hours-from" className="mb-1.5">
+                From
+              </Label>
+              <Input
+                id="hours-from"
+                type="date"
+                value={range.from}
+                max={range.to}
+                onChange={(e) => e.target.value && setRange((prev) => ({ ...prev, from: e.target.value }))}
+              />
             </div>
-
-            {branches.length > 1 && (
-              <div className="space-y-2">
-                <Label>Branch</Label>
-                <Select value={branchFilter} onValueChange={setBranchFilter}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="All branches" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    <SelectItem value="all">All Branches</SelectItem>
-                    {branches.map((branch) => (
-                      <SelectItem key={branch.id} value={branch.id}>
-                        {branch.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
-              </div>
-            )}
-
-            <div className="space-y-2">
-              <Label>Person</Label>
-              <Select value={personFilter} onValueChange={setPersonFilter}>
-                <SelectTrigger>
-                  <SelectValue placeholder="Everyone" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">Everyone</SelectItem>
-                  {people.map((person) => (
-                    <SelectItem key={person.id} value={person.id}>
-                      {displayName(person)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+            <div>
+              <Label htmlFor="hours-to" className="mb-1.5">
+                To
+              </Label>
+              <Input
+                id="hours-to"
+                type="date"
+                value={range.to}
+                min={range.from}
+                onChange={(e) => e.target.value && setRange((prev) => ({ ...prev, to: e.target.value }))}
+              />
             </div>
           </div>
-        </CardContent>
-      </Card>
-
-      {/* Hours Table */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Days</CardTitle>
-          <CardDescription>
-            {rows.length} {rows.length === 1 ? 'day' : 'days'} with taps. Taps alternate {tapLabel('IN')}, {tapLabel('OUT')} starting with {tapLabel('IN')}.
-            {activities.length > 0 && ' Activity time is part of the total, not extra.'}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {range.from > range.to ? (
-            <div className="text-center py-12">
-              <p className="text-muted-foreground">&quot;From&quot; must be on or before &quot;To&quot;</p>
-            </div>
-          ) : isLoading ? (
-            <div className="flex items-center justify-center h-64">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900"></div>
-            </div>
-          ) : isError ? (
-            <div className="text-center py-12">
-              <p className="text-destructive">{errorMessage}</p>
-            </div>
-          ) : rows.length === 0 ? (
-            <div className="text-center py-12">
-              <p className="text-muted-foreground">No taps found for the selected filters</p>
-            </div>
-          ) : (
-            <div className="rounded-md border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead className="w-8"></TableHead>
-                    <TableHead>Name</TableHead>
-                    <TableHead>Date</TableHead>
-                    <TableHead>First in</TableHead>
-                    <TableHead>Last out</TableHead>
-                    <TableHead>Total</TableHead>
-                    {activities.map((a) => (
-                      <TableHead key={a.id} className="text-muted-foreground">
-                        {a.name}
-                      </TableHead>
-                    ))}
-                    <TableHead></TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {rows.map((row) => {
-                    const key = rowKey(row)
-                    const open = expanded.has(key)
-                    return (
-                      <Fragment key={key}>
-                        <TableRow className="cursor-pointer" onClick={() => toggle(key)}>
-                          <TableCell>
-                            {open ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
-                          </TableCell>
-                          <TableCell className="font-medium">{displayName(row)}</TableCell>
-                          <TableCell>{formatDate(row.date)}</TableCell>
-                          <TableCell>{formatTime(row.firstIn, timeZone)}</TableCell>
-                          <TableCell>{formatTime(row.lastOut, timeZone)}</TableCell>
-                          <TableCell>{formatDuration(row.totalSeconds)}</TableCell>
-                          {activities.map((a) => {
-                            const seconds = activitySeconds(row, a.id)
-                            return (
-                              <TableCell key={a.id} className="text-muted-foreground">
-                                {seconds > 0 ? formatDuration(seconds) : '—'}
-                              </TableCell>
-                            )
-                          })}
-                          <TableCell>
-                            <div className="flex flex-wrap gap-1">
-                              {row.missingTapOut && <Badge variant="destructive">Missing tap out</Badge>}
-                              {row.openActivity && <Badge variant="outline">Activity not ended</Badge>}
-                              {row.edited && (
-                                <Badge
-                                  variant="secondary"
-                                  className="cursor-pointer underline-offset-2 hover:underline"
-                                  title="Show the edit history"
-                                  onClick={(e) => {
-                                    e.stopPropagation()
-                                    setHistoryRow(row)
-                                  }}
-                                >
-                                  edited
-                                </Badge>
-                              )}
-                            </div>
-                          </TableCell>
-                        </TableRow>
-                        {open && (
-                          <TableRow className="bg-muted/40 hover:bg-muted/40">
-                            <TableCell></TableCell>
-                            <TableCell colSpan={6 + activities.length}>
-                              <DayDetails
-                                row={row}
-                                timeZone={timeZone}
-                                tapLabel={tapLabel}
-                                branchLabel={(id) => (branches.length > 1 ? branchName.get(id) ?? '' : '')}
-                                canAddActivity={addableActivities.length > 0}
-                                onEdit={(spec) => setEdit({ row, spec })}
-                              />
-                            </TableCell>
-                          </TableRow>
-                        )}
-                      </Fragment>
-                    )
-                  })}
-                </TableBody>
-              </Table>
-            </div>
+        </div>
+        <div className="flex gap-2">
+          <Select value={personFilter} onValueChange={setPersonFilter}>
+            <SelectTrigger className="min-w-0 flex-1" aria-label="Person">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">Everyone</SelectItem>
+              {people.map((person) => (
+                <SelectItem key={person.id} value={person.id}>
+                  {displayName(person)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          {branches.length > 1 && (
+            <Select value={branchFilter} onValueChange={setBranchFilter}>
+              <SelectTrigger className="min-w-0 flex-1" aria-label="Branch">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All branches</SelectItem>
+                {branches.map((branch) => (
+                  <SelectItem key={branch.id} value={branch.id}>
+                    {branch.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
           )}
-        </CardContent>
-      </Card>
+        </div>
+      </div>
+
+      {range.from > range.to ? (
+        <p className="text-muted-foreground">&quot;From&quot; must be on or before &quot;To&quot;.</p>
+      ) : isLoading ? (
+        <p className="text-muted-foreground">Loading...</p>
+      ) : isError ? (
+        <p className="text-destructive">{errorMessage}</p>
+      ) : rows.length === 0 ? (
+        <p className="text-muted-foreground">No taps on these days.</p>
+      ) : (
+        <>
+          <p className="text-sm text-muted-foreground">
+            {personFilter !== 'all' && (
+              <>
+                <span className="font-semibold text-foreground">{formatDuration(totalSeconds)}</span> in {rows.length}{' '}
+                {rows.length === 1 ? 'day' : 'days'}.{' '}
+              </>
+            )}
+            Times are {timeZone} time.
+            {activities.length > 0 && ' Activity time is part of the total, not extra.'}
+          </p>
+          {days.map((day) => (
+            <section key={day.date} aria-label={formatDate(day.date)}>
+              <h2 className="mb-2 text-sm font-semibold text-muted-foreground">{formatDate(day.date)}</h2>
+              <ul className="divide-y rounded-xl border bg-card">
+                {day.rows.map((row) => {
+                  const key = rowKey(row)
+                  const open = expanded.has(key)
+                  const done = activities
+                    .map((a) => ({ ...a, seconds: activitySeconds(row, a.id) }))
+                    .filter((a) => a.seconds > 0)
+                  return (
+                    <li key={key}>
+                      <button
+                        type="button"
+                        aria-expanded={open}
+                        onClick={() => toggle(key)}
+                        className="flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left hover:bg-accent/50"
+                      >
+                        <span className="min-w-0 flex-1">
+                          <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                            <span className="break-words font-semibold">{displayName(row)}</span>
+                            {row.missingTapOut && <Badge className={NEEDS_A_LOOK}>Missing tap out</Badge>}
+                            {row.openActivity && <Badge variant="outline">Activity not ended</Badge>}
+                            {row.edited && <Badge variant="secondary">Edited</Badge>}
+                          </span>
+                          <span className="block text-sm text-muted-foreground">
+                            {tapLabel('IN')} {formatTime(row.firstIn, timeZone)} · {tapLabel('OUT')}{' '}
+                            {formatTime(row.lastOut, timeZone)}
+                          </span>
+                          {done.length > 0 && (
+                            <span className="block text-sm text-muted-foreground">
+                              {done.map((a) => `${a.name} ${formatDuration(a.seconds)}`).join(' · ')}
+                            </span>
+                          )}
+                        </span>
+                        <span className="shrink-0 font-semibold tabular-nums">{formatDuration(row.totalSeconds)}</span>
+                        <ChevronDown
+                          className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')}
+                        />
+                      </button>
+                      {open && (
+                        <DayDetails
+                          row={row}
+                          timeZone={timeZone}
+                          tapLabel={tapLabel}
+                          branchLabel={(id) => (branches.length > 1 ? branchName.get(id) ?? '' : '')}
+                          canAddActivity={addableActivities.length > 0}
+                          onEdit={(spec) => setEdit({ row, spec })}
+                          onHistory={() => setHistoryRow(row)}
+                        />
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </section>
+          ))}
+        </>
+      )}
 
       {edit && (
         <CorrectionDialog
@@ -398,16 +370,36 @@ export default function HoursPage() {
   )
 }
 
-/** Small icon button for a correction (web-only edits). */
-function EditButton({ title, onClick, children }: { title: string; onClick: () => void; children: React.ReactNode }) {
+/** One tap or activity of the open day, with its buttons on the right. */
+function Line(props: { children: React.ReactNode; note?: string; actions?: React.ReactNode }) {
   return (
-    <Button type="button" variant="ghost" size="icon" className="h-6 w-6" title={title} aria-label={title} onClick={onClick}>
-      {children}
+    <li className="flex min-h-11 items-center justify-between gap-2">
+      <span className="min-w-0 text-sm">
+        {props.children}
+        {props.note && <span className="text-muted-foreground"> · {props.note}</span>}
+      </span>
+      <span className="flex shrink-0">{props.actions}</span>
+    </li>
+  )
+}
+
+function EditButton(props: { title: string; onClick: () => void; children: React.ReactNode }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="text-muted-foreground"
+      title={props.title}
+      aria-label={props.title}
+      onClick={props.onClick}
+    >
+      {props.children}
     </Button>
   )
 }
 
-/** The expanded day: taps and activity periods with their corrections, cancelled ones, and add shortcuts. */
+/** The open day: taps and activities with their corrections, cancelled ones, and what can be added. */
 function DayDetails({
   row,
   timeZone,
@@ -415,6 +407,7 @@ function DayDetails({
   branchLabel,
   canAddActivity,
   onEdit,
+  onHistory,
 }: {
   row: HoursRow
   timeZone: string
@@ -422,131 +415,125 @@ function DayDetails({
   branchLabel: (branchId: string) => string
   canAddActivity: boolean
   onEdit: (spec: EditSpec) => void
+  onHistory: () => void
 }) {
   const time = (iso: string) => formatTime(iso, timeZone)
-  const openPeriod = row.activityPeriods?.find((p) => p.end === null)
+  const periods = row.activityPeriods ?? []
+  const openPeriod = periods.find((p) => p.end === null)
+  const cancelled = row.cancelled ?? []
+  const changes = row.corrections?.length ?? 0
   return (
-    <div className="space-y-2">
-      <div className="flex flex-wrap gap-2">
+    <div className="space-y-3 px-4 pb-4">
+      <ul className="divide-y border-y">
         {row.taps.map((tap, i) => {
           const label = `${tapLabel(tap.direction)} ${time(tap.at)}`
+          const edited = tap.edited && (tap.originalAt ? `edited, was ${time(tap.originalAt)}` : 'added on the web')
           return (
-            <span key={`${tap.at}-${i}`} className="inline-flex items-center gap-0.5">
-              <Badge
-                variant={tap.direction === 'IN' ? 'secondary' : 'outline'}
-                title={
-                  tap.edited
-                    ? tap.originalAt
-                      ? `Edited. Really tapped at ${time(tap.originalAt)}`
-                      : 'Added on the web'
-                    : undefined
-                }
-              >
-                {label}
-                {tap.edited && ' ✎'}
-                {branchLabel(tap.branchId) && ` · ${branchLabel(tap.branchId)}`}
-              </Badge>
-              {tap.ref && (
-                <>
-                  <EditButton
-                    title={`Change the time of ${label}`}
-                    onClick={() => onEdit({ type: 'change', title: `Change ${label}`, target: tap.ref!, at: tap.at })}
-                  >
-                    <Pencil className="h-3 w-3" />
-                  </EditButton>
-                  <EditButton
-                    title={`Cancel ${label}`}
-                    onClick={() => onEdit({ type: 'cancel', title: `Cancel ${label}`, targets: [tap.ref!], what: label })}
-                  >
-                    <X className="h-3 w-3" />
-                  </EditButton>
-                </>
-              )}
-            </span>
+            <Line
+              key={`${tap.at}-${i}`}
+              note={[branchLabel(tap.branchId), edited].filter(Boolean).join(' · ')}
+              actions={
+                tap.ref && (
+                  <>
+                    <EditButton
+                      title={`Change the time of ${label}`}
+                      onClick={() => onEdit({ type: 'change', title: `Change ${label}`, target: tap.ref!, at: tap.at })}
+                    >
+                      <Pencil />
+                    </EditButton>
+                    <EditButton
+                      title={`Cancel ${label}`}
+                      onClick={() => onEdit({ type: 'cancel', title: `Cancel ${label}`, targets: [tap.ref!], what: label })}
+                    >
+                      <X />
+                    </EditButton>
+                  </>
+                )
+              }
+            >
+              <span className="font-medium">{tapLabel(tap.direction)}</span> {time(tap.at)}
+            </Line>
           )
         })}
-      </div>
-      {(row.activityPeriods?.length ?? 0) > 0 && (
-        <div className="flex flex-wrap gap-2">
-          {row.activityPeriods!.map((p, i) => {
-            const label = `${p.name} ${time(p.start)}–${p.end ? time(p.end) : 'not ended'}`
-            return (
-              <span key={`${p.start}-${i}`} className="inline-flex items-center gap-0.5">
-                <Badge variant="outline" className="border-dashed">
-                  {p.name} {time(p.start)}–
-                  {p.end ? `${time(p.end)} · ${formatDuration(p.seconds)}` : 'not ended'}
-                  {p.edited && ' ✎'}
-                </Badge>
-                {p.startRef && (
-                  <EditButton
-                    title={`Change when ${p.name} started`}
-                    onClick={() =>
-                      onEdit({ type: 'change', title: `Change ${p.name} start`, target: p.startRef!, at: p.start })
-                    }
-                  >
-                    <Pencil className="h-3 w-3" />
-                  </EditButton>
-                )}
-                {p.endRef && p.end && (
-                  <EditButton
-                    title={`Change when ${p.name} ended`}
-                    onClick={() => onEdit({ type: 'change', title: `Change ${p.name} end`, target: p.endRef!, at: p.end! })}
-                  >
-                    <Pencil className="h-3 w-3 rotate-90" />
-                  </EditButton>
-                )}
-                {p.startRef && (
-                  <EditButton
-                    title={`Cancel ${label}`}
-                    onClick={() =>
-                      onEdit({
-                        type: 'cancel',
-                        title: `Cancel ${p.name}`,
-                        targets: [p.startRef!, ...(p.endRef ? [p.endRef] : [])],
-                        what: label,
-                      })
-                    }
-                  >
-                    <X className="h-3 w-3" />
-                  </EditButton>
-                )}
-              </span>
-            )
-          })}
-        </div>
-      )}
-      {(row.cancelled?.length ?? 0) > 0 && (
-        <div className="flex flex-wrap items-center gap-2">
-          <span className="text-xs text-muted-foreground">Cancelled:</span>
-          {row.cancelled!.map((c) => {
-            const what =
-              c.kind === 'TAP'
-                ? `Tap ${time(c.at)}`
-                : `${c.activityName ?? 'Activity'} ${c.kind === 'ACTIVITY_START' ? 'start' : 'end'} ${time(c.at)}`
-            return (
-              <span key={c.ref} className="inline-flex items-center gap-0.5">
-                <Badge variant="outline" className="line-through text-muted-foreground">
-                  {what}
-                </Badge>
+        {periods.map((p, i) => {
+          const label = `${p.name} ${time(p.start)} to ${p.end ? time(p.end) : 'not ended'}`
+          return (
+            <Line
+              key={`${p.start}-${i}`}
+              note={[p.end && formatDuration(p.seconds), p.edited && 'edited'].filter(Boolean).join(' · ')}
+              actions={
+                <>
+                  {p.startRef && (
+                    <EditButton
+                      title={`Change when ${p.name} started`}
+                      onClick={() =>
+                        onEdit({ type: 'change', title: `Change ${p.name} start`, target: p.startRef!, at: p.start })
+                      }
+                    >
+                      <Pencil />
+                    </EditButton>
+                  )}
+                  {p.endRef && p.end && (
+                    <EditButton
+                      title={`Change when ${p.name} ended`}
+                      onClick={() => onEdit({ type: 'change', title: `Change ${p.name} end`, target: p.endRef!, at: p.end! })}
+                    >
+                      <Timer />
+                    </EditButton>
+                  )}
+                  {p.startRef && (
+                    <EditButton
+                      title={`Cancel ${label}`}
+                      onClick={() =>
+                        onEdit({
+                          type: 'cancel',
+                          title: `Cancel ${p.name}`,
+                          targets: [p.startRef!, ...(p.endRef ? [p.endRef] : [])],
+                          what: label,
+                        })
+                      }
+                    >
+                      <X />
+                    </EditButton>
+                  )}
+                </>
+              }
+            >
+              <span className="font-medium">{p.name}</span> {time(p.start)} to {p.end ? time(p.end) : 'not ended'}
+            </Line>
+          )
+        })}
+        {cancelled.map((c) => {
+          const what =
+            c.kind === 'TAP'
+              ? `Tap ${time(c.at)}`
+              : `${c.activityName ?? 'Activity'} ${c.kind === 'ACTIVITY_START' ? 'start' : 'end'} ${time(c.at)}`
+          return (
+            <Line
+              key={c.ref}
+              note="cancelled"
+              actions={
                 <EditButton
                   title={`Bring back ${what}`}
                   onClick={() => onEdit({ type: 'restore', title: `Bring back ${what}`, target: c.ref, at: c.at })}
                 >
-                  <RotateCcw className="h-3 w-3" />
+                  <RotateCcw />
                 </EditButton>
-              </span>
-            )
-          })}
-        </div>
-      )}
-      <div className="flex flex-wrap gap-2 pt-1">
+              }
+            >
+              <span className="text-muted-foreground line-through">{what}</span>
+            </Line>
+          )
+        })}
+      </ul>
+      <div className="flex flex-wrap gap-2">
         <Button
           type="button"
           size="sm"
           variant={row.missingTapOut ? 'default' : 'outline'}
           onClick={() => onEdit({ type: 'add-tap', title: row.missingTapOut ? 'Add the missing tap out' : 'Add a tap' })}
         >
-          <Plus className="h-3 w-3" />
+          <Plus />
           {row.missingTapOut ? 'Add tap out' : 'Add tap'}
         </Button>
         {openPeriod && (
@@ -558,20 +545,25 @@ function DayDetails({
               onEdit({ type: 'add-activity-end', title: `End ${openPeriod.name}`, activityId: openPeriod.activityId })
             }
           >
-            <Plus className="h-3 w-3" />
+            <Plus />
             End {openPeriod.name}
           </Button>
         )}
         {canAddActivity && (
-          <Button type="button" size="sm" variant="outline" onClick={() => onEdit({ type: 'add-activity', title: 'Add an activity' })}>
-            <Plus className="h-3 w-3" />
+          <Button
+            type="button"
+            size="sm"
+            variant="outline"
+            onClick={() => onEdit({ type: 'add-activity', title: 'Add an activity' })}
+          >
+            <Plus />
             Add activity
           </Button>
         )}
         {row.edited && (
-          <span className="self-center text-xs text-muted-foreground">
-            Edited · {row.corrections?.length ?? 0} {(row.corrections?.length ?? 0) === 1 ? 'change' : 'changes'}
-          </span>
+          <Button type="button" size="sm" variant="ghost" onClick={onHistory}>
+            See {changes} {changes === 1 ? 'change' : 'changes'}
+          </Button>
         )}
       </div>
     </div>

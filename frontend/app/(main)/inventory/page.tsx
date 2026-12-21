@@ -1,567 +1,247 @@
 'use client'
 
-import { useEffect, useMemo, useState } from 'react'
-import { ChevronDown, Crown, CreditCard, Info } from 'lucide-react'
-import { useProfile } from '@/lib/hooks/use-gym-users'
-import { useBranchesByTenant } from '@/lib/hooks/use-branches'
-import { useAssignedInventory, useAvailableInventory, useDailyCards, useInventorySummary } from '@/lib/hooks/use-inventory'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { SearchableDropdown } from '@/components/ui/searchable-dropdown'
+import { useState } from 'react'
+import { UseQueryResult } from '@tanstack/react-query'
+import { PageHeader } from '@/components/layout/page-header'
+import { branchList } from '@/components/staff/branch-picker'
 import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import type { Branch } from '@/types'
+import { Pager } from '@/components/ui/pager'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { useBranchesByTenant } from '@/lib/hooks/use-branches'
+import { useProfile } from '@/lib/hooks/use-gym-users'
+import {
+  CardList,
+  CardQuery,
+  useAssignedInventory,
+  useAvailableInventory,
+  useDailyCards,
+  useInventorySummary,
+} from '@/lib/hooks/use-inventory'
+import { usePlaceConfig } from '@/lib/place-types'
+import { manilaDate } from '@/lib/utils/manila-day'
 
-function formatNumber(n: number) {
-  return new Intl.NumberFormat().format(n)
-}
+const ALL = 'all'
+const PAGE_SIZE = 25
 
-function maskUid(uid: string) {
-  const last4 = uid.slice(-4)
-  return `•••• ${last4}`
-}
+/** Only the end of a card's number is shown, so nobody can copy it off the screen. */
+const cardEnd = (uid: string) => `•••• ${uid.slice(-4)}`
 
-export default function InventoryPage() {
+export default function CardsPage() {
   const { data: profile } = useProfile()
-  const tenantId = profile?.tenantId || ''
-  const [branchId, setBranchId] = useState<string>('')
+  const { config: place } = usePlaceConfig()
+  const canOpen = profile?.role === 'OWNER' || profile?.role === 'MANAGER'
+  const branchQuery = useBranchesByTenant(canOpen ? profile?.tenantId ?? '' : '')
+  const branches = branchList(branchQuery.data)
+  const [picked, setPicked] = useState('')
 
-  const [assignedQ, setAssignedQ] = useState('')
-  const [assignedPage, setAssignedPage] = useState(1)
+  // Starts at the main branch.
+  const branch = picked || branches.find((b) => b.isMainBranch)?.id || branches[0]?.id || ALL
+  const branchId = branch === ALL ? undefined : branch
+  const ready = canOpen && !branchQuery.isLoading
+  const summary = useInventorySummary({ branchId, enabled: ready })
 
-  const [availableQ, setAvailableQ] = useState('')
-  const [availablePage, setAvailablePage] = useState(1)
+  if (!profile) return <p className="text-muted-foreground">Loading...</p>
+  if (!canOpen) return <p className="text-muted-foreground">Only owners and managers can open cards.</p>
 
-  const [dailyOpen, setDailyOpen] = useState(false)
-  const [dailyQ, setDailyQ] = useState('')
-  const [dailyPage, setDailyPage] = useState(1)
-
-  const pageSize = 25
-
-  const { data: summary } = useInventorySummary({ branchId: branchId || undefined })
-  const { data: branchesData } = useBranchesByTenant(tenantId)
-  const branches: Branch[] = Array.isArray(branchesData)
-    ? branchesData
-    : (branchesData as any)?.data || []
-
-  // Default to a real branch (main/first) instead of "All branches" so totals feel correct.
-  useEffect(() => {
-    if (!tenantId) return
-    if (branchId) return
-    if (!branches || branches.length === 0) return
-
-    const main = branches.find((b) => b.isMainBranch)
-    setBranchId(main?.id || branches[0].id)
-  }, [tenantId, branchId, branches])
-
-  const { data: assigned } = useAssignedInventory({
-    branchId: branchId || undefined,
-    q: assignedQ || undefined,
-    page: assignedPage,
-    pageSize,
-  })
-
-  const { data: available } = useAvailableInventory({
-    branchId: branchId || undefined,
-    q: availableQ || undefined,
-    page: availablePage,
-    pageSize,
-  })
-
-  const { data: daily } = useDailyCards({
-    branchId: branchId || undefined,
-    q: dailyQ || undefined,
-    page: dailyPage,
-    pageSize,
-  })
-
-  const branchOptions = useMemo(
-    () => [
-      { value: '__ALL__', label: 'All branches' },
-      ...branches.map((b) => ({
-        value: b.id,
-        label: b.name,
-        description: b.address || undefined,
-      })),
-    ],
-    [branches],
-  )
-
-  if (!profile || (profile.role !== 'OWNER' && profile.role !== 'MANAGER')) {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Crown className="h-5 w-5" />
-            Access Denied
-          </CardTitle>
-          <CardDescription>
-            You need Owner/Manager privileges to view inventory.
-          </CardDescription>
-        </CardHeader>
-      </Card>
-    )
-  }
-
-  const totals = summary?.totals || { total: 0, available: 0, assigned: 0, disabled: 0 }
-
-  const normalizedTotals = {
-    total: totals.total ?? 0,
-    available: totals.available ?? 0,
-    disabled: totals.disabled ?? 0,
-    assignedToMembers: totals.assignedToMembers ?? 0,
-    dailyCards: totals.dailyCards ?? 0,
-    inventoryAssigned: totals.inventoryAssigned ?? 0,
-  }
-
-  const [openSection, setOpenSection] = useState<'stats' | 'assigned' | 'available' | 'daily'>('stats')
+  const people = place.words.people
+  const totals = summary.data?.totals
+  const count = (n?: number) => (n === undefined ? '' : ` (${n})`)
+  const showWalkIns = place.features.walkIns || (totals?.dailyCards ?? 0) > 0
+  const allBranches = branch === ALL && branches.length > 1
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Card Inventory</h1>
+    <div className="max-w-3xl space-y-6">
+      <PageHeader title="Cards" about="Who has a card, and which ones are left to give out." />
+
+      {branches.length > 1 && (
+        <Select value={branch} onValueChange={setPicked}>
+          <SelectTrigger className="sm:w-72" aria-label="Branch">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value={ALL}>All branches</SelectItem>
+            {branches.map((b) => (
+              <SelectItem key={b.id} value={b.id}>
+                {b.name}
+              </SelectItem>
+            ))}
+          </SelectContent>
+        </Select>
+      )}
+
+      {summary.isError && (
+        <p className="text-destructive">Could not load the card counts. Refresh the page to try again.</p>
+      )}
+
+      {ready && (
+        <Tabs defaultValue="assigned" className="gap-4">
+          <TabsList className="w-full sm:w-auto">
+            <TabsTrigger value="assigned">In use{count(totals?.assignedToMembers)}</TabsTrigger>
+            <TabsTrigger value="available">Left{count(totals?.available)}</TabsTrigger>
+            {showWalkIns && <TabsTrigger value="daily">Walk-in{count(totals?.dailyCards)}</TabsTrigger>}
+          </TabsList>
+          {/* A new branch starts each list at its first page. */}
+          <TabsContent value="assigned">
+            <InUse key={branch} branchId={branchId} showBranch={allBranches} people={people} />
+          </TabsContent>
+          <TabsContent value="available">
+            <Left key={branch} branchId={branchId} showBranch={allBranches} />
+          </TabsContent>
+          <TabsContent value="daily">
+            <WalkIn key={branch} branchId={branchId} showBranch={allBranches} />
+          </TabsContent>
+        </Tabs>
+      )}
+
+      {totals && totals.total > 0 && (
         <p className="text-sm text-muted-foreground">
-          Track remaining cards, assigned cards, and usage per branch.
+          {totals.total} {totals.total === 1 ? 'card' : 'cards'} bought
+          {totals.disabled > 0 && `, ${totals.disabled} turned off`}.
         </p>
-      </div>
+      )}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Filters</CardTitle>
-          <CardDescription>
-            Inventory is scoped to the selected branch (or all branches).
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-wrap items-center gap-4">
-          <div className="w-[min(520px,100%)]">
-            <SearchableDropdown
-              value={branchId || '__ALL__'}
-              onValueChange={(v) => {
-                setBranchId(v === '__ALL__' ? '' : v)
-                setAssignedPage(1)
-                setAvailablePage(1)
-              }}
-              items={branchOptions}
-              placeholder="All branches"
-              label="Branches"
-              searchPlaceholder="Search branches…"
-              emptyText="No branches found"
-              disabled={!tenantId}
-            />
-          </div>
+      {allBranches && summary.data && (
+        <section>
+          <h2 className="mb-2 font-semibold">By branch</h2>
+          <ul className="divide-y rounded-xl border bg-card">
+            {summary.data.branches.map((b) => (
+              <li key={b.branchId} className="px-4 py-3">
+                <p className="break-words font-semibold">{b.branchName}</p>
+                <p className="text-sm text-muted-foreground">
+                  {[
+                    `${b.assignedToMembers} in use`,
+                    `${b.available} left`,
+                    showWalkIns && `${b.dailyCards} walk-in`,
+                    b.disabled > 0 && `${b.disabled} turned off`,
+                    `${b.total} bought`,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  )
+}
 
-          <div className="flex items-start gap-2 text-xs text-muted-foreground">
-            <Info className="h-4 w-4 mt-0.5" />
-            <div>
-              Card numbers are masked to reduce shoulder-surfing risk.
-            </div>
-          </div>
-        </CardContent>
-      </Card>
+interface ListProps {
+  branchId?: string
+  showBranch: boolean
+}
 
-      <Card>
-        <CardHeader className="flex flex-row items-center justify-between gap-3">
-          <div>
-            <CardTitle>Stats</CardTitle>
-            <CardDescription>
-              High-level counts for the selected branch.
-            </CardDescription>
-          </div>
-          <Button
-            variant="outline"
-            size="sm"
-            onClick={() => setOpenSection(openSection === 'stats' ? 'assigned' : 'stats')}
-          >
-            {openSection === 'stats' ? 'Collapse' : 'Expand'}
-            <ChevronDown className={
-              openSection === 'stats' ? 'ml-2 h-4 w-4 rotate-180' : 'ml-2 h-4 w-4'
-            }
-            />
-          </Button>
-        </CardHeader>
-        {openSection === 'stats' ? (
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 md:grid-cols-5 gap-4">
-              <Card className="border">
-                <CardHeader>
-                  <CardTitle className="text-sm font-medium">Total</CardTitle>
-                  <CardDescription>Inventory cards</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-semibold">{formatNumber(normalizedTotals.total)}</div>
-                </CardContent>
-              </Card>
-              <Card className="border">
-                <CardHeader>
-                  <CardTitle className="text-sm font-medium">Available</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-semibold">{formatNumber(normalizedTotals.available)}</div>
-                </CardContent>
-              </Card>
-              <Card className="border">
-                <CardHeader>
-                  <CardTitle className="text-sm font-medium">Assigned</CardTitle>
-                  <CardDescription>To members</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-semibold">{formatNumber(normalizedTotals.assignedToMembers)}</div>
-                </CardContent>
-              </Card>
-              <Card className="border">
-                <CardHeader>
-                  <CardTitle className="text-sm font-medium">Daily</CardTitle>
-                  <CardDescription>Walk-in cards</CardDescription>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-semibold">{formatNumber(normalizedTotals.dailyCards)}</div>
-                  {normalizedTotals.dailyCards === 1 && (summary?.branches?.[0]?.dailyCardLast4?.[0] || summary?.branches?.find((b: any) => b.branchId === branchId)?.dailyCardLast4?.[0]) ? (
-                    <div className="mt-2 text-sm text-muted-foreground">
-                      <Tooltip>
-                        <TooltipTrigger asChild>
-                          <button
-                            type="button"
-                            className="font-mono underline underline-offset-4"
-                            onClick={() => setDailyOpen(true)}
-                          >
-                            {summary?.branches?.find((b: any) => b.branchId === branchId)?.dailyCardLast4?.[0] ||
-                              summary?.branches?.[0]?.dailyCardLast4?.[0]}
-                          </button>
-                        </TooltipTrigger>
-                        <TooltipContent sideOffset={6}>
-                          Tap to view daily card details
-                        </TooltipContent>
-                      </Tooltip>
-                    </div>
-                  ) : null}
-                </CardContent>
-              </Card>
-              <Card className="border">
-                <CardHeader>
-                  <CardTitle className="text-sm font-medium">Disabled</CardTitle>
-                </CardHeader>
-                <CardContent>
-                  <div className="text-2xl font-semibold">{formatNumber(normalizedTotals.disabled)}</div>
-                </CardContent>
-              </Card>
-            </div>
+/** Search box, rows and pages: the same for every list of cards. */
+function CardRows<T>(props: {
+  search: string
+  empty: string
+  useList: (query: CardQuery) => UseQueryResult<CardList<T>>
+  branchId?: string
+  row: (card: T) => { title: React.ReactNode; about: (string | false | null | undefined)[]; card?: string; off?: boolean }
+}) {
+  const [q, setQ] = useState('')
+  const [page, setPage] = useState(1)
+  const { data, isLoading, isError } = props.useList({ branchId: props.branchId, q: q.trim(), page, pageSize: PAGE_SIZE })
+  const cards = data?.items ?? []
 
-            <div className="rounded-lg border">
-              <div className="px-4 py-3 border-b">
-                <div className="font-semibold">By Branch</div>
-                <div className="text-sm text-muted-foreground">Inventory counts per branch.</div>
-              </div>
-              <div className="p-4">
-                <Table>
-                  <TableHeader>
-                    <TableRow>
-                      <TableHead>Branch</TableHead>
-                      <TableHead className="text-right">Total</TableHead>
-                      <TableHead className="text-right">Available</TableHead>
-                      <TableHead className="text-right">Assigned</TableHead>
-                      <TableHead className="text-right">Daily</TableHead>
-                      <TableHead className="text-right">Disabled</TableHead>
-                    </TableRow>
-                  </TableHeader>
-                  <TableBody>
-                    {(summary?.branches || []).map((b: any) => (
-                      <TableRow key={b.branchId}>
-                        <TableCell className="font-medium">{b.branchName}</TableCell>
-                        <TableCell className="text-right">{formatNumber(b.total)}</TableCell>
-                        <TableCell className="text-right">{formatNumber(b.available)}</TableCell>
-                        <TableCell className="text-right">{formatNumber(b.assignedToMembers || 0)}</TableCell>
-                        <TableCell className="text-right">{formatNumber(b.dailyCards || 0)}</TableCell>
-                        <TableCell className="text-right">{formatNumber(b.disabled)}</TableCell>
-                      </TableRow>
-                    ))}
-                  </TableBody>
-                </Table>
-              </div>
-            </div>
-          </CardContent>
-        ) : null}
-      </Card>
-
-      {normalizedTotals.dailyCards > 1 ? (
-        <Card>
-          <CardHeader className="flex flex-row items-center justify-between gap-3">
-            <div>
-              <CardTitle>Daily Cards</CardTitle>
-              <CardDescription>Walk-in cards for the selected branch.</CardDescription>
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setOpenSection(openSection === 'daily' ? 'stats' : 'daily')}
-            >
-              {openSection === 'daily' ? 'Collapse' : 'Expand'}
-              <ChevronDown
-                className={openSection === 'daily' ? 'ml-2 h-4 w-4 rotate-180' : 'ml-2 h-4 w-4'}
-              />
-            </Button>
-          </CardHeader>
-          {openSection === 'daily' ? (
-            <CardContent className="space-y-4">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="w-[min(420px,100%)]">
-                  <Input
-                    value={dailyQ}
-                    onChange={(e) => {
-                      setDailyQ(e.target.value)
-                      setDailyPage(1)
-                    }}
-                    placeholder="Search card number…"
-                  />
+  return (
+    <div className="space-y-4">
+      <Input
+        value={q}
+        onChange={(e) => {
+          setQ(e.target.value)
+          setPage(1)
+        }}
+        placeholder={props.search}
+        aria-label={props.search}
+      />
+      {isLoading ? (
+        <p className="text-muted-foreground">Loading...</p>
+      ) : isError ? (
+        <p className="text-destructive">Could not load the cards. Refresh the page to try again.</p>
+      ) : cards.length === 0 ? (
+        <p className="text-muted-foreground">{q.trim() ? 'No card matches.' : props.empty}</p>
+      ) : (
+        <ul className="divide-y rounded-xl border bg-card">
+          {cards.map((card, i) => {
+            const { title, about, card: number, off } = props.row(card)
+            const line = about.filter(Boolean).join(' · ')
+            return (
+              <li key={i} className="flex min-h-14 items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="flex flex-wrap items-center gap-2 break-words font-semibold">
+                    {title}
+                    {off && <Badge variant="secondary">Turned off</Badge>}
+                  </p>
+                  {line && <p className="break-words text-sm text-muted-foreground">{line}</p>}
                 </div>
-                <div className="text-sm text-muted-foreground">{formatNumber(daily?.total ?? 0)} total</div>
-              </div>
+                {number && <span className="shrink-0 font-mono text-sm">{number}</span>}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+      <Pager page={page} pageSize={PAGE_SIZE} total={data?.total ?? 0} onChange={setPage} />
+    </div>
+  )
+}
 
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Card</TableHead>
-                    <TableHead>Branch</TableHead>
-                    <TableHead>Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(daily?.items || []).map((row: any, idx: number) => (
-                    <TableRow key={`${row.branchId}-${idx}`}
-                      onClick={() => setDailyOpen(true)}
-                      className="cursor-pointer"
-                      title="Tap to view details"
-                    >
-                      <TableCell className="font-mono">{row.uidLast4}</TableCell>
-                      <TableCell>{row.branchName || row.branchId}</TableCell>
-                      <TableCell>
-                        <Badge variant={row.active ? 'default' : 'secondary'}>
-                          {row.active ? 'active' : 'inactive'}
-                        </Badge>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
+function InUse({ branchId, showBranch, people }: ListProps & { people: string }) {
+  return (
+    <CardRows
+      search="Search name, email or card number"
+      empty={`No cards given out yet. Give one from ${people}.`}
+      useList={useAssignedInventory}
+      branchId={branchId}
+      row={(card) => ({
+        title: card.memberName || 'No name',
+        about: [card.memberEmail, showBranch && card.branchName],
+        card: cardEnd(card.uid),
+        off: !card.active || card.inventory?.status === 'DISABLED',
+      })}
+    />
+  )
+}
 
-              <div className="flex items-center justify-between">
-                <Button
-                  variant="outline"
-                  onClick={() => setDailyPage((p) => Math.max(1, p - 1))}
-                  disabled={dailyPage <= 1}
-                >
-                  Prev
-                </Button>
-                <div className="text-sm text-muted-foreground">Page {dailyPage}</div>
-                <Button
-                  variant="outline"
-                  onClick={() => setDailyPage((p) => p + 1)}
-                  disabled={!daily?.total || dailyPage * pageSize >= (daily?.total ?? 0)}
-                >
-                  Next
-                </Button>
-              </div>
-            </CardContent>
-          ) : null}
-        </Card>
-      ) : null}
+function Left({ branchId, showBranch }: ListProps) {
+  return (
+    <CardRows
+      search="Search card number"
+      empty="No cards left. Ask Tap1k for more."
+      useList={useAvailableInventory}
+      branchId={branchId}
+      row={(card) => ({
+        title: <span className="font-mono">{cardEnd(card.uid)}</span>,
+        about: [
+          showBranch && card.branchName,
+          `Added ${manilaDate(card.createdAt)}`,
+          card.batchId && `Batch ${card.batchId}`,
+        ],
+      })}
+    />
+  )
+}
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <CreditCard className="h-5 w-5" />
-            Assigned Cards
-          </CardTitle>
-          <CardDescription>
-            Search by member name, email, or card number.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="text-sm text-muted-foreground">
-              {formatNumber(assigned?.total ?? 0)} total
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setOpenSection(openSection === 'assigned' ? 'available' : 'assigned')}
-            >
-              {openSection === 'assigned' ? 'Collapse' : 'Expand'}
-              <ChevronDown className={
-                openSection === 'assigned' ? 'ml-2 h-4 w-4 rotate-180' : 'ml-2 h-4 w-4'
-              }
-              />
-            </Button>
-          </div>
-
-          {openSection === 'assigned' ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="w-[min(420px,100%)]">
-                  <Input
-                    value={assignedQ}
-                    onChange={(e) => {
-                      setAssignedQ(e.target.value)
-                      setAssignedPage(1)
-                    }}
-                    placeholder="Search member, email, or card…"
-                  />
-                </div>
-              </div>
-
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Member</TableHead>
-                    <TableHead>Branch</TableHead>
-                    <TableHead>Card</TableHead>
-                    <TableHead>Status</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(assigned?.items || []).map((row: any) => (
-                    <TableRow key={row.uid}>
-                      <TableCell className="font-medium">{row.memberName || 'Unknown'}</TableCell>
-                      <TableCell>{row.branchName || row.branchId}</TableCell>
-                      <TableCell className="font-mono">{maskUid(row.uid)}</TableCell>
-                      <TableCell>
-                        <div className="flex items-center gap-2">
-                          <Badge variant={row.active ? 'default' : 'secondary'}>
-                            {row.active ? 'active' : 'inactive'}
-                          </Badge>
-                          <Badge variant="outline">{row.type}</Badge>
-                          {row.inventory?.status ? (
-                            <Badge variant="outline">inv:{row.inventory.status}</Badge>
-                          ) : null}
-                        </div>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-
-              <div className="flex items-center justify-between">
-                <Button
-                  variant="outline"
-                  onClick={() => setAssignedPage((p) => Math.max(1, p - 1))}
-                  disabled={assignedPage <= 1}
-                >
-                  Prev
-                </Button>
-                <div className="text-sm text-muted-foreground">Page {assignedPage}</div>
-                <Button
-                  variant="outline"
-                  onClick={() => setAssignedPage((p) => p + 1)}
-                  disabled={!assigned?.total || assignedPage * pageSize >= (assigned?.total ?? 0)}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Available Cards</CardTitle>
-          <CardDescription>
-            Cards you still have in stock (AVAILABLE). Search by card number.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex items-center justify-between">
-            <div className="text-sm text-muted-foreground">
-              {formatNumber(available?.total ?? 0)} total
-            </div>
-            <Button
-              variant="outline"
-              size="sm"
-              onClick={() => setOpenSection(openSection === 'available' ? 'stats' : 'available')}
-            >
-              {openSection === 'available' ? 'Collapse' : 'Expand'}
-              <ChevronDown className={
-                openSection === 'available' ? 'ml-2 h-4 w-4 rotate-180' : 'ml-2 h-4 w-4'
-              }
-              />
-            </Button>
-          </div>
-
-          {openSection === 'available' ? (
-            <div className="space-y-4">
-              <div className="flex flex-wrap items-center gap-3">
-                <div className="w-[min(420px,100%)]">
-                  <Input
-                    value={availableQ}
-                    onChange={(e) => {
-                      setAvailableQ(e.target.value)
-                      setAvailablePage(1)
-                    }}
-                    placeholder="Search card number…"
-                  />
-                </div>
-              </div>
-
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Card</TableHead>
-                    <TableHead>Branch</TableHead>
-                    <TableHead>Batch</TableHead>
-                    <TableHead>Added</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {(available?.items || []).map((row: any) => (
-                    <TableRow key={row.uid}>
-                      <TableCell className="font-mono">{maskUid(row.uid)}</TableCell>
-                      <TableCell>{row.branchName || row.branchId}</TableCell>
-                      <TableCell className="font-mono text-xs">{row.batchId || ''}</TableCell>
-                      <TableCell>
-                        {row.createdAt ? new Date(row.createdAt).toLocaleString() : ''}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-
-              <div className="flex items-center justify-between">
-                <Button
-                  variant="outline"
-                  onClick={() => setAvailablePage((p) => Math.max(1, p - 1))}
-                  disabled={availablePage <= 1}
-                >
-                  Prev
-                </Button>
-                <div className="text-sm text-muted-foreground">Page {availablePage}</div>
-                <Button
-                  variant="outline"
-                  onClick={() => setAvailablePage((p) => p + 1)}
-                  disabled={!available?.total || availablePage * pageSize >= (available?.total ?? 0)}
-                >
-                  Next
-                </Button>
-              </div>
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
-
-      <Dialog open={dailyOpen} onOpenChange={setDailyOpen}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Daily Card</DialogTitle>
-            <DialogDescription>
-              Daily cards are masked here for safety. Use Super Admin tools to view full UIDs.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="text-sm text-muted-foreground">
-            If you need to match a physical card, label it using the last 4 digits.
-          </div>
-        </DialogContent>
-      </Dialog>
+function WalkIn({ branchId, showBranch }: ListProps) {
+  return (
+    <div className="space-y-4">
+      <p className="text-sm text-muted-foreground">
+        Cards for people who pay per visit. Write the last 4 characters on each card so you can tell them apart.
+      </p>
+      <CardRows
+        search="Search card number"
+        empty="No walk-in cards here."
+        useList={useDailyCards}
+        branchId={branchId}
+        row={(card) => ({
+          title: <span className="font-mono">{card.uidLast4}</span>,
+          about: [showBranch && card.branchName, `Added ${manilaDate(card.createdAt)}`],
+          off: !card.active,
+        })}
+      />
     </div>
   )
 }

@@ -120,8 +120,8 @@ export function CorrectionDialog({
         <DialogHeader>
           <DialogTitle>{spec.title}</DialogTitle>
           <DialogDescription>
-            {row.nickname ? `${row.name} (${row.nickname})` : row.name} · {row.date}. The original tap is kept; this is
-            saved as a correction with your name and reason.
+            {row.nickname ? `${row.name} (${row.nickname})` : row.name} · {row.date}. The real tap is kept. Your name and
+            reason are saved with the change.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -171,7 +171,7 @@ export function CorrectionDialog({
             </div>
           )}
           <div className="space-y-2">
-            <Label htmlFor="correction-reason">Reason (required)</Label>
+            <Label htmlFor="correction-reason">Reason</Label>
             <Input
               id="correction-reason"
               value={reason}
@@ -183,10 +183,10 @@ export function CorrectionDialog({
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={onClose}>
-              Close
+              {spec.type === 'cancel' ? 'Keep it' : 'Close'}
             </Button>
             <Button type="submit" variant={spec.type === 'cancel' ? 'destructive' : 'default'} disabled={!ready || save.isPending}>
-              {save.isPending ? 'Saving…' : spec.type === 'cancel' ? 'Cancel it' : 'Save'}
+              {save.isPending ? 'Saving...' : spec.type === 'cancel' ? 'Cancel it' : 'Save'}
             </Button>
           </DialogFooter>
         </form>
@@ -236,7 +236,7 @@ export function HistoryDialog({
         <DialogHeader>
           <DialogTitle>Edit history</DialogTitle>
           <DialogDescription>
-            {row.nickname ? `${row.name} (${row.nickname})` : row.name} · {row.date}. Oldest first. The original taps
+            {row.nickname ? `${row.name} (${row.nickname})` : row.name} · {row.date}. Oldest first. The real taps
             are never changed.
           </DialogDescription>
         </DialogHeader>

@@ -7,6 +7,7 @@ export interface BranchOption {
   id: string
   name: string
   address?: string
+  isMainBranch?: boolean
 }
 
 /** The server sends branches as a plain list, or inside { branches }. */

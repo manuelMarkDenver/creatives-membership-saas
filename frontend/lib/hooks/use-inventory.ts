@@ -1,104 +1,79 @@
-import { useQuery } from '@tanstack/react-query'
+import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { apiClient } from '@/lib/api/client'
 
-export function useInventorySummary(params: { branchId?: string } = {}) {
+export interface CardCounts {
+  /** Cards bought for the place, whatever their state. */
+  total: number
+  available: number
+  disabled: number
+  assignedToMembers: number
+  dailyCards: number
+}
+
+export interface CardSummary {
+  totals: CardCounts
+  branches: (CardCounts & { branchId: string; branchName: string })[]
+}
+
+export interface CardList<T> {
+  total: number
+  items: T[]
+}
+
+export interface AssignedCard {
+  uid: string
+  type: string
+  active: boolean
+  branchName?: string
+  memberName: string | null
+  memberEmail: string | null
+  inventory: { status: string } | null
+}
+
+export interface AvailableCard {
+  uid: string
+  batchId: string | null
+  createdAt: string
+  branchName?: string
+}
+
+/** Walk-in cards come with the number already hidden. */
+export interface WalkInCard {
+  uidLast4: string
+  active: boolean
+  createdAt: string
+  branchName?: string
+}
+
+export interface CardQuery {
+  branchId?: string
+  q?: string
+  page: number
+  pageSize: number
+}
+
+export function useInventorySummary(params: { branchId?: string; enabled: boolean }) {
   return useQuery({
     queryKey: ['inventory', 'summary', params.branchId || null],
-    queryFn: async () => {
-      const res = await apiClient.get('/inventory/summary', {
-        params: {
-          ...(params.branchId ? { branchId: params.branchId } : {}),
-        },
-      })
-      return res.data
-    },
+    queryFn: async (): Promise<CardSummary> =>
+      (await apiClient.get('/inventory/summary', { params: { branchId: params.branchId || undefined } })).data,
+    enabled: params.enabled,
   })
 }
 
-export function useAssignedInventory(params: {
-  branchId?: string
-  q?: string
-  page?: number
-  pageSize?: number
-}) {
+function useCards<T>(list: 'assigned' | 'available' | 'daily', query: CardQuery) {
   return useQuery({
-    queryKey: [
-      'inventory',
-      'assigned',
-      params.branchId || null,
-      params.q || '',
-      params.page || 1,
-      params.pageSize || 25,
-    ],
-    queryFn: async () => {
-      const res = await apiClient.get('/inventory/assigned', {
-        params: {
-          ...(params.branchId ? { branchId: params.branchId } : {}),
-          ...(params.q ? { q: params.q } : {}),
-          page: String(params.page ?? 1),
-          pageSize: String(params.pageSize ?? 25),
-        },
-      })
-      return res.data
-    },
-    enabled: true,
+    queryKey: ['inventory', list, query],
+    queryFn: async (): Promise<CardList<T>> =>
+      (
+        await apiClient.get(`/inventory/${list}`, {
+          params: { ...query, branchId: query.branchId || undefined, q: query.q || undefined },
+        })
+      ).data,
+    placeholderData: keepPreviousData,
   })
 }
 
-export function useAvailableInventory(params: {
-  branchId?: string
-  q?: string
-  page?: number
-  pageSize?: number
-}) {
-  return useQuery({
-    queryKey: [
-      'inventory',
-      'available',
-      params.branchId || null,
-      params.q || '',
-      params.page || 1,
-      params.pageSize || 25,
-    ],
-    queryFn: async () => {
-      const res = await apiClient.get('/inventory/available', {
-        params: {
-          ...(params.branchId ? { branchId: params.branchId } : {}),
-          ...(params.q ? { q: params.q } : {}),
-          page: String(params.page ?? 1),
-          pageSize: String(params.pageSize ?? 25),
-        },
-      })
-      return res.data
-    },
-  })
-}
-
-export function useDailyCards(params: {
-  branchId?: string
-  q?: string
-  page?: number
-  pageSize?: number
-}) {
-  return useQuery({
-    queryKey: [
-      'inventory',
-      'daily',
-      params.branchId || null,
-      params.q || '',
-      params.page || 1,
-      params.pageSize || 25,
-    ],
-    queryFn: async () => {
-      const res = await apiClient.get('/inventory/daily', {
-        params: {
-          ...(params.branchId ? { branchId: params.branchId } : {}),
-          ...(params.q ? { q: params.q } : {}),
-          page: String(params.page ?? 1),
-          pageSize: String(params.pageSize ?? 25),
-        },
-      })
-      return res.data
-    },
-  })
-}
+export const useAssignedInventory = (query: CardQuery) => useCards<AssignedCard>('assigned', query)
+export const useAvailableInventory = (query: CardQuery) => useCards<AvailableCard>('available', query)
+export const useDailyCards = (query: CardQuery) => useCards<WalkInCard>('daily', query)
