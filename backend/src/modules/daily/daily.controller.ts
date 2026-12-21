@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller,
   Get,
   Post,
@@ -40,12 +41,8 @@ export class DailyController {
   ): Promise<DailyEntriesResponseDto> {
     const { tenantId, id: userId, role } = user;
     if (!tenantId) {
-      throw new Error('User must be associated with a tenant');
+      throw new BadRequestException('User must be associated with a tenant');
     }
-
-    console.log(
-      `🔍 DailyController: User ${userId} (${role}), tenant ${tenantId}`,
-    );
 
     // Get user's accessible branches
     const userBranches = await this.prisma.gymUserBranch.findMany({
@@ -54,10 +51,6 @@ export class DailyController {
     });
 
     const accessibleBranchIds = userBranches.map((ub) => ub.branchId);
-    console.log(
-      `🔍 User has ${accessibleBranchIds.length} GymUserBranch records:`,
-      accessibleBranchIds,
-    );
 
     // Determine which branches user can access
     let allBranchIds: string[];
@@ -68,16 +61,10 @@ export class DailyController {
         where: { tenantId, deletedAt: null },
         select: { id: true, name: true },
       });
-      console.log(
-        `🔍 OWNER: Showing all ${allTenantBranches.length} tenant branches`,
-      );
       allBranchIds = allTenantBranches.map((b) => b.id);
     }
     // MANAGER/STAFF with GymUserBranch records
     else if (accessibleBranchIds.length > 0) {
-      console.log(
-        `🔍 MANAGER/STAFF: Showing ${accessibleBranchIds.length} assigned branches`,
-      );
       allBranchIds = accessibleBranchIds;
     }
     // Users without specific branch assignments (fallback)
@@ -86,9 +73,6 @@ export class DailyController {
         where: { tenantId, deletedAt: null },
         select: { id: true, name: true },
       });
-      console.log(
-        `🔍 No branch assignments: Showing all ${allTenantBranches.length} tenant branches`,
-      );
       allBranchIds = allTenantBranches.map((b) => b.id);
     }
 
@@ -97,40 +81,14 @@ export class DailyController {
     if (query.branchId && query.branchId !== 'all') {
       // Check if requested branch is accessible to user
       if (!allBranchIds.includes(query.branchId)) {
-        throw new Error('Access denied to requested branch');
+        throw new NotFoundException('Branch not found');
       }
       gymIds = [query.branchId];
     } else {
       gymIds = allBranchIds;
     }
 
-    console.log(`🔍 Final gymIds to query:`, gymIds);
-
-    // DEBUG: Check all DailyEntry records for this tenant
-    const allDailyEntries = await this.prisma.dailyEntry.findMany({
-      where: {
-        gym: {
-          tenantId: tenantId,
-        },
-      },
-      select: {
-        id: true,
-        gymId: true,
-        cardUid: true,
-        amount: true,
-        occurredAt: true,
-      },
-      take: 10,
-    });
-    console.log(
-      `🔍 DEBUG: Found ${allDailyEntries.length} DailyEntry records for tenant ${tenantId}:`,
-      allDailyEntries,
-    );
-
     if (gymIds.length === 0) {
-      console.log(
-        `⚠️ No gymIds found for user ${userId}. Returning empty response.`,
-      );
       // Return empty response if no branches found
       return {
         entries: [],
@@ -149,29 +107,14 @@ export class DailyController {
       };
     }
 
-    const startDate = query.startDate ? new Date(query.startDate) : undefined;
-    const endDate = query.endDate ? new Date(query.endDate) : undefined;
-
-    console.log(`🔍 Querying DailyService with:`, {
+    return this.dailyService.getEntries({
       gymIds,
-      startDate,
-      endDate,
+      startDate: query.startDate,
+      endDate: query.endDate,
       status: query.status,
       page: query.page,
       limit: query.limit,
     });
-
-    const result = await this.dailyService.getEntries({
-      gymIds,
-      startDate,
-      endDate,
-      status: query.status,
-      page: query.page,
-      limit: query.limit,
-    });
-
-    console.log(`🔍 DailyService returned ${result.entries.length} entries`);
-    return result;
   }
 
   @Post(':id/void')

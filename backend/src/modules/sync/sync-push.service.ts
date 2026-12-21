@@ -1,3 +1,5 @@
+import { VOIDED_AT_FRONT_DESK, currentPass, lockMember, planForDays } from '../gym/passes/pass-sales';
+import { addDays, nextPassStart } from '../gym/passes/pass-dates';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
@@ -399,7 +401,7 @@ export class SyncPushService {
       if (subscriptionId) {
         await tx.gymMemberSubscription.update({
           where: { id: subscriptionId },
-          data: { status: 'CANCELLED', cancelledAt: new Date(), cancellationReason: 'Voided at front desk' },
+          data: { status: 'CANCELLED', cancelledAt: new Date(), cancellationReason: VOIDED_AT_FRONT_DESK },
         });
         // The money didn't happen after all: take it out of revenue.
         await tx.customerTransaction.updateMany({
@@ -414,32 +416,16 @@ export class SyncPushService {
     if (ledger.durationDays <= 0) throw new Rejection('INVALID_EVENT', 'Renewal needs durationDays > 0');
 
     // Same rule as the device's replay: extend from the current expiry if still active, else from paidAt.
-    const current = await tx.gymMemberSubscription.findFirst({
-      where: { memberId: profile.userId, tenantId: ctx.tenantId, status: 'ACTIVE' },
-      orderBy: { endDate: 'desc' },
-      select: { endDate: true },
-    });
-    const startMs = current && current.endDate.getTime() > p.paidAt ? current.endDate.getTime() : p.paidAt;
-    const startDate = startOfUtcDay(startMs);
-    const endDate = new Date(startDate.getTime() + ledger.durationDays * DAY_MS);
-
-    const plan =
-      (await tx.gymMembershipPlan.findFirst({
-        where: { tenantId: ctx.tenantId, duration: ledger.durationDays, deletedAt: null },
-        orderBy: { isActive: 'desc' },
-        select: { id: true },
-      })) ??
-      (await tx.gymMembershipPlan.create({
-        data: {
-          tenantId: ctx.tenantId,
-          name: `Front desk renewal (${ledger.durationDays} days)`,
-          price: new Prisma.Decimal(ledger.amountCents).div(100),
-          duration: ledger.durationDays,
-          type: 'CUSTOM',
-          isActive: false, // bookkeeping only; not offered as a plan in the web admin
-        },
-        select: { id: true },
-      }));
+    await lockMember(tx, profile.userId);
+    const current = await currentPass(tx, ctx.tenantId, profile.userId, p.paidAt);
+    const startDate = nextPassStart(current?.endDate, p.paidAt);
+    const endDate = addDays(startDate, ledger.durationDays);
+    const plan = await planForDays(
+      tx,
+      ctx.tenantId,
+      ledger.durationDays,
+      new Prisma.Decimal(ledger.amountCents).div(100),
+    );
 
     const subscription = await tx.gymMemberSubscription.create({
       data: {

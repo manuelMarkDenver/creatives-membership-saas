@@ -17,6 +17,11 @@ import { Prisma, Role } from '@prisma/client';
 import { STORAGE_PROVIDER } from '../storage/storage.module';
 import { BillingService } from '../../modules/billing/billing.service';
 import { assertSameTenant, TenantCaller } from '../guard/tenant-scope';
+import {
+  lockMember,
+  NOTHING_TO_REOPEN,
+  reopenCancelledPass,
+} from '../../modules/gym/passes/pass-sales';
 
 @Injectable()
 export class UsersService {
@@ -61,6 +66,21 @@ export class UsersService {
       (role === Role.OWNER && caller.role !== Role.OWNER)
     ) {
       throw new ForbiddenException('You cannot give this role');
+    }
+  }
+
+  /** Nobody can change the account of someone above them: a manager can't touch the owner's. */
+  async assertCanChangeUser(id: string, caller: TenantCaller): Promise<void> {
+    if (caller.role === Role.SUPER_ADMIN) return;
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: { role: true },
+    });
+    if (
+      user?.role === Role.SUPER_ADMIN ||
+      (user?.role === Role.OWNER && caller.role !== Role.OWNER)
+    ) {
+      throw new ForbiddenException("You cannot change this person's account");
     }
   }
 
@@ -600,38 +620,26 @@ export class UsersService {
         return restoredUser;
       }
 
-      // Handle cancelled subscriptions
-      if (isCancelled) {
-        // Activate the user account
+      // Handle cancelled subscriptions: give back the days left, up to the original end date
+      if (isCancelled && latestSubscription) {
+        const { tenantId } = latestSubscription;
+        await this.prisma.$transaction(async (tx) => {
+          await lockMember(tx, id);
+          if (!(await reopenCancelledPass(tx, tenantId, id))) {
+            throw NOTHING_TO_REOPEN();
+          }
+          await tx.gymMemberProfile.updateMany({
+            where: { userId: id, tenantId, status: 'CANCELLED' },
+            data: { status: 'ACTIVE' },
+          });
+        });
         const restoredUser = await this.prisma.user.update({
           where: { id },
-          data: {
-            updatedAt: new Date(),
-          },
+          data: { updatedAt: new Date() },
           include: {
-            tenant: {
-              select: {
-                id: true,
-                name: true,
-                category: true,
-              },
-            },
+            tenant: { select: { id: true, name: true, category: true } },
           },
         });
-
-        // Reactivate the cancelled subscription
-        if (latestSubscription) {
-          await this.prisma.gymMemberSubscription.update({
-            where: { id: latestSubscription.id },
-            data: {
-              status: 'ACTIVE',
-              cancelledAt: null,
-              cancellationReason: null,
-              cancellationNotes: null,
-              updatedAt: new Date(),
-            },
-          });
-        }
 
         // Note: Audit logging for member operations is handled by GymMembersService
 
@@ -854,7 +862,8 @@ export class UsersService {
             },
           },
         },
-        orderBy: { createdAt: 'desc' },
+        // id breaks ties, so no one is skipped or repeated between pages
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         skip,
         take: limit,
       });

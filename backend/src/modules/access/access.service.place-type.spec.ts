@@ -25,6 +25,9 @@ function setup(placeType: string, featureOverrides: unknown = null) {
         gym: { tenantId: 't1' },
       }),
     },
+    gymMemberProfile: {
+      findUnique: jest.fn().mockResolvedValue({ deletedAt: null, status: 'ACTIVE' }),
+    },
     gymMemberSubscription: {
       findFirst: jest.fn().mockResolvedValue({
         status: 'ACTIVE',

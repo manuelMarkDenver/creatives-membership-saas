@@ -51,6 +51,17 @@ export const usersApi = {
     return response.data
   },
 
+  // Everyone in the tenant: the server sends one page at a time, so ask until a page comes back short
+  getAllByTenant: async (tenantId: string, params?: Omit<UserQueryParams, 'tenantId' | 'page' | 'limit'>) => {
+    const limit = 200
+    const byId = new Map<string, any>() // someone added meanwhile shifts the pages
+    for (let page = 1; ; page++) {
+      const users = await usersApi.getByTenant(tenantId, { ...params, page, limit })
+      for (const user of users) byId.set(user.id, user)
+      if (users.length < limit) return [...byId.values()]
+    }
+  },
+
   // Get users for a specific branch
   getByBranch: async (branchId: string, params?: Omit<UserQueryParams, 'branchId'>) => {
     const response = await apiClient.get(`/branches/${branchId}/users`, { params })

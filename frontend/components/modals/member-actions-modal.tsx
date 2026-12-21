@@ -1,5 +1,6 @@
 'use client'
 
+import { addDays, manilaDate, manilaDay } from '@/lib/utils/manila-day'
 import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -509,7 +510,7 @@ export function MemberActionsModal({
                    <p className="text-xs text-gray-600">Active Plan</p>
                    <p className="font-semibold text-gray-900">{resolvedMemberData.subscription.gymMembershipPlan?.name || 'Unknown Plan'}</p>
                    <p className="text-xs text-gray-500">
-                     Valid until {new Date(resolvedMemberData.subscription.endDate).toLocaleDateString()}
+                     Valid until {manilaDate(resolvedMemberData.subscription.endDate)}
                    </p>
                  </div>
                )}
@@ -589,11 +590,11 @@ export function MemberActionsModal({
                       </div>
                       <div>
                         <span className="text-muted-foreground">Start:</span>
-                        <p className="font-medium">{new Date(resolvedMemberData.subscription.startDate).toLocaleDateString()}</p>
+                        <p className="font-medium">{manilaDate(resolvedMemberData.subscription.startDate)}</p>
                       </div>
                      <div>
                        <span className="text-muted-foreground">End:</span>
-                       <p className="font-medium">{new Date(resolvedMemberData.subscription.endDate).toLocaleDateString()}</p>
+                       <p className="font-medium">{manilaDate(resolvedMemberData.subscription.endDate)}</p>
                      </div>
                    </div>
                  </div>
@@ -655,9 +656,7 @@ export function MemberActionsModal({
                     const selectedPlan = safeMembershipPlans.find((p: any) => p.id === selectedPlanId)
                     if (!selectedPlan) return null
                     
-                    const startDate = new Date()
-                    const endDate = new Date(startDate)
-                    endDate.setDate(endDate.getDate() + selectedPlan.duration)
+                    const endDay = addDays(manilaDay(), selectedPlan.duration)
                     
                     return (
                       <div className="space-y-1 text-sm text-green-800 dark:text-green-300">
@@ -666,7 +665,7 @@ export function MemberActionsModal({
                         <p><strong>Duration:</strong> {selectedPlan.duration} days</p>
                         <p className="flex items-center gap-1">
                           <Calendar className="h-3 w-3" />
-                          <strong>New end date:</strong> {endDate.toLocaleDateString()}
+                          <strong>New end date:</strong> {manilaDate(`${endDay}T12:00:00+08:00`)}
                         </p>
                       </div>
                     )

@@ -45,19 +45,13 @@ export class GymMembershipPlansService {
         );
       }
 
-      // Verify tenant exists and is a gym business
+      // Verify the place exists (any kind of place can sell plans)
       const tenant = await this.prisma.tenant.findUnique({
         where: { id: createDto.tenantId },
       });
 
       if (!tenant) {
-        throw new NotFoundException('Gym tenant not found');
-      }
-
-      if (tenant.category !== 'GYM') {
-        throw new ForbiddenException(
-          'This endpoint is only for gym businesses',
-        );
+        throw new NotFoundException('Tenant not found');
       }
 
       const createdPlan = await this.prisma.gymMembershipPlan.create({
@@ -115,19 +109,13 @@ export class GymMembershipPlansService {
     try {
       this.logger.log(`Finding membership plans for tenant: ${tenantId}`);
 
-      // Verify tenant exists and is a gym business
+      // Verify the place exists (any kind of place can sell plans)
       const tenant = await this.prisma.tenant.findUnique({
         where: { id: tenantId },
       });
 
       if (!tenant) {
-        throw new NotFoundException('Gym tenant not found');
-      }
-
-      if (tenant.category !== 'GYM') {
-        throw new ForbiddenException(
-          'This endpoint is only for gym businesses',
-        );
+        throw new NotFoundException('Tenant not found');
       }
 
       const whereClause = includeDeleted
@@ -217,17 +205,13 @@ export class GymMembershipPlansService {
   }
 
   async findAllActive(tenantId: string) {
-    // Verify tenant exists and is a gym business
+    // Verify the place exists (any kind of place can sell plans)
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
     });
 
     if (!tenant) {
-      throw new NotFoundException('Gym tenant not found');
-    }
-
-    if (tenant.category !== 'GYM') {
-      throw new ForbiddenException('This endpoint is only for gym businesses');
+      throw new NotFoundException('Tenant not found');
     }
 
     const result = await this.findAllByTenant(tenantId, false);

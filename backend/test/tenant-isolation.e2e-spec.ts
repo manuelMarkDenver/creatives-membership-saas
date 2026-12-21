@@ -166,6 +166,7 @@ describe('Tenant isolation (e2e)', () => {
       await prisma.gymMemberSubscription.create({
         data: {
           tenantId: a.tenantId,
+          cancelledAt: sub === 'CANCELLED' ? new Date() : null,
           branchId: primaryBranchId,
           memberId: u.id,
           gymMembershipPlanId: a.planId,
@@ -627,13 +628,13 @@ describe('Tenant isolation (e2e)', () => {
       'post',
       `/admin/daily-entries/${await dailyEntry('RECORDED', a.branch2Id)}/void`,
       a.manager,
-      {},
+      { reason: 'x' },
     ).expect(404);
     await call(
       'post',
       `/admin/daily-entries/${await dailyEntry('RECORDED')}/void`,
       a.manager,
-      {},
+      { reason: 'x' },
     ).expect(201);
 
     await call('put', `/gym/locations/${a.branch2Id}`, a.manager, {

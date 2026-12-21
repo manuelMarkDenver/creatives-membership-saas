@@ -283,26 +283,26 @@ function GymWidgets({ widgets, place }: { widgets: DashboardWidgetKey[]; place: 
   const [branchOverviewExpanded, setBranchOverviewExpanded] = useState(true)
 
   const { data: profile } = useProfile()
-  const { data: branchesData, isLoading: branchesLoading, refetch: refetchBranches } = useBranchesByTenant(
+  const { data: branchesData, isLoading: branchesLoading, isError: branchesError, refetch: refetchBranches } = useBranchesByTenant(
     profile?.tenantId || ''
   )
   const branches = branchesData || []
 
-  const { data: revenueMetrics, isLoading: revenueLoading, refetch: refetchRevenue } = useRevenueMetrics({
+  const { data: revenueMetrics, isError: revenueError, isLoading: revenueLoading, refetch: refetchRevenue } = useRevenueMetrics({
     branchId: selectedBranch === 'all' ? undefined : selectedBranch,
     period: selectedPeriod,
   })
 
-  const { data: ownerInsights, isLoading: insightsLoading, refetch: refetchInsights } = useOwnerInsights({
+  const { data: ownerInsights, isError: insightsError, isLoading: insightsLoading, refetch: refetchInsights } = useOwnerInsights({
     branchId: selectedBranch === 'all' ? undefined : selectedBranch,
     period: selectedPeriod,
   })
 
-  const { data: branchPerformance, refetch: refetchPerformance } = useBranchPerformance({
+  const { data: branchPerformance, isError: performanceError, refetch: refetchPerformance } = useBranchPerformance({
     period: selectedPeriod,
   })
 
-  const { data: memberGrowth, isLoading: memberGrowthLoading, refetch: refetchGrowth } = useMemberGrowthStats({
+  const { data: memberGrowth, isError: growthError, isLoading: memberGrowthLoading, refetch: refetchGrowth } = useMemberGrowthStats({
     branchId: selectedBranch === 'all' ? undefined : selectedBranch,
     period: selectedPeriod,
   })
@@ -327,8 +327,17 @@ function GymWidgets({ widgets, place }: { widgets: DashboardWidgetKey[]; place: 
     return <div className="animate-pulse">Loading Owner Dashboard...</div>
   }
 
-  // Calculate real stats from analytics data
-  const totalMembers = memberGrowth?.totalMembers || 0
+  // A figure that isn't here is a dash, never a zero
+  const NOT_LOADED = '—'
+  const loadFailed =
+    branchesError || revenueError || performanceError || growthError || (showAdvancedAnalytics && insightsError)
+  const retry = () => {
+    refetchBranches()
+    refetchRevenue()
+    refetchInsights()
+    refetchPerformance()
+    refetchGrowth()
+  }
   const activeBranches = branches.length // All branches are active (soft delete is used)
 
   // Prepare owner dashboard stats
@@ -336,15 +345,15 @@ function GymWidgets({ widgets, place }: { widgets: DashboardWidgetKey[]; place: 
     {
       key: 'branches',
       label: 'Branches',
-      value: activeBranches,
+      value: branchesData ? activeBranches : NOT_LOADED,
       icon: MapPin,
       color: 'text-blue-700 dark:text-blue-400',
-      description: `${activeBranches} of ${branches.length} active`
+      description: branchesData ? `${activeBranches} of ${branches.length} active` : 'Not loaded'
     },
     ...(place.features.revenue ? [{
       key: 'revenue',
       label: 'Revenue',
-      value: revenueMetrics?.totalRevenue ? formatPHPCompact(revenueMetrics.totalRevenue) : '₱0',
+      value: revenueMetrics ? formatPHPCompact(revenueMetrics.totalRevenue) : NOT_LOADED,
       icon: TrendingUp,
       color: 'text-green-700 dark:text-green-400',
       description: 'Total revenue'
@@ -352,7 +361,7 @@ function GymWidgets({ widgets, place }: { widgets: DashboardWidgetKey[]; place: 
     {
       key: 'activeMembers',
       label: place.words.people,
-      value: totalMembers.toLocaleString(),
+      value: memberGrowth ? memberGrowth.totalMembers.toLocaleString() : NOT_LOADED,
       icon: Users,
       color: 'text-purple-700 dark:text-purple-400',
       description: 'Across all branches'
@@ -361,6 +370,12 @@ function GymWidgets({ widgets, place }: { widgets: DashboardWidgetKey[]; place: 
 
   return (
     <div className="space-y-4">
+      {loadFailed && (
+        <div role="alert" className="flex items-center justify-between gap-4 rounded-md border border-red-200 dark:border-red-800 p-3 text-sm text-red-700 dark:text-red-400">
+          <span>Some figures couldn&apos;t load.</span>
+          <Button variant="outline" size="sm" onClick={retry}>Try again</Button>
+        </div>
+      )}
       {/* Mobile-First Stats Overview */}
       {widgets.includes('business-overview') && (
       <CollapsibleStatsOverview 
@@ -438,28 +453,32 @@ function GymWidgets({ widgets, place }: { widgets: DashboardWidgetKey[]; place: 
             <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-5">
               <MetricCard
                 title="Subscription Revenue"
-                value={formatPHP(revenueMetrics?.subscriptionRevenue || 0)}
+                value={revenueMetrics ? formatPHP(revenueMetrics.subscriptionRevenue) : NOT_LOADED}
                 subtitle="Membership income"
                 icon={CreditCard}
                 isLoading={revenueLoading}
               />
               <MetricCard
                 title="Daily Revenue"
-                value={formatPHP(revenueMetrics?.dailyRevenue || 0)}
+                value={revenueMetrics ? formatPHP(revenueMetrics.dailyRevenue) : NOT_LOADED}
                 subtitle="Walk-in entries"
                 icon={CalendarDays}
                 isLoading={revenueLoading}
               />
-              <RevenueCard
-                totalRevenue={revenueMetrics?.totalRevenue || 0}
-                growthRate={revenueMetrics?.growthRate || 0}
-                growthAmount={revenueMetrics?.growthAmount || 0}
-                isLoading={revenueLoading}
-              />
+              {revenueMetrics || revenueLoading ? (
+                <RevenueCard
+                  totalRevenue={revenueMetrics?.totalRevenue || 0}
+                  growthRate={revenueMetrics?.growthRate || 0}
+                  growthAmount={revenueMetrics?.growthAmount || 0}
+                  isLoading={revenueLoading}
+                />
+              ) : (
+                <MetricCard title="Total Revenue" value={NOT_LOADED} subtitle="Not loaded" icon={TrendingUp} />
+              )}
               {showAdvancedAnalytics ? (
                 <MetricCard
                   title="Collection Rate"
-                  value={`${ownerInsights?.collectionRate.toFixed(1) || 0}%`}
+                  value={ownerInsights ? `${ownerInsights.collectionRate.toFixed(1)}%` : NOT_LOADED}
                   subtitle="Payments vs expected"
                   icon={Percent}
                   isLoading={insightsLoading}
@@ -467,7 +486,7 @@ function GymWidgets({ widgets, place }: { widgets: DashboardWidgetKey[]; place: 
               ) : (
                 <MetricCard
                   title="Active Members"
-                  value={memberGrowth?.activeMembers?.toLocaleString() || '0'}
+                  value={memberGrowth?.activeMembers?.toLocaleString() ?? NOT_LOADED}
                   subtitle={selectedBranch === 'all' ? 'All branches' : 'Selected branch'}
                   icon={Users}
                   isLoading={memberGrowthLoading}
@@ -475,7 +494,7 @@ function GymWidgets({ widgets, place }: { widgets: DashboardWidgetKey[]; place: 
               )}
               <MetricCard
                 title="Daily Sessions"
-                value={revenueMetrics?.dailyEntryCount?.toLocaleString() || '0'}
+                value={revenueMetrics?.dailyEntryCount?.toLocaleString() ?? NOT_LOADED}
                 subtitle="Walk-in entries"
                 icon={Activity}
                 isLoading={revenueLoading}

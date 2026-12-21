@@ -1,4 +1,5 @@
 import type { Prisma } from '@prisma/client';
+import { passDate } from '../gym/passes/pass-dates';
 import { ignoresExpiry } from '../place-types/place-types';
 
 type Db = Prisma.TransactionClient;
@@ -23,8 +24,8 @@ export async function countBillablePeople(
   });
   if (!tenant) return 0;
   const everyone = ignoresExpiry(tenant.placeType, tenant.featureOverrides);
-  // Passes are stored as dates (UTC midnight), and a tap is refused from that midnight on.
-  const today = new Date(now.toISOString().slice(0, 10));
+  // A pass is good through its whole end date, Manila time: the same rule as a tap.
+  const today = passDate(now);
   return db.user.count({
     where: {
       role: 'CLIENT',
@@ -53,7 +54,7 @@ export async function countBillablePeople(
                 tenantId,
                 status: 'ACTIVE',
                 startDate: { lte: today },
-                endDate: { gt: today },
+                endDate: { gte: today },
               },
             },
           }),

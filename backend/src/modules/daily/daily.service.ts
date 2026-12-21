@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { DailyRepository } from './repositories/daily.repository';
 import { EventsService } from '../access/events.service';
 
@@ -11,8 +11,8 @@ export class DailyService {
 
   async getEntries(params: {
     gymIds: string[];
-    startDate?: Date;
-    endDate?: Date;
+    startDate?: string;
+    endDate?: string;
     status?: 'RECORDED' | 'VOIDED';
     page?: number;
     limit?: number;
@@ -56,7 +56,7 @@ export class DailyService {
     }
 
     if (entry.status === 'VOIDED') {
-      throw new Error('Entry is already voided');
+      throw new ConflictException('This walk-in is already voided');
     }
 
     const updatedEntry = await this.dailyRepository.update(id, {
@@ -89,7 +89,7 @@ export class DailyService {
     }
 
     if (entry.status === 'RECORDED') {
-      throw new Error('Entry is already recorded');
+      throw new ConflictException('This walk-in is not voided');
     }
 
     const updatedEntry = await this.dailyRepository.update(id, {
@@ -116,8 +116,8 @@ export class DailyService {
 
   async getSummary(params: {
     gymIds: string[];
-    startDate?: Date;
-    endDate?: Date;
+    startDate?: string;
+    endDate?: string;
   }) {
     return this.dailyRepository.getSummary(params);
   }

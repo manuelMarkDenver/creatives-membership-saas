@@ -5,6 +5,7 @@ import {
   ForbiddenException,
   BadRequestException,
 } from '@nestjs/common';
+import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import {
   CreateBranchDto,
@@ -13,6 +14,28 @@ import {
   UpdateUserBranchAccessDto,
 } from './dto/branch.dto';
 import { assertSameTenant, TenantCaller } from '../../core/guard/tenant-scope';
+
+/** A member's card works at the branch that holds it, so it moves with them. */
+async function moveMemberCards(
+  tx: Prisma.TransactionClient,
+  memberIds: string[],
+  fromBranchId: string,
+  toBranchId: string,
+): Promise<void> {
+  const cards = await tx.card.findMany({
+    where: { memberId: { in: memberIds }, gymId: fromBranchId },
+    select: { uid: true },
+  });
+  const uids = cards.map((c) => c.uid);
+  await tx.card.updateMany({
+    where: { uid: { in: uids } },
+    data: { gymId: toBranchId },
+  });
+  await tx.inventoryCard.updateMany({
+    where: { uid: { in: uids } },
+    data: { allocatedGymId: toBranchId },
+  });
+}
 
 @Injectable()
 export class BranchesService {
@@ -157,6 +180,7 @@ export class BranchesService {
                 id: true,
                 role: true,
                 deletedAt: true,
+                gymMemberProfile: { select: { primaryBranchId: true, deletedAt: true } },
               },
             },
           },
@@ -175,6 +199,7 @@ export class BranchesService {
         by: ['primaryBranchId'],
         where: {
           primaryBranchId: { in: branchIds },
+          deletedAt: null,
           user: {
             deletedAt: null,
             role: 'CLIENT', // Only count CLIENT role users (gym members)
@@ -197,8 +222,12 @@ export class BranchesService {
       const membersFromBranches = branch.gymUserBranches.filter(
         (ub) => ub.user.role === 'CLIENT',
       );
+      // People whose home is this branch are counted below, so only count visitors here
       const activeMembersFromBranches = membersFromBranches.filter(
-        (ub) => !ub.user.deletedAt,
+        (ub) =>
+          !ub.user.deletedAt &&
+          !ub.user.gymMemberProfile?.deletedAt &&
+          ub.user.gymMemberProfile?.primaryBranchId !== branch.id,
       ).length;
       const deletedMembers = membersFromBranches.filter(
         (ub) => ub.user.deletedAt,
@@ -212,8 +241,6 @@ export class BranchesService {
       const membersWithPrimaryBranchCount =
         primaryBranchCounts.get(branch.id) || 0;
 
-      // Total members = sum of both sources (primaryBranchId members are NOT in gymUserBranches table by design)
-      // No double-counting because primaryBranchId members don't have gymUserBranch records
       const totalMembers =
         activeMembersFromBranches + membersWithPrimaryBranchCount;
 
@@ -253,6 +280,7 @@ export class BranchesService {
                 id: true,
                 role: true,
                 deletedAt: true,
+                gymMemberProfile: { select: { primaryBranchId: true, deletedAt: true } },
               },
             },
           },
@@ -271,6 +299,7 @@ export class BranchesService {
         by: ['primaryBranchId'],
         where: {
           primaryBranchId: { in: branchIds },
+          deletedAt: null,
           user: {
             deletedAt: null,
             role: 'CLIENT', // Only count CLIENT role users (gym members)
@@ -293,8 +322,12 @@ export class BranchesService {
       const membersFromBranches = branch.gymUserBranches.filter(
         (ub) => ub.user.role === 'CLIENT',
       );
+      // People whose home is this branch are counted below, so only count visitors here
       const activeMembersFromBranches = membersFromBranches.filter(
-        (ub) => !ub.user.deletedAt,
+        (ub) =>
+          !ub.user.deletedAt &&
+          !ub.user.gymMemberProfile?.deletedAt &&
+          ub.user.gymMemberProfile?.primaryBranchId !== branch.id,
       ).length;
       const deletedMembers = membersFromBranches.filter(
         (ub) => ub.user.deletedAt,
@@ -308,8 +341,6 @@ export class BranchesService {
       const membersWithPrimaryBranchCount =
         primaryBranchCounts.get(branch.id) || 0;
 
-      // Total members = sum of both sources (primaryBranchId members are NOT in gymUserBranches table by design)
-      // No double-counting because primaryBranchId members don't have gymUserBranch records
       const totalMembers =
         activeMembersFromBranches + membersWithPrimaryBranchCount;
 
@@ -772,6 +803,7 @@ export class BranchesService {
             primaryBranchId: toBranchId,
           },
         });
+        await moveMemberCards(tx, allMemberUserIds, fromBranchId, toBranchId);
         // Add members that were only in primaryBranch (not in gymUserBranch)
         reassignedCount += membersWithPrimaryBranch.length;
       }
@@ -891,6 +923,14 @@ export class BranchesService {
           where: { primaryBranchId: branchId },
           data: { primaryBranchId: fallbackBranch?.id || null },
         });
+        if (fallbackBranch) {
+          await moveMemberCards(
+            tx,
+            membersToReassign.map((m) => m.userId),
+            branchId,
+            fallbackBranch.id,
+          );
+        }
       }
 
       // Remove all user assignments

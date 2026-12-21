@@ -1,5 +1,6 @@
 'use client'
 
+import { manilaDate } from '@/lib/utils/manila-day'
 import { useState, useEffect, useRef } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -695,11 +696,11 @@ export function MemberInfoModal({
                          </div>
                          <div>
                            <span className="text-muted-foreground">Start:</span>
-                           <span className="ml-2">{member.gymSubscriptions?.[0]?.startDate ? new Date(member.gymSubscriptions[0].startDate).toLocaleDateString() : 'N/A'}</span>
+                           <span className="ml-2">{member.gymSubscriptions?.[0]?.startDate ? manilaDate(member.gymSubscriptions[0].startDate) : 'N/A'}</span>
                          </div>
                          <div>
                            <span className="text-muted-foreground">End:</span>
-                           <span className="ml-2">{member.gymSubscriptions?.[0]?.endDate ? new Date(member.gymSubscriptions[0].endDate).toLocaleDateString() : 'N/A'}</span>
+                           <span className="ml-2">{member.gymSubscriptions?.[0]?.endDate ? manilaDate(member.gymSubscriptions[0].endDate) : 'N/A'}</span>
                          </div>
                        </div>
                        
