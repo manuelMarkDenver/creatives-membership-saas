@@ -73,9 +73,13 @@ export function RestoreMemberModal({
       toast.success(`${memberName} has been restored successfully`)
       onRestoreComplete()
       onClose()
-    } catch (error) {
+    } catch (error: any) {
       console.error('Error restoring member:', error)
-      toast.error('Failed to restore member. Please try again.')
+      toast.error(
+        error?.response?.status === 409
+          ? error.response.data?.message
+          : 'Failed to restore member. Please try again.'
+      )
     } finally {
       setIsSubmitting(false)
     }

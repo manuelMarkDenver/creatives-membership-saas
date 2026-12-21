@@ -5,7 +5,10 @@ import { readFileSync } from 'fs';
 import { join } from 'path';
 import * as https from 'https';
 import { isAuthBypassAllowed } from './core/auth/auth-bypass';
+import { getJwtSecret } from './core/auth/jwt-secret';
 async function bootstrap() {
+  // Refuse to start with a missing, placeholder or short JWT_SECRET (see jwt-secret.ts).
+  getJwtSecret();
   const isProduction = process.env.NODE_ENV === 'production';
   const PORT = process.env.PORT || 5000;
   const app = await NestFactory.create(AppModule);

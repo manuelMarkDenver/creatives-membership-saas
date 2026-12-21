@@ -15,7 +15,9 @@ import {
   type NavigationItem,
 } from '@/lib/hooks/use-role-navigation'
 import { authManager } from '@/lib/auth/auth-utils'
+import { BillingBanner } from '@/components/billing/billing-banner'
 import OnboardingWrapper from '@/components/onboarding-wrapper'
+import { useTenantValidation } from '@/lib/hooks/use-auth-validation'
 import { usePlaceConfig } from '@/lib/place-types'
 import { APP_NAME, APP_WORDMARK_DARK, APP_WORDMARK_LIGHT } from '@/lib/branding'
 import { cn } from '@/lib/utils'
@@ -50,6 +52,8 @@ const BAR_ITEM =
 export default function MainLayout({ children }: MainLayoutProps) {
   const [moreOpen, setMoreOpen] = useState(false)
   const pathname = usePathname() ?? ''
+  // Signs out when the session has ended or the place no longer exists
+  const { isReady } = useTenantValidation()
   const { data: profile, isLoading: profileLoading } = useProfile()
   const { currentTenant } = useTenantContext()
 
@@ -76,7 +80,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
   const pageFeature = featureForPath(pathname)
   const pageUnavailable = placeLoaded && pageFeature !== null && !place.features[pageFeature]
 
-  if (profileLoading || !profile) {
+  if (!isReady || profileLoading || !profile) {
     return (
       <div className="flex min-h-screen items-center justify-center" role="status">
         <div className="text-center">
@@ -143,6 +147,10 @@ export default function MainLayout({ children }: MainLayoutProps) {
         </div>
         <AccountMenu profile={profile} compact />
       </header>
+
+      <div className="lg:ml-64">
+        <BillingBanner enabled={profile.role === 'OWNER'} />
+      </div>
 
       {/* pb leaves room for the phone bar */}
       <main className="px-4 pb-28 pt-5 sm:px-6 lg:ml-64 lg:px-8 lg:py-8">

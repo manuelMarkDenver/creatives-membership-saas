@@ -68,17 +68,16 @@ export default function CreateTenantForm({
             Create New Gym Tenant
           </DialogTitle>
           <DialogDescription>
-            Set up a new gym tenant with owner details and trial access. This will create the tenant, 
-            owner account, and first trial branch automatically.
+            Set up a new gym tenant with owner details and a free trial. This will create the tenant, 
+            owner account and first branch automatically.
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={form.handleSubmit(handleSubmit)} className="space-y-6">
           <Tabs defaultValue="basic" className="w-full">
-            <TabsList className="grid w-full grid-cols-4">
+            <TabsList className="grid w-full grid-cols-3">
               <TabsTrigger value="basic">Basic</TabsTrigger>
               <TabsTrigger value="owner">Owner</TabsTrigger>
-              <TabsTrigger value="settings">Settings</TabsTrigger>
               <TabsTrigger value="branding">Branding</TabsTrigger>
             </TabsList>
 
@@ -202,30 +201,6 @@ export default function CreateTenantForm({
                   placeholder="+1 (555) 123-4567"
                 />
               </div>
-            </TabsContent>
-
-            {/* Admin Settings Tab */}
-            <TabsContent value="settings" className="space-y-4">
-              <div className="flex items-center gap-2 mb-4">
-                <Crown className="h-4 w-4 text-amber-500" />
-                <h3 className="text-sm font-medium">Super Admin Settings</h3>
-              </div>
-
-              <div className="bg-amber-50 p-4 rounded-lg border border-amber-200">
-                <p className="text-sm text-amber-700">
-                  <strong>Free Branch Override:</strong> Grant additional free branches for proof of concept. 
-                  Default is 1 trial branch. Set to 0 for standard trial only.
-                </p>
-              </div>
-
-              <FormField
-                name="freeBranchOverride"
-                label="Additional Free Branches"
-                form={form}
-                type="number"
-                placeholder="0"
-                description="Extra free branches beyond the standard 1 trial branch (max: 10)"
-              />
             </TabsContent>
 
             {/* Branding Tab */}

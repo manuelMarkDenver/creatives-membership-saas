@@ -39,7 +39,7 @@ export default function SettingsPage() {
     },
     {
       title: 'Tap1k',
-      items: [{ name: 'Billing', about: 'What you pay', href: '/subscription', icon: Receipt, show: isOwner }],
+      items: [{ name: 'Billing', about: 'What you pay', href: '/billing', icon: Receipt, show: isOwner }],
     },
   ]
 

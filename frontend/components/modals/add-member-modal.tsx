@@ -292,7 +292,8 @@ export function AddMemberModal({
       },
       onError: (error: any) => {
         console.error('Error creating gym member:', error)
-        toast.error('Failed to add member')
+        // At the limit, the server says so in plain words.
+        toast.error(error?.response?.status === 409 ? error.response.data?.message : 'Failed to add member')
       }
     })
   }

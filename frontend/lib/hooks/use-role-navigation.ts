@@ -7,6 +7,7 @@ import {
   Home,
   MapPin,
   Monitor,
+  Receipt,
   Settings,
   SlidersHorizontal,
   Tag,
@@ -47,11 +48,12 @@ const PLANS: NavigationItem = {
 }
 const CARDS: NavigationItem = { name: 'Cards', href: '/inventory', icon: CreditCard }
 const BRANCHES: NavigationItem = { name: 'Branches', href: '/locations', icon: MapPin }
+const BILLING: NavigationItem = { name: 'Billing', href: '/billing', icon: Receipt }
 const SETTINGS: NavigationItem = {
   name: 'Settings',
   href: '/settings',
   icon: Settings,
-  also: ['/tenant-settings', '/locations', '/staff', '/subscription', '/billing'],
+  also: ['/tenant-settings', '/locations', '/staff', '/billing'],
 }
 
 const ALL_PLACES: NavigationItem[] = [
@@ -89,7 +91,7 @@ function groupsFor(role: Role, placeName?: string): NavigationGroup[] {
       return [
         { title: 'All places', items: ALL_PLACES },
         // The rest works on one place, so it needs one to be picked.
-        ...(placeName ? [{ title: placeName, items: [PEOPLE, BRANCHES] }] : []),
+        ...(placeName ? [{ title: placeName, items: [PEOPLE, BRANCHES, BILLING] }] : []),
       ]
     case 'OWNER':
     case 'MANAGER':

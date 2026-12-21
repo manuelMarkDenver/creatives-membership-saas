@@ -58,7 +58,9 @@ export class BranchesController {
   async updateBranch(
     @Param('branchId') branchId: string,
     @Body() updateBranchDto: UpdateBranchDto,
+    @Request() req: any,
   ) {
+    await this.branchesService.assertBranchInTenant(branchId, req.user);
     return this.branchesService.updateBranch(branchId, updateBranchDto);
   }
 
@@ -97,28 +99,41 @@ export class BranchesController {
   @Get(':branchId')
   @RequiredRoles(Role.OWNER, Role.MANAGER, Role.STAFF)
   @RequiredAccessLevel(AccessLevel.STAFF_ACCESS)
-  async findBranchById(@Param('branchId') branchId: string) {
+  async findBranchById(
+    @Param('branchId') branchId: string,
+    @Request() req: any,
+  ) {
+    await this.branchesService.assertBranchInTenant(branchId, req.user);
     return this.branchesService.findBranchById(branchId);
   }
 
   @Delete(':branchId')
   @RequiredRoles(Role.SUPER_ADMIN, Role.OWNER)
   @RequiredAccessLevel(AccessLevel.MANAGER_ACCESS)
-  async deleteBranch(@Param('branchId') branchId: string) {
+  async deleteBranch(@Param('branchId') branchId: string, @Request() req: any) {
+    await this.branchesService.assertBranchInTenant(branchId, req.user);
     return this.branchesService.deleteBranch(branchId);
   }
 
   @Put(':branchId/restore')
   @RequiredRoles(Role.SUPER_ADMIN, Role.OWNER)
   @RequiredAccessLevel(AccessLevel.MANAGER_ACCESS)
-  async restoreBranch(@Param('branchId') branchId: string) {
+  async restoreBranch(
+    @Param('branchId') branchId: string,
+    @Request() req: any,
+  ) {
+    await this.branchesService.assertBranchInTenant(branchId, req.user);
     return this.branchesService.restoreBranch(branchId);
   }
 
   @Get(':branchId/users')
   @RequiredRoles(Role.SUPER_ADMIN, Role.OWNER, Role.MANAGER)
   @RequiredAccessLevel(AccessLevel.STAFF_ACCESS)
-  async getBranchUsers(@Param('branchId') branchId: string) {
+  async getBranchUsers(
+    @Param('branchId') branchId: string,
+    @Request() req: any,
+  ) {
+    await this.branchesService.assertBranchInTenant(branchId, req.user);
     return this.branchesService.getBranchUsers(branchId);
   }
 
@@ -128,7 +143,9 @@ export class BranchesController {
   async bulkReassignUsers(
     @Param('branchId') fromBranchId: string,
     @Body() data: { userIds: string[]; toBranchId: string; reason?: string },
+    @Request() req: any,
   ) {
+    await this.branchesService.assertBranchInTenant(fromBranchId, req.user);
     return this.branchesService.bulkReassignUsers(
       fromBranchId,
       data.toBranchId,
@@ -145,6 +162,7 @@ export class BranchesController {
     @Body() data: { reason: string; confirmationText: string },
     @Request() req: any,
   ) {
+    await this.branchesService.assertBranchInTenant(branchId, req.user);
     const user = req.user as AuthenticatedUser;
     return this.branchesService.forceDeleteBranch(
       branchId,
@@ -160,7 +178,9 @@ export class BranchesController {
   async assignUserToBranch(
     @Param('branchId') branchId: string,
     @Body() assignUserToBranchDto: AssignUserToBranchDto,
+    @Request() req: any,
   ) {
+    await this.branchesService.assertBranchInTenant(branchId, req.user);
     return this.branchesService.assignUserToBranch(
       assignUserToBranchDto,
       branchId,
@@ -174,7 +194,9 @@ export class BranchesController {
     @Param('branchId') branchId: string,
     @Param('userId') userId: string,
     @Body() updateUserBranchAccessDto: UpdateUserBranchAccessDto,
+    @Request() req: any,
   ) {
+    await this.branchesService.assertBranchInTenant(branchId, req.user);
     return this.branchesService.updateUserBranchAccess(
       updateUserBranchAccessDto,
       userId,

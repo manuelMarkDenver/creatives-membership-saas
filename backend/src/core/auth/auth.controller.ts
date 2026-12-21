@@ -148,16 +148,7 @@ export class AuthController {
         );
       }
 
-      // Generate a simple token (in production, use proper JWT)
-      const token = Buffer.from(
-        JSON.stringify({
-          userId: user.id,
-          email: user.email,
-          role: user.role, // Use role field
-          tenantId: user.tenantId,
-          timestamp: Date.now(),
-        }),
-      ).toString('base64');
+      const token = this.authService.generateLoginToken(user);
 
       return {
         success: true,

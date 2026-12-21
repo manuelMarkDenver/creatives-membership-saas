@@ -12,6 +12,10 @@ import { NotificationsService } from '../../../core/notifications/notifications.
 import { EmailService } from '../../../core/email/email.service';
 import { EventsService } from '../../access/events.service';
 import { BillingService } from '../../billing/billing.service';
+import {
+  assertSameTenant,
+  TenantCaller,
+} from '../../../core/guard/tenant-scope';
 
 @Injectable()
 export class GymMembersService {
@@ -497,6 +501,46 @@ export class GymMembersService {
 
     // Member has active subscription
     return 'ACTIVE';
+  }
+
+  /** 404 unless the member belongs to the caller's tenant. Returns their home branch. */
+  async assertMemberInTenant(
+    memberId: string,
+    caller: TenantCaller | undefined,
+  ): Promise<{ primaryBranchId: string | null }> {
+    const member = await this.prisma.user.findUnique({
+      where: { id: memberId },
+      select: {
+        tenantId: true,
+        gymMemberProfile: { select: { tenantId: true, primaryBranchId: true } },
+      },
+    });
+    if (!member) {
+      throw new NotFoundException('Member not found');
+    }
+    assertSameTenant(
+      caller,
+      member.tenantId ?? member.gymMemberProfile?.tenantId,
+      'Member not found',
+    );
+    return {
+      primaryBranchId: member.gymMemberProfile?.primaryBranchId ?? null,
+    };
+  }
+
+  /** 404 unless the branch belongs to the caller's tenant. */
+  async assertBranchInTenant(
+    branchId: string,
+    caller: TenantCaller | undefined,
+  ): Promise<void> {
+    const branch = await this.prisma.branch.findUnique({
+      where: { id: branchId },
+      select: { tenantId: true },
+    });
+    if (!branch) {
+      throw new NotFoundException('Branch not found');
+    }
+    assertSameTenant(caller, branch.tenantId, 'Branch not found');
   }
 
   async getMemberById(memberId: string) {
@@ -1161,17 +1205,9 @@ export class GymMembersService {
       where: { id: planId },
     });
 
-    if (!membershipPlan) {
-      throw new BadRequestException(
-        `Membership plan with ID ${planId} not found`,
-      );
-    }
-
-    // Verify the plan belongs to the same tenant
-    if (membershipPlan.tenantId !== member.tenantId) {
-      throw new BadRequestException(
-        'Membership plan does not belong to this tenant',
-      );
+    // The plan must belong to the member's own gym
+    if (!membershipPlan || membershipPlan.tenantId !== member.tenantId) {
+      throw new NotFoundException('Membership plan not found');
     }
 
     // Get the member's primary branch
@@ -1306,7 +1342,8 @@ export class GymMembersService {
       where: { id: planId },
     });
 
-    if (!membershipPlan) {
+    // The plan must belong to the member's own gym
+    if (!membershipPlan || membershipPlan.tenantId !== member.tenantId) {
       throw new NotFoundException('Membership plan not found');
     }
 

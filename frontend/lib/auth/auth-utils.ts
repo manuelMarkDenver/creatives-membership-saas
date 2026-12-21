@@ -373,7 +373,8 @@ export class AuthManager {
     console.log('Logout: user data retrieved:', user ? 'YES' : 'NO', user?.id)
     if (user) {
       console.log('Logging LOGOUT event for user:', user.id)
-      await this.logAuthEvent('LOGOUT', user.id, user.tenantId || undefined)
+      // Not awaited: a slow server must not hold up the way back to sign-in.
+      void this.logAuthEvent('LOGOUT', user.id, user.tenantId || undefined)
     } else {
       console.log('No user data found for logout event logging')
     }
@@ -473,6 +474,7 @@ export class AuthManager {
       console.log('Sending auth event:', { type, userId, tenantId, reason })
       const response = await fetch(`${API_URL}/auth/events`, {
         method: 'POST',
+        keepalive: true, // finishes even if the page is left
         headers: {
           'Content-Type': 'application/json',
         },
