@@ -97,9 +97,14 @@ export class SyncPushService {
           continue;
         }
         if (err instanceof Prisma.PrismaClientKnownRequestError && err.code === 'P2002') {
-          // A concurrent request recorded this event first.
-          result.accepted.push(ev.id);
-          continue;
+          // A duplicate key can mean a concurrent request recorded this event first. Only trust that if the
+          // record is really there; a duplicate key from the change itself must not pass as accepted.
+          const winner = await this.prisma.syncEvent.findUnique({ where: { id: ev.id } });
+          if (winner && winner.tenantId === ctx.tenantId) {
+            if (winner.status === 'ACCEPTED') result.accepted.push(ev.id);
+            else result.rejected.push({ id: ev.id, code: winner.code ?? 'INVALID_EVENT', message: winner.message ?? '' });
+            continue;
+          }
         }
         this.logger.error(`Sync push stopped at event ${ev.id} (${ev.type}): ${(err as Error).message}`);
         break;
