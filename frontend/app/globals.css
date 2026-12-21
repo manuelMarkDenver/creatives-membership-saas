@@ -10,36 +10,36 @@
   --card-foreground: 224 71.4% 4.1%;
   --popover: 0 0% 100%;
   --popover-foreground: 224 71.4% 4.1%;
-  /* GymBossLab primary - Pink */
-  --primary: 330 81% 60%;
+  /* Tap1k primary - logo green (#0E9F63) */
+  --primary: 155 84% 34%;
   --primary-foreground: 0 0% 100%;
-  /* Secondary - Purple */
-  --secondary: 270 91% 65%;
+  /* Secondary - Teal */
+  --secondary: 172 66% 40%;
   --secondary-foreground: 0 0% 100%;
   --muted: 220 14.3% 95.9%;
   --muted-foreground: 220 8.9% 46.1%;
-  /* Accent - Orange */
-  --accent: 25 95% 53%;
+  /* Accent - Teal */
+  --accent: 173 80% 36%;
   --accent-foreground: 0 0% 100%;
   --destructive: 0 84.2% 60.2%;
   --destructive-foreground: 210 20% 98%;
   --border: 220 13% 91%;
   --input: 220 13% 91%;
-  --ring: 330 81% 60%;
-  /* Chart colors - GymBossLab gradient */
-  --chart-1: 330 81% 60%; /* Pink */
-  --chart-2: 270 91% 65%; /* Purple */
-  --chart-3: 25 95% 53%; /* Orange */
-  --chart-4: 340 82% 52%; /* Red-pink */
+  --ring: 155 84% 34%;
+  /* Chart colors - Tap1k greens */
+  --chart-1: 155 84% 34%; /* Green */
+  --chart-2: 172 66% 40%; /* Teal */
+  --chart-3: 173 80% 36%; /* Teal */
+  --chart-4: 142 71% 40%; /* Green */
   --chart-5: 45 93% 47%; /* Yellow-orange */
   --sidebar: 210 20% 98%;
   --sidebar-foreground: 224 71.4% 4.1%;
-  --sidebar-primary: 330 81% 60%;
+  --sidebar-primary: 155 84% 34%;
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 270 91% 65%;
+  --sidebar-accent: 172 66% 40%;
   --sidebar-accent-foreground: 0 0% 100%;
   --sidebar-border: 220 13% 91%;
-  --sidebar-ring: 330 81% 60%;
+  --sidebar-ring: 155 84% 34%;
 }
 
 .dark {
@@ -49,36 +49,36 @@
   --card-foreground: 210 20% 98%;
   --popover: 220.9 39.3% 11%;
   --popover-foreground: 210 20% 98%;
-  /* GymBossLab primary dark - Lighter Pink */
-  --primary: 330 81% 70%;
+  /* Tap1k primary dark - lighter green */
+  --primary: 155 65% 48%;
   --primary-foreground: 224 71.4% 4.1%;
   /* Secondary dark - Lighter Purple */
-  --secondary: 270 91% 75%;
+  --secondary: 172 60% 52%;
   --secondary-foreground: 224 71.4% 4.1%;
   --muted: 215 27.9% 16.9%;
   --muted-foreground: 217.9 10.6% 64.9%;
   /* Accent dark - Lighter Orange */
-  --accent: 25 95% 63%;
+  --accent: 173 70% 50%;
   --accent-foreground: 224 71.4% 4.1%;
   --destructive: 0 62.8% 30.6%;
   --destructive-foreground: 210 20% 98%;
   --border: 215 27.9% 16.9%;
   --input: 215 27.9% 16.9%;
-  --ring: 330 81% 70%;
-  /* Chart colors dark - GymBossLab gradient */
-  --chart-1: 330 81% 70%; /* Lighter Pink */
-  --chart-2: 270 91% 75%; /* Lighter Purple */
-  --chart-3: 25 95% 63%; /* Lighter Orange */
-  --chart-4: 340 82% 62%; /* Lighter Red-pink */
+  --ring: 155 65% 48%;
+  /* Chart colors dark - Tap1k greens */
+  --chart-1: 155 65% 48%; /* Lighter Green */
+  --chart-2: 172 60% 52%; /* Lighter Teal */
+  --chart-3: 173 70% 50%; /* Lighter Teal */
+  --chart-4: 142 65% 50%; /* Lighter Green */
   --chart-5: 45 93% 57%; /* Lighter Yellow-orange */
   --sidebar: 220.9 39.3% 11%;
   --sidebar-foreground: 210 20% 98%;
-  --sidebar-primary: 330 81% 70%;
+  --sidebar-primary: 155 65% 48%;
   --sidebar-primary-foreground: 224 71.4% 4.1%;
-  --sidebar-accent: 270 91% 75%;
+  --sidebar-accent: 172 60% 52%;
   --sidebar-accent-foreground: 224 71.4% 4.1%;
   --sidebar-border: 215 27.9% 16.9%;
-  --sidebar-ring: 330 81% 70%;
+  --sidebar-ring: 155 65% 48%;
 }
 
 @layer base {

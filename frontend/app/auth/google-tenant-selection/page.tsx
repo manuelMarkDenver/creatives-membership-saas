@@ -181,7 +181,7 @@ function GoogleTenantSelectionContent() {
           <Button
             onClick={handleCreateAccount}
             disabled={loading || !selectedTenantId || tenantsLoading}
-            className="w-full bg-gradient-to-r from-pink-600 via-purple-600 to-orange-500"
+            className="w-full bg-gradient-to-r from-emerald-600 via-green-600 to-teal-500"
           >
             {loading ? (
               <>
@@ -213,7 +213,7 @@ export default function GoogleTenantSelectionPage() {
         <Card className="w-full max-w-md">
           <CardContent className="pt-6">
             <div className="text-center space-y-4">
-              <Loader2 className="h-12 w-12 animate-spin text-pink-600 mx-auto" />
+              <Loader2 className="h-12 w-12 animate-spin text-emerald-600 mx-auto" />
               <h2 className="text-xl font-semibold">Loading...</h2>
               <p className="text-gray-600 dark:text-gray-400">
                 Preparing tenant selection...

@@ -288,7 +288,7 @@ export default function LoginPage() {
 
                     <Button
                       type="submit"
-                      className="w-full h-12 bg-gradient-to-r from-pink-600 via-purple-600 to-orange-500"
+                      className="w-full h-12 bg-gradient-to-r from-emerald-600 via-green-600 to-teal-500"
                       disabled={loginLoading}
                     >
                       {loginLoading ? (
@@ -517,7 +517,7 @@ export default function LoginPage() {
 
                       <Button
                         type="submit"
-                        className="w-full h-12 bg-gradient-to-r from-pink-600 via-purple-600 to-orange-500"
+                        className="w-full h-12 bg-gradient-to-r from-emerald-600 via-green-600 to-teal-500"
                         disabled={signupLoading}
                       >
                         {signupLoading ? (

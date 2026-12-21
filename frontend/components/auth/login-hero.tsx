@@ -26,7 +26,7 @@ export function LoginHero({ preset }: { preset: LoginPreset }) {
     i === index || i === (index + 1) % slides.length || i === (index - 1 + slides.length) % slides.length;
 
   return (
-    <div className="hidden 2xl:flex 2xl:w-1/2 relative overflow-hidden bg-gradient-to-br from-pink-700 via-purple-800 to-slate-900">
+    <div className="hidden 2xl:flex 2xl:w-1/2 relative overflow-hidden bg-gradient-to-br from-emerald-700 via-green-800 to-slate-900">
       {slides.map((s, i) => (
         <div
           key={s.highlight}
@@ -48,7 +48,7 @@ export function LoginHero({ preset }: { preset: LoginPreset }) {
           )}
         </div>
       ))}
-      <div className="absolute inset-0 bg-gradient-to-br from-pink-600/40 via-purple-600/30 to-slate-900/60" />
+      <div className="absolute inset-0 bg-gradient-to-br from-emerald-600/40 via-green-600/30 to-slate-900/60" />
       {/* Photos vary in brightness: darken behind the text when rotating (the gym demo stays as it was). */}
       {slides.length > 1 && (
         <div className="absolute inset-0 bg-gradient-to-r from-slate-950/75 via-slate-950/35 to-transparent" />
@@ -72,7 +72,7 @@ export function LoginHero({ preset }: { preset: LoginPreset }) {
                   over a fading photo. So: no filters here, and when names rotate the name keeps two
                   lines of space, so the block never changes height. */}
               <span
-                className={`${slides.length > 1 ? "inline-block min-h-[2.5em]" : ""} bg-gradient-to-r from-pink-300 via-purple-300 to-orange-300 bg-clip-text text-transparent`}
+                className={`${slides.length > 1 ? "inline-block min-h-[2.5em]" : ""} bg-gradient-to-r from-emerald-300 via-green-300 to-teal-300 bg-clip-text text-transparent`}
                 style={{ textShadow: "none" }}
               >
                 {slide.highlight}
@@ -112,7 +112,7 @@ export function LoginHero({ preset }: { preset: LoginPreset }) {
         <div className="grid grid-cols-3 gap-4 xl:gap-8 max-w-lg">
           {preset.stats.map((stat) => (
             <div key={stat.label}>
-              <div className="text-2xl xl:text-3xl font-bold bg-gradient-to-r from-pink-300 to-orange-300 bg-clip-text text-transparent drop-shadow-lg">
+              <div className="text-2xl xl:text-3xl font-bold bg-gradient-to-r from-emerald-300 to-teal-300 bg-clip-text text-transparent drop-shadow-lg">
                 {stat.value}
               </div>
               <div className="text-xs xl:text-sm text-white font-medium drop-shadow-md break-words">

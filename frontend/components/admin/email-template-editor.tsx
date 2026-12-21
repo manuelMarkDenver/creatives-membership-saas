@@ -72,7 +72,7 @@ const getDefaultContent = (templateType: string): string => {
     case 'welcome':
       return `<div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
   <div style="text-align: center; margin-bottom: 30px;">
-    <h1 style="background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 50%, #f97316 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; font-size: 32px; margin: 0;">{{tenantName}}</h1>
+    <h1 style="background: linear-gradient(135deg, #0E9F63 0%, #059669 50%, #0D9488 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; font-size: 32px; margin: 0;">{{tenantName}}</h1>
   </div>
 
   <div style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 30px;">
@@ -90,7 +90,7 @@ const getDefaultContent = (templateType: string): string => {
     </div>
 
     <div style="text-align: center; margin: 30px 0;">
-      <a href="#" style="background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">Get Started</a>
+      <a href="#" style="background: linear-gradient(135deg, #0E9F63 0%, #059669 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">Get Started</a>
     </div>
 
     <p>If you have any questions, feel free to reach out to us. We're here to help you achieve your fitness goals!</p>
@@ -117,7 +117,7 @@ const getDefaultContent = (templateType: string): string => {
     </div>
 
     <div style="text-align: center; margin: 30px 0;">
-      <a href="#" style="background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">View in Dashboard</a>
+      <a href="#" style="background: linear-gradient(135deg, #0E9F63 0%, #059669 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">View in Dashboard</a>
     </div>
   </div>
 </div>`

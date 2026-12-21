@@ -1,64 +1,64 @@
 /**
  * Tap1k (formerly GymBossLab) theme configuration
  * 
- * Brand colors matching the logo's pink-to-orange gradient
+ * Brand colors matching the Tap1k logo's green (#0E9F63)
  * Includes light and dark mode variants
  */
 
 export const themeConfig = {
-  // Primary brand colors (pink/purple/orange gradient)
+  // Primary brand colors (emerald/green/teal; keys kept for old callers)
   colors: {
     primary: {
-      light: 'from-pink-600 via-purple-600 to-orange-500',
-      dark: 'from-pink-500 via-purple-500 to-orange-400',
+      light: 'from-emerald-600 via-green-600 to-teal-500',
+      dark: 'from-emerald-500 via-green-500 to-teal-400',
       hover: {
-        light: 'from-pink-700 via-purple-700 to-orange-600',
-        dark: 'from-pink-600 via-purple-600 to-orange-500',
+        light: 'from-emerald-700 via-green-700 to-teal-600',
+        dark: 'from-emerald-600 via-green-600 to-teal-500',
       },
       // Solid colors for specific uses
       solid: {
         pink: {
-          light: 'bg-pink-600',
-          dark: 'bg-pink-500',
+          light: 'bg-emerald-600',
+          dark: 'bg-emerald-500',
           text: {
-            light: 'text-pink-600',
-            dark: 'text-pink-400',
+            light: 'text-emerald-600',
+            dark: 'text-emerald-400',
           },
           border: {
-            light: 'border-pink-600',
-            dark: 'border-pink-500',
+            light: 'border-emerald-600',
+            dark: 'border-emerald-500',
           },
         },
         purple: {
-          light: 'bg-purple-600',
-          dark: 'bg-purple-500',
+          light: 'bg-green-600',
+          dark: 'bg-green-500',
           text: {
-            light: 'text-purple-600',
-            dark: 'text-purple-400',
+            light: 'text-green-600',
+            dark: 'text-green-400',
           },
           border: {
-            light: 'border-purple-600',
-            dark: 'border-purple-500',
+            light: 'border-green-600',
+            dark: 'border-green-500',
           },
         },
         orange: {
-          light: 'bg-orange-500',
-          dark: 'bg-orange-400',
+          light: 'bg-teal-500',
+          dark: 'bg-teal-400',
           text: {
-            light: 'text-orange-500',
-            dark: 'text-orange-400',
+            light: 'text-teal-500',
+            dark: 'text-teal-400',
           },
           border: {
-            light: 'border-orange-500',
-            dark: 'border-orange-400',
+            light: 'border-teal-500',
+            dark: 'border-teal-400',
           },
         },
       },
     },
     // Secondary/accent colors
     secondary: {
-      light: 'from-purple-600 to-indigo-600',
-      dark: 'from-purple-500 to-indigo-500',
+      light: 'from-green-600 to-teal-600',
+      dark: 'from-green-500 to-teal-500',
     },
     // Success (keep green for positive actions)
     success: {
@@ -83,18 +83,18 @@ export const themeConfig = {
   // Common component styles
   components: {
     button: {
-      primary: 'bg-gradient-to-r from-pink-600 via-purple-600 to-orange-500 hover:from-pink-700 hover:via-purple-700 hover:to-orange-600 dark:from-pink-500 dark:via-purple-500 dark:to-orange-400 dark:hover:from-pink-600 dark:hover:via-purple-600 dark:hover:to-orange-500 text-white',
-      outline: 'border-2 border-pink-600 dark:border-pink-500 text-pink-600 dark:text-pink-400 hover:bg-pink-50 dark:hover:bg-pink-950/20',
+      primary: 'bg-gradient-to-r from-emerald-600 via-green-600 to-teal-500 hover:from-emerald-700 hover:via-green-700 hover:to-teal-600 dark:from-emerald-500 dark:via-green-500 dark:to-teal-400 dark:hover:from-emerald-600 dark:hover:via-green-600 dark:hover:to-teal-500 text-white',
+      outline: 'border-2 border-emerald-600 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/20',
     },
     badge: {
-      primary: 'bg-gradient-to-r from-pink-600 to-purple-600 dark:from-pink-500 dark:to-purple-500 text-white',
-      outline: 'border border-pink-600 dark:border-pink-500 text-pink-600 dark:text-pink-400',
+      primary: 'bg-gradient-to-r from-emerald-600 to-green-600 dark:from-emerald-500 dark:to-green-500 text-white',
+      outline: 'border border-emerald-600 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400',
     },
     input: {
-      focus: 'focus:border-pink-500 focus:ring-pink-500/20 dark:focus:border-pink-400 dark:focus:ring-pink-400/20',
+      focus: 'focus:border-emerald-500 focus:ring-emerald-500/20 dark:focus:border-emerald-400 dark:focus:ring-emerald-400/20',
     },
     link: {
-      primary: 'text-pink-600 hover:text-purple-600 dark:text-pink-400 dark:hover:text-purple-400',
+      primary: 'text-emerald-600 hover:text-green-600 dark:text-emerald-400 dark:hover:text-green-400',
     },
   },
   
@@ -118,5 +118,5 @@ export const getPrimaryHoverGradient = (isDark: boolean = false) => {
 
 // Helper for text gradient
 export const getPrimaryTextGradient = () => {
-  return 'bg-gradient-to-r from-pink-600 via-purple-600 to-orange-500 dark:from-pink-400 dark:via-purple-400 dark:to-orange-400 bg-clip-text text-transparent'
+  return 'bg-gradient-to-r from-emerald-600 via-green-600 to-teal-500 dark:from-emerald-400 dark:via-green-400 dark:to-teal-400 bg-clip-text text-transparent'
 }

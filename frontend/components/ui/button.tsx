@@ -10,16 +10,16 @@ const buttonVariants = cva(
     variants: {
       variant: {
         default:
-          "bg-gradient-to-r from-pink-600 via-purple-600 to-orange-500 hover:from-pink-700 hover:via-purple-700 hover:to-orange-600 dark:from-pink-500 dark:via-purple-500 dark:to-orange-400 dark:hover:from-pink-600 dark:hover:via-purple-600 dark:hover:to-orange-500 text-white shadow-lg hover:shadow-xl transform hover:scale-[1.02] duration-200",
+          "bg-gradient-to-r from-emerald-600 via-green-600 to-teal-500 hover:from-emerald-700 hover:via-green-700 hover:to-teal-600 dark:from-emerald-500 dark:via-green-500 dark:to-teal-400 dark:hover:from-emerald-600 dark:hover:via-green-600 dark:hover:to-teal-500 text-white shadow-lg hover:shadow-xl transform hover:scale-[1.02] duration-200",
         destructive:
           "bg-destructive text-white shadow-xs hover:bg-destructive/90 focus-visible:ring-destructive/20 dark:focus-visible:ring-destructive/40 dark:bg-destructive/60",
         outline:
-          "border-2 border-pink-600 dark:border-pink-500 text-pink-600 dark:text-pink-400 hover:bg-pink-50 dark:hover:bg-pink-950/20 shadow-xs",
+          "border-2 border-emerald-600 dark:border-emerald-500 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-50 dark:hover:bg-emerald-950/20 shadow-xs",
         secondary:
-          "bg-gradient-to-r from-purple-600 to-indigo-600 hover:from-purple-700 hover:to-indigo-700 dark:from-purple-500 dark:to-indigo-500 dark:hover:from-purple-600 dark:hover:to-indigo-600 text-white shadow-lg hover:shadow-xl transform hover:scale-[1.02] duration-200",
+          "bg-gradient-to-r from-green-600 to-teal-600 hover:from-green-700 hover:to-teal-700 dark:from-green-500 dark:to-teal-500 dark:hover:from-green-600 dark:hover:to-teal-600 text-white shadow-lg hover:shadow-xl transform hover:scale-[1.02] duration-200",
         ghost:
-          "hover:bg-pink-50 hover:text-pink-600 dark:hover:bg-pink-950/20 dark:hover:text-pink-400",
-        link: "text-pink-600 hover:text-purple-600 dark:text-pink-400 dark:hover:text-purple-400 underline-offset-4 hover:underline",
+          "hover:bg-emerald-50 hover:text-emerald-600 dark:hover:bg-emerald-950/20 dark:hover:text-emerald-400",
+        link: "text-emerald-600 hover:text-green-600 dark:text-emerald-400 dark:hover:text-green-400 underline-offset-4 hover:underline",
       },
       size: {
         default: "h-9 px-4 py-2 has-[>svg]:px-3",

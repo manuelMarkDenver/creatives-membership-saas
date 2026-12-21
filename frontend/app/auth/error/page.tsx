@@ -68,7 +68,7 @@ export default function AuthErrorPage() {
         <Card className="w-full max-w-md">
           <CardContent className="pt-6">
             <div className="text-center space-y-4">
-              <Loader2 className="h-8 w-8 animate-spin text-pink-600 mx-auto" />
+              <Loader2 className="h-8 w-8 animate-spin text-emerald-600 mx-auto" />
               <p className="text-gray-600 dark:text-gray-400">Loading...</p>
             </div>
           </CardContent>

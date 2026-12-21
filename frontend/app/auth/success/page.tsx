@@ -104,7 +104,7 @@ function AuthSuccessContent() {
         <Card className="w-full max-w-md">
           <CardContent className="pt-6">
             <div className="text-center space-y-4">
-              <Loader2 className="h-12 w-12 animate-spin text-pink-600 mx-auto" />
+              <Loader2 className="h-12 w-12 animate-spin text-emerald-600 mx-auto" />
               <h2 className="text-xl font-semibold">Completing sign in...</h2>
               <p className="text-gray-600 dark:text-gray-400">
                 Setting up your account and redirecting to dashboard.
@@ -146,7 +146,7 @@ function AuthSuccessContent() {
               Successfully signed in with Google. Redirecting to your dashboard...
             </p>
             <div className="flex justify-center">
-              <Loader2 className="h-6 w-6 animate-spin text-pink-600" />
+              <Loader2 className="h-6 w-6 animate-spin text-emerald-600" />
             </div>
           </div>
         </CardContent>
@@ -162,7 +162,7 @@ export default function AuthSuccessPage() {
         <Card className="w-full max-w-md">
           <CardContent className="pt-6">
             <div className="text-center space-y-4">
-              <Loader2 className="h-12 w-12 animate-spin text-pink-600 mx-auto" />
+              <Loader2 className="h-12 w-12 animate-spin text-emerald-600 mx-auto" />
               <h2 className="text-xl font-semibold">Loading...</h2>
             </div>
           </CardContent>

@@ -102,11 +102,11 @@ function VerifyEmailContent() {
   }
 
   return (
-    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-pink-50 via-purple-50 to-orange-50 dark:from-gray-900 dark:via-gray-800 dark:to-gray-900 p-4">
+    <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-50 via-green-50 to-teal-50 dark:from-gray-900 dark:via-gray-800 dark:to-gray-900 p-4">
       <div className="max-w-md w-full bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-8">
         {/* Logo */}
         <div className="text-center mb-6">
-          <h1 className="text-3xl font-bold bg-gradient-to-r from-pink-500 via-purple-500 to-orange-500 bg-clip-text text-transparent">
+          <h1 className="text-3xl font-bold bg-gradient-to-r from-emerald-500 via-green-500 to-teal-500 bg-clip-text text-transparent">
             {APP_NAME}
           </h1>
         </div>
@@ -176,7 +176,7 @@ function VerifyEmailContent() {
                   <Button
                     onClick={handleResendEmail}
                     disabled={resendDisabled}
-                    className="w-full bg-gradient-to-r from-pink-500 via-purple-500 to-orange-500 hover:opacity-90"
+                    className="w-full bg-gradient-to-r from-emerald-500 via-green-500 to-teal-500 hover:opacity-90"
                   >
                     {resendDisabled ? 'Resend Available in 2 Minutes' : 'Resend Verification Email'}
                   </Button>
@@ -212,7 +212,7 @@ function VerifyEmailContent() {
 export default function VerifyEmailPage() {
   return (
     <Suspense fallback={
-      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-pink-50 via-purple-50 to-orange-50 dark:from-gray-900 dark:via-gray-800 dark:to-gray-900 p-4">
+      <div className="min-h-screen flex items-center justify-center bg-gradient-to-br from-emerald-50 via-green-50 to-teal-50 dark:from-gray-900 dark:via-gray-800 dark:to-gray-900 p-4">
         <div className="max-w-md w-full bg-white dark:bg-gray-800 rounded-2xl shadow-2xl p-8">
           <div className="text-center space-y-4">
             <Loader2 className="h-16 w-16 animate-spin text-purple-500 mx-auto" />
