@@ -25,6 +25,7 @@ import { useSubscriptionStatus } from '@/lib/hooks/use-subscription'
 import { authManager } from '@/lib/auth/auth-utils'
 import { useTenantValidation } from '@/lib/hooks/use-auth-validation'
 import TenantSwitcher from './tenant-switcher'
+import { DemoResetButton } from './demo-reset-button'
 import { ExpiringMembersButton } from '@/components/ui/expiring-members-button'
 import { ExpiringMembersAutoPopup } from '@/components/ui/expiring-members-auto-popup'
 import OnboardingWrapper from '@/components/onboarding-wrapper'
@@ -201,8 +202,16 @@ export default function MainLayout({ children }: MainLayoutProps) {
                  <span className="ml-2 text-xs px-2 py-1 rounded-full bg-gray-100 dark:bg-gray-700 dark:text-gray-200 flex-shrink-0">
                    {currentTenant.category}
                  </span>
+                 {currentTenant.isDemo && (
+                   <span className="ml-2 text-xs px-2 py-1 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200 flex-shrink-0">
+                     Demo
+                   </span>
+                 )}
                </div>
               )}
+              <div className="ml-3">
+                <DemoResetButton tenant={currentTenant} role={profile?.role} />
+              </div>
             </div>
             <div className="flex items-center gap-x-2 sm:gap-x-4 lg:gap-x-6 flex-shrink-0">
               {/* Expiring Members Button - temporarily hidden */}

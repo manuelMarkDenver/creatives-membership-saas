@@ -1,0 +1,18 @@
+import { apiClient } from './client'
+
+export interface DemoResetResult {
+  deleted: { events: number; corrections: number }
+  created: { taps: number; activityEvents: number }
+  people: number
+  activities: number
+  from: string
+  to: string
+}
+
+/** Demo / sample places (Tenant.isDemo). Super admins only; the server refuses any other place. */
+export const demoApi = {
+  reset: async (tenantId: string): Promise<DemoResetResult> => {
+    const res = await apiClient.post(`/admin/demo/${tenantId}/reset`)
+    return res.data
+  },
+}

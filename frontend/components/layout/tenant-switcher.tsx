@@ -85,6 +85,7 @@ export default function TenantSwitcher() {
               <span className="text-sm">{tenant.name}</span>
               <span className="text-xs text-muted-foreground">
                 {tenant.category}
+                {tenant.isDemo && ' · Demo'}
               </span>
             </div>
             <Check

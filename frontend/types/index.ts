@@ -59,6 +59,8 @@ export interface Tenant {
   slug: string
   /** Paid add-on: members may be allowed into other branches (super admin switches it on). */
   crossBranchAccessEnabled?: boolean
+  /** A demo / sample place (seeded). Super admins can reset its history. */
+  isDemo?: boolean
   category: BusinessCategory
   logoUrl?: string
   address?: string
