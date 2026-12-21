@@ -115,7 +115,7 @@ export const analyticsKeys = {
   ownerInsights: (params: AnalyticsQueryParams) => [...analyticsKeys.all, 'owner-insights', params] as const,
 };
 
-export function useRevenueMetrics(params: AnalyticsQueryParams = {}) {
+export function useRevenueMetrics(params: AnalyticsQueryParams = {}, enabled = true) {
   return useQuery({
     queryKey: analyticsKeys.revenue(params),
     queryFn: async () => {
@@ -136,12 +136,13 @@ export function useRevenueMetrics(params: AnalyticsQueryParams = {}) {
         throw error;
       }
     },
+    enabled,
     refetchOnMount: true,
     refetchOnWindowFocus: false,
   });
 }
 
-export function useBranchPerformance(params: AnalyticsQueryParams = {}) {
+export function useBranchPerformance(params: AnalyticsQueryParams = {}, enabled = true) {
   return useQuery({
     queryKey: analyticsKeys.branchPerformance(params),
     queryFn: async () => {
@@ -155,6 +156,7 @@ export function useBranchPerformance(params: AnalyticsQueryParams = {}) {
       );
       return response.data;
     },
+    enabled,
     refetchOnMount: true,
     refetchOnWindowFocus: false,
   });
