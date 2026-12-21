@@ -13,7 +13,8 @@ import {
   CalendarDays,
   Upload,
   Monitor,
-  Clock
+  Clock,
+  ListChecks
 } from 'lucide-react'
 import { Role } from '@/types'
 
@@ -95,6 +96,13 @@ const NAVIGATION_ITEMS: NavigationItem[] = [
     icon: Clock,
     roles: ['OWNER' as Role, 'MANAGER' as Role],
     description: 'First in and last out per person per day'
+  },
+  {
+    name: 'Activities',
+    href: '/settings/activities',
+    icon: ListChecks,
+    roles: ['OWNER' as Role, 'MANAGER' as Role],
+    description: 'Settings: what people can switch to on the tablet (Sleep, Meeting...)'
   },
 
   // Member-specific
