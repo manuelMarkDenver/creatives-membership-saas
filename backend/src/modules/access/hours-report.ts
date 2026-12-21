@@ -25,10 +25,23 @@ const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 export type TapDirection = 'IN' | 'OUT';
 
+/** Set on events that come through corrections (hours-corrections.ts); absent in plain reports. */
+export interface HoursEditInfo {
+  /** "e:<eventId>" (an original) or "c:<correctionId>" (added on the web): what a correction targets. */
+  ref?: string;
+  /** Its time was changed, or it was added on the web. */
+  edited?: boolean;
+  /** The time it really had; null = added on the web. Only set when edited. */
+  originalAt?: string | null;
+}
+
 export interface HoursTapInput {
   memberId: string;
   at: Date;
   branchId: string;
+  ref?: string;
+  edited?: boolean;
+  originalAt?: Date | null;
 }
 
 export interface HoursActivityInput {
@@ -38,6 +51,8 @@ export interface HoursActivityInput {
   /** Name to show (the server passes the current name, falling back to the one in the event). */
   activityName: string;
   action: 'START' | 'END';
+  ref?: string;
+  edited?: boolean;
 }
 
 export interface HoursActivityPeriod {
@@ -47,6 +62,12 @@ export interface HoursActivityPeriod {
   /** null = still open at the end of the day (adds no time). */
   end: string | null;
   seconds: number;
+  /** The START event (a correction target). */
+  startRef?: string;
+  /** The END event, when an END closed it (not an OUT tap or the next START). */
+  endRef?: string;
+  /** Its START or END was changed or added on the web. */
+  edited?: boolean;
 }
 
 export interface HoursActivityTotal {
@@ -55,7 +76,7 @@ export interface HoursActivityTotal {
   seconds: number;
 }
 
-export interface HoursTap {
+export interface HoursTap extends HoursEditInfo {
   at: string;
   direction: TapDirection;
   branchId: string;
@@ -137,6 +158,11 @@ export function summariseDay(
       at: tap.at.toISOString(),
       direction,
       branchId: tap.branchId,
+      ...(tap.ref !== undefined && { ref: tap.ref }),
+      ...(tap.edited && {
+        edited: true,
+        originalAt: tap.originalAt ? tap.originalAt.toISOString() : null,
+      }),
     });
   }
   const { periods, totals } = activityTime(labelled, activityEvents);
@@ -170,8 +196,14 @@ function activityTime(
 
   const periods: HoursActivityPeriod[] = [];
   let isIn = false;
-  let open: { activityId: string; name: string; startMs: number } | null = null;
-  const close = (endMs: number) => {
+  type Open = { activityId: string; name: string; startMs: number; start: HoursActivityInput };
+  let open: Open | null = null;
+  const refs = (start: HoursActivityInput, end?: HoursActivityInput) => ({
+    ...(start.ref !== undefined && { startRef: start.ref }),
+    ...(end?.ref !== undefined && { endRef: end.ref }),
+    ...((start.edited || end?.edited) && { edited: true }),
+  });
+  const close = (endMs: number, end?: HoursActivityInput) => {
     if (!open) return;
     periods.push({
       activityId: open.activityId,
@@ -179,6 +211,7 @@ function activityTime(
       start: new Date(open.startMs).toISOString(),
       end: new Date(endMs).toISOString(),
       seconds: Math.round((endMs - open.startMs) / 1000),
+      ...refs(open.start, end),
     });
     open = null;
   };
@@ -193,19 +226,20 @@ function activityTime(
     if (ev.action === 'START') {
       if (!isIn) continue;
       close(item.ms);
-      open = { activityId: ev.activityId, name: ev.activityName, startMs: item.ms };
+      open = { activityId: ev.activityId, name: ev.activityName, startMs: item.ms, start: ev };
     } else if (open) {
-      close(item.ms);
+      close(item.ms, ev);
     }
   }
   if (open) {
-    const still = open as { activityId: string; name: string; startMs: number };
+    const still = open as Open;
     periods.push({
       activityId: still.activityId,
       name: still.name,
       start: new Date(still.startMs).toISOString(),
       end: null,
       seconds: 0,
+      ...refs(still.start),
     });
   }
 

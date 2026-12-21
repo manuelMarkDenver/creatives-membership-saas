@@ -7,8 +7,8 @@ const at = (local: string) => new Date(`${local}:00+08:00`);
 function hoursPrisma(seed: Parameters<typeof fakeActivityPrisma>[0], activityEvents: any[]) {
   const { prisma: act, rows } = fakeActivityPrisma(seed);
   const taps = [
-    { memberId: 'ana', gymId: 'b1', createdAt: at('2026-12-21T09:00') },
-    { memberId: 'ana', gymId: 'b1', createdAt: at('2026-12-21T17:00') },
+    { id: 'tap-1', memberId: 'ana', gymId: 'b1', createdAt: at('2026-12-21T09:00') },
+    { id: 'tap-2', memberId: 'ana', gymId: 'b1', createdAt: at('2026-12-21T17:00') },
   ];
   const prisma = {
     ...act,
@@ -20,14 +20,18 @@ function hoursPrisma(seed: Parameters<typeof fakeActivityPrisma>[0], activityEve
       findMany: jest.fn(async ({ where }: any) => (where.type === 'ACCESS_ALLOW' ? taps : activityEvents)),
     },
     user: { findMany: jest.fn(async () => []) },
+    eventCorrection: { findMany: jest.fn(async () => []) },
   };
   return { prisma, rows };
 }
 
 const caller = { id: 'owner', role: Role.OWNER, tenantId: 't1' };
 const query = { from: '2026-12-21', to: '2026-12-21' };
+let nextEv = 1;
 const ev = (type: string, local: string, meta: Record<string, unknown>) => ({
+  id: `ev-${nextEv++}`,
   memberId: 'ana',
+  gymId: 'b1',
   type,
   createdAt: at(local),
   meta,

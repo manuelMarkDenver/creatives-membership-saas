@@ -17,6 +17,7 @@ import { PairingClaimRateLimitGuard } from './guards/pairing-claim-rate-limit.gu
 import { TerminalPairingService } from './terminal-pairing.service';
 import { HoursController } from './hours.controller';
 import { HoursService } from './hours.service';
+import { HoursCorrectionsService } from './hours-corrections.service';
 
 @Module({
   imports: [PrismaModule, forwardRef(() => DailyModule)],
@@ -39,6 +40,7 @@ import { HoursService } from './hours.service';
     PairingClaimRateLimitGuard,
     TerminalPairingService,
     HoursService,
+    HoursCorrectionsService,
   ],
   exports: [TerminalsService, EventsService, CardAssignmentService, TerminalPairingService],
 })

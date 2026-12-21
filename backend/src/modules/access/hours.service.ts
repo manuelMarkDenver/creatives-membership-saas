@@ -10,10 +10,23 @@ import {
   buildHoursDays,
   HOURS_MAX_RANGE_DAYS,
   HOURS_TIMEZONE,
+  HOURS_UTC_OFFSET_MINUTES,
   HoursActivityInput,
+  HoursTapInput,
   HoursDay,
+  localDateOf,
   rangeWindow,
+  summariseDay,
 } from './hours-report';
+import {
+  addedRef,
+  applyCorrections,
+  CorrectionAction,
+  CorrectionKind,
+  CorrectionRecord,
+  eventRef,
+  OriginalEvent,
+} from './hours-corrections';
 
 export interface HoursPerson {
   id: string;
@@ -21,13 +34,47 @@ export interface HoursPerson {
   nickname: string | null;
 }
 
+/** One correction in a day's history (newest last). */
+export interface HoursCorrectionView {
+  id: string;
+  action: CorrectionAction;
+  kind: CorrectionKind;
+  /** What it targeted ("e:<eventId>" / "c:<correctionId>"); for an ADD, the ref of the event it added. */
+  ref: string;
+  activityName: string | null;
+  /** Time before (null for an ADD, or when it was cancelled). */
+  oldAt: string | null;
+  /** Time after (null for a CANCEL). */
+  newAt: string | null;
+  reason: string;
+  /** When the correction was made. */
+  createdAt: string;
+  createdBy: { id: string; name: string };
+}
+
+/** A cancelled tap / activity event, so it can still be seen (and brought back with a CHANGE). */
+export interface HoursCancelledView {
+  ref: string;
+  kind: CorrectionKind;
+  /** Its time when it was cancelled. */
+  at: string;
+  branchId: string;
+  activityName: string | null;
+}
+
 export interface HoursRow extends HoursDay {
   name: string;
   nickname: string | null;
+  /** The day has corrections (made on the web). Times above already include them. */
+  edited: boolean;
+  corrections: HoursCorrectionView[];
+  cancelled: HoursCancelledView[];
 }
 
 export interface HoursReport {
   timezone: string;
+  /** Offset of `timezone`, e.g. "+08:00" (no daylight saving), to build times for corrections. */
+  utcOffset: string;
   from: string;
   to: string;
   maxRangeDays: number;
@@ -43,35 +90,44 @@ export interface HoursReport {
   rows: HoursRow[];
 }
 
-interface Caller {
+export interface Caller {
   id: string;
   role: Role | null;
   tenantId: string | null;
 }
 
+/**
+ * Branches of the caller's tenant they may see: OWNER all of them,
+ * MANAGER only the ones assigned to them (GymUserBranch).
+ */
+export function visibleBranches(
+  prisma: Pick<PrismaService, 'branch'>,
+  caller: Caller,
+  tenantId: string,
+) {
+  const where =
+    caller.role === Role.OWNER || caller.role === Role.SUPER_ADMIN
+      ? { tenantId, deletedAt: null }
+      : {
+          tenantId,
+          deletedAt: null,
+          gymUserBranches: { some: { userId: caller.id } },
+        };
+  return prisma.branch.findMany({
+    where,
+    select: { id: true, name: true },
+    orderBy: { name: 'asc' },
+  });
+}
+
+function utcOffsetLabel(minutes: number): string {
+  const abs = Math.abs(minutes);
+  return `${minutes < 0 ? '-' : '+'}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
+}
+
 @Injectable()
 export class HoursService {
   constructor(private prisma: PrismaService) {}
-
-  /**
-   * Branches of the caller's tenant they may see: OWNER all of them,
-   * MANAGER only the ones assigned to them (GymUserBranch).
-   */
-  private async visibleBranches(caller: Caller, tenantId: string) {
-    const where =
-      caller.role === Role.OWNER || caller.role === Role.SUPER_ADMIN
-        ? { tenantId, deletedAt: null }
-        : {
-            tenantId,
-            deletedAt: null,
-            gymUserBranches: { some: { userId: caller.id } },
-          };
-    return this.prisma.branch.findMany({
-      where,
-      select: { id: true, name: true },
-      orderBy: { name: 'asc' },
-    });
-  }
 
   async getHours(
     caller: Caller,
@@ -89,7 +145,7 @@ export class HoursService {
       throw new BadRequestException((e as Error).message);
     }
 
-    const branches = await this.visibleBranches(caller, tenantId);
+    const branches = await visibleBranches(this.prisma, caller, tenantId);
     let gymIds = branches.map((b) => b.id);
     if (query.branchId && query.branchId !== 'all') {
       if (!gymIds.includes(query.branchId)) {
@@ -128,7 +184,7 @@ export class HoursService {
             memberId: memberId ?? { not: null },
             createdAt: { gte: window.start, lt: window.end },
           },
-          select: { memberId: true, gymId: true, createdAt: true },
+          select: { id: true, memberId: true, gymId: true, createdAt: true },
           orderBy: { createdAt: 'asc' },
         })
       : [];
@@ -142,12 +198,25 @@ export class HoursService {
             memberId: memberId ?? { not: null },
             createdAt: { gte: window.start, lt: window.end },
           },
-          select: { memberId: true, type: true, createdAt: true, meta: true },
+          select: { id: true, memberId: true, gymId: true, type: true, createdAt: true, meta: true },
           orderBy: { createdAt: 'asc' },
         })
       : [];
+    // Corrections of these days in these branches (day = local day, never moved by a correction).
+    const correctionRows = gymIds.length
+      ? await this.prisma.eventCorrection.findMany({
+          where: {
+            tenantId,
+            branchId: { in: gymIds },
+            date: { gte: query.from, lte: query.to },
+            ...(memberId && { memberId }),
+          },
+          orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+          include: { createdBy: { select: { id: true, firstName: true, lastName: true } } },
+        })
+      : [];
     // Removed ones included: their past time keeps showing under their (current) name.
-    const catalog = activityRows.length
+    const catalog = activityRows.length || correctionRows.some((c) => c.activityId)
       ? await this.prisma.activity.findMany({
           where: { tenantId, kind: 'CUSTOM' },
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
@@ -156,7 +225,14 @@ export class HoursService {
       : [];
     const currentName = new Map(catalog.map((a) => [a.id, a.name]));
     const idByCode = new Map(catalog.map((a) => [a.code, a.id]));
-    const activityEvents: HoursActivityInput[] = [];
+    const originals: OriginalEvent[] = events.map((e) => ({
+      id: e.id,
+      kind: 'TAP',
+      memberId: e.memberId as string,
+      branchId: e.gymId,
+      at: e.createdAt,
+    }));
+    const storedActivityName = new Map<string, string>();
     for (const e of activityRows) {
       const meta = (e.meta ?? {}) as Record<string, unknown>;
       // Keyed by id, never by name. The code is the fallback (stable across renames).
@@ -165,26 +241,113 @@ export class HoursService {
         (typeof meta.activityCode === 'string' ? idByCode.get(meta.activityCode) : undefined) ??
         (typeof meta.activityId === 'string' ? meta.activityId : null);
       if (!activityId) continue;
-      activityEvents.push({
+      if (typeof meta.activityName === 'string') storedActivityName.set(activityId, meta.activityName);
+      originals.push({
+        id: e.id,
+        kind: e.type === 'ACTIVITY_START' ? 'ACTIVITY_START' : 'ACTIVITY_END',
         memberId: e.memberId as string,
+        branchId: e.gymId,
         at: e.createdAt,
         activityId,
-        // The current name, so a rename shows everywhere; the stored one if the activity is gone.
-        activityName:
-          currentName.get(activityId) ??
-          (typeof meta.activityName === 'string' ? meta.activityName : 'Activity'),
-        action: e.type === 'ACTIVITY_START' ? 'START' : 'END',
       });
     }
+    // The current name, so a rename shows everywhere; the stored one if the activity is gone.
+    const activityNameOf = (id: string | null | undefined) =>
+      id ? (currentName.get(id) ?? storedActivityName.get(id) ?? 'Activity') : null;
 
-    const days = buildHoursDays(
-      events.map((e) => ({
-        memberId: e.memberId as string,
-        at: e.createdAt,
-        branchId: e.gymId,
-      })),
-      activityEvents,
-    );
+    const corrections: CorrectionRecord[] = correctionRows.map((c) => ({
+      id: c.id,
+      action: c.action,
+      kind: c.kind,
+      memberId: c.memberId,
+      branchId: c.branchId,
+      targetEventId: c.targetEventId,
+      targetCorrectionId: c.targetCorrectionId,
+      activityId: c.activityId,
+      newAt: c.newAt,
+      createdAt: c.createdAt,
+    }));
+    const { effective, cancelled } = applyCorrections(originals, corrections);
+
+    const activityEvents: HoursActivityInput[] = [];
+    const tapInputs: HoursTapInput[] = [];
+    for (const e of effective) {
+      if (e.kind === 'TAP') {
+        tapInputs.push({
+          memberId: e.memberId,
+          at: e.at,
+          branchId: e.branchId,
+          ref: e.ref,
+          edited: e.edited,
+          originalAt: e.originalAt,
+        });
+      } else {
+        activityEvents.push({
+          memberId: e.memberId,
+          at: e.at,
+          activityId: e.activityId as string,
+          activityName: activityNameOf(e.activityId) as string,
+          action: e.kind === 'ACTIVITY_START' ? 'START' : 'END',
+          ref: e.ref,
+          edited: e.edited,
+        });
+      }
+    }
+
+    const days = buildHoursDays(tapInputs, activityEvents);
+    // A day whose taps were all cancelled keeps its row, so its history stays one click away.
+    const dayKeys = new Set(days.map((d) => `${d.memberId}|${d.date}`));
+    for (const c of correctionRows) {
+      const key = `${c.memberId}|${c.date}`;
+      if (!dayKeys.has(key)) {
+        dayKeys.add(key);
+        days.push(summariseDay(c.memberId, c.date, []));
+      }
+    }
+
+    // Day history and cancelled events, per person per day.
+    const refOfCorrection = (c: (typeof correctionRows)[number]) =>
+      c.action === 'ADD'
+        ? addedRef(c.id)
+        : c.targetEventId
+          ? eventRef(c.targetEventId)
+          : addedRef(c.targetCorrectionId as string);
+    const kindActivity = new Map(effective.concat(cancelled).map((e) => [e.ref, e.activityId]));
+    const historyByDay = new Map<string, HoursCorrectionView[]>();
+    for (const c of correctionRows) {
+      const key = `${c.memberId}|${c.date}`;
+      const ref = refOfCorrection(c);
+      const list = historyByDay.get(key) ?? [];
+      list.push({
+        id: c.id,
+        action: c.action,
+        kind: c.kind,
+        ref,
+        activityName: c.kind === 'TAP' ? null : activityNameOf(c.activityId ?? kindActivity.get(ref)),
+        oldAt: c.oldAt ? c.oldAt.toISOString() : null,
+        newAt: c.newAt ? c.newAt.toISOString() : null,
+        reason: c.reason,
+        createdAt: c.createdAt.toISOString(),
+        createdBy: {
+          id: c.createdBy.id,
+          name: `${c.createdBy.firstName ?? ''} ${c.createdBy.lastName ?? ''}`.trim() || 'Unknown',
+        },
+      });
+      historyByDay.set(key, list);
+    }
+    const cancelledByDay = new Map<string, HoursCancelledView[]>();
+    for (const e of cancelled) {
+      const key = `${e.memberId}|${localDateOf(e.at)}`;
+      const list = cancelledByDay.get(key) ?? [];
+      list.push({
+        ref: e.ref,
+        kind: e.kind,
+        at: e.at.toISOString(),
+        branchId: e.branchId,
+        activityName: e.kind === 'TAP' ? null : activityNameOf(e.activityId),
+      });
+      cancelledByDay.set(key, list);
+    }
 
     const usedActivityIds = new Set(
       days.flatMap((d) => d.activityPeriods.map((p) => p.activityId)),
@@ -227,10 +390,15 @@ export class HoursService {
     const rows: HoursRow[] = days
       .map((d) => {
         const person = people.get(d.memberId);
+        const key = `${d.memberId}|${d.date}`;
+        const history = historyByDay.get(key) ?? [];
         return {
           ...d,
           name: person?.name || 'Unknown',
           nickname: person?.nickname ?? null,
+          edited: history.length > 0,
+          corrections: history,
+          cancelled: (cancelledByDay.get(key) ?? []).sort((a, b) => a.at.localeCompare(b.at)),
         };
       })
       .sort((a, b) =>
@@ -241,6 +409,7 @@ export class HoursService {
 
     return {
       timezone: HOURS_TIMEZONE,
+      utcOffset: utcOffsetLabel(HOURS_UTC_OFFSET_MINUTES),
       from: query.from,
       to: query.to,
       maxRangeDays: HOURS_MAX_RANGE_DAYS,
