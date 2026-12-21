@@ -9,6 +9,15 @@ const nextConfig: NextConfig = {
     ignoreDuringBuilds: true,
   },
   
+  // Old addresses of removed pages
+  async redirects() {
+    return [
+      { source: '/tenant-plans', destination: '/membership-plans', permanent: false },
+      { source: '/users', destination: '/staff', permanent: false },
+      { source: '/auth/google-tenant-selection', destination: '/auth/login', permanent: false },
+    ];
+  },
+
   // Environment variables validation
   env: {
     NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL,

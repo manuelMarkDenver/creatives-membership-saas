@@ -1,3 +1,23 @@
+/**
+ * One palette for the whole admin. The Tailwind names used across the pages are pointed at it, so
+ * blue, purple and the rest all come out as the brand green and every grey is the same green-grey.
+ * New code should use the tokens (bg-card, text-muted-foreground, bg-primary...) instead.
+ */
+const brand = {
+  50: '#f0f8f4', 100: '#e3f3eb', 200: '#c1e3d1', 300: '#8be8bd', 400: '#3ecf8e', 500: '#159a62',
+  600: '#0a7a4b', 700: '#07603a', 800: '#0b4a30', 900: '#17382a', 950: '#0c2419',
+}
+const neutral = {
+  50: '#f4f7f5', 100: '#e9eeeb', 200: '#dde5e0', 300: '#c0ccc5', 400: '#9fb0a7', 500: '#5f6f67',
+  600: '#4c5a53', 700: '#2a3731', 800: '#17201c', 900: '#0e1512', 950: '#090e0c',
+}
+const brandNames = ['green', 'emerald', 'teal', 'cyan', 'sky', 'blue', 'indigo', 'violet', 'purple', 'fuchsia', 'pink']
+const neutralNames = ['gray', 'slate', 'zinc', 'neutral', 'stone']
+const palette = Object.fromEntries([
+  ...brandNames.map((name) => [name, brand]),
+  ...neutralNames.map((name) => [name, neutral]),
+])
+
 /** @type {import('tailwindcss').Config} */
 module.exports = {
   content: [
@@ -26,7 +46,11 @@ module.exports = {
   darkMode: ["class"],
   theme: {
     extend: {
+      fontFamily: {
+        sans: ['var(--font-sans)', 'Segoe UI', 'Roboto', 'sans-serif'],
+      },
       colors: {
+        ...palette,
         border: "hsl(var(--border))",
         input: "hsl(var(--input))",
         ring: "hsl(var(--ring))",

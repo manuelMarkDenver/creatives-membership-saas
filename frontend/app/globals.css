@@ -2,83 +2,76 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Calm and green. Every colour comes from these tokens or from the palette in tailwind.config.js. */
 :root {
-  --radius: 0.625rem;
-  --background: 0 0% 100%;
-  --foreground: 224 71.4% 4.1%;
+  --radius: 0.75rem;
+  --background: 140 16% 96.3%;
+  --foreground: 152 25% 10.4%;
   --card: 0 0% 100%;
-  --card-foreground: 224 71.4% 4.1%;
+  --card-foreground: 152 25% 10.4%;
   --popover: 0 0% 100%;
-  --popover-foreground: 224 71.4% 4.1%;
-  /* Tap1k primary - logo green (#0E9F63) */
-  --primary: 155 84% 34%;
+  --popover-foreground: 152 25% 10.4%;
+  --primary: 155 85% 25.9%;
   --primary-foreground: 0 0% 100%;
-  /* Secondary - Teal */
-  --secondary: 172 66% 40%;
-  --secondary-foreground: 0 0% 100%;
-  --muted: 220 14.3% 95.9%;
-  --muted-foreground: 220 8.9% 46.1%;
-  /* Accent - Teal */
-  --accent: 173 80% 36%;
-  --accent-foreground: 0 0% 100%;
-  --destructive: 0 84.2% 60.2%;
-  --destructive-foreground: 210 20% 98%;
-  --border: 220 13% 91%;
-  --input: 220 13% 91%;
-  --ring: 155 84% 34%;
-  /* Chart colors - Tap1k greens */
-  --chart-1: 155 84% 34%; /* Green */
-  --chart-2: 172 66% 40%; /* Teal */
-  --chart-3: 173 80% 36%; /* Teal */
-  --chart-4: 142 71% 40%; /* Green */
-  --chart-5: 45 93% 47%; /* Yellow-orange */
-  --sidebar: 210 20% 98%;
-  --sidebar-foreground: 224 71.4% 4.1%;
-  --sidebar-primary: 155 84% 34%;
+  --secondary: 144 13% 92.4%;
+  --secondary-foreground: 152 25% 10.4%;
+  --muted: 144 13% 92.4%;
+  --muted-foreground: 150 9% 36.9%;
+  --accent: 150 40% 92.2%;
+  --accent-foreground: 154 86% 20.2%;
+  --destructive: 3 71% 41%;
+  --destructive-foreground: 0 0% 100%;
+  --border: 142 13% 88.2%;
+  --input: 148 10% 75.1%;
+  --ring: 155 85% 25.9%;
+  --chart-1: 155 85% 25.9%;
+  --chart-2: 153 45% 45%;
+  --chart-3: 152 30% 65%;
+  --chart-4: 38 80% 42%;
+  --chart-5: 3 60% 50%;
+  --sidebar: 0 0% 100%;
+  --sidebar-foreground: 152 25% 10.4%;
+  --sidebar-primary: 155 85% 25.9%;
   --sidebar-primary-foreground: 0 0% 100%;
-  --sidebar-accent: 172 66% 40%;
-  --sidebar-accent-foreground: 0 0% 100%;
-  --sidebar-border: 220 13% 91%;
-  --sidebar-ring: 155 84% 34%;
+  --sidebar-accent: 150 40% 92.2%;
+  --sidebar-accent-foreground: 154 86% 20.2%;
+  --sidebar-border: 142 13% 88.2%;
+  --sidebar-ring: 155 85% 25.9%;
 }
 
 .dark {
-  --background: 224 71.4% 4.1%;
-  --foreground: 210 20% 98%;
-  --card: 220.9 39.3% 11%;
-  --card-foreground: 210 20% 98%;
-  --popover: 220.9 39.3% 11%;
-  --popover-foreground: 210 20% 98%;
-  /* Tap1k primary dark - lighter green */
-  --primary: 155 65% 48%;
-  --primary-foreground: 224 71.4% 4.1%;
-  /* Secondary dark - Lighter Purple */
-  --secondary: 172 60% 52%;
-  --secondary-foreground: 224 71.4% 4.1%;
-  --muted: 215 27.9% 16.9%;
-  --muted-foreground: 217.9 10.6% 64.9%;
-  /* Accent dark - Lighter Orange */
-  --accent: 173 70% 50%;
-  --accent-foreground: 224 71.4% 4.1%;
-  --destructive: 0 62.8% 30.6%;
-  --destructive-foreground: 210 20% 98%;
-  --border: 215 27.9% 16.9%;
-  --input: 215 27.9% 16.9%;
-  --ring: 155 65% 48%;
-  /* Chart colors dark - Tap1k greens */
-  --chart-1: 155 65% 48%; /* Lighter Green */
-  --chart-2: 172 60% 52%; /* Lighter Teal */
-  --chart-3: 173 70% 50%; /* Lighter Teal */
-  --chart-4: 142 65% 50%; /* Lighter Green */
-  --chart-5: 45 93% 57%; /* Lighter Yellow-orange */
-  --sidebar: 220.9 39.3% 11%;
-  --sidebar-foreground: 210 20% 98%;
-  --sidebar-primary: 155 65% 48%;
-  --sidebar-primary-foreground: 224 71.4% 4.1%;
-  --sidebar-accent: 172 60% 52%;
-  --sidebar-accent-foreground: 224 71.4% 4.1%;
-  --sidebar-border: 215 27.9% 16.9%;
-  --sidebar-ring: 155 65% 48%;
+  --background: 154 20% 6.9%;
+  --foreground: 150 21% 92.5%;
+  --card: 153 16% 10.8%;
+  --card-foreground: 150 21% 92.5%;
+  --popover: 153 16% 10.8%;
+  --popover-foreground: 150 21% 92.5%;
+  --primary: 153 60% 52.7%;
+  --primary-foreground: 154 74% 9.2%;
+  --secondary: 150 14% 17.3%;
+  --secondary-foreground: 150 21% 92.5%;
+  --muted: 150 14% 17.3%;
+  --muted-foreground: 148 10% 65.7%;
+  --accent: 155 42% 15.5%;
+  --accent-foreground: 152 67% 72.7%;
+  --destructive: 4 85% 72%;
+  --destructive-foreground: 3 60% 12%;
+  --border: 152 13% 19%;
+  --input: 152 11% 30.8%;
+  --ring: 153 60% 52.7%;
+  --chart-1: 153 60% 52.7%;
+  --chart-2: 153 40% 40%;
+  --chart-3: 152 30% 65%;
+  --chart-4: 40 87% 69%;
+  --chart-5: 4 85% 72%;
+  --sidebar: 153 16% 10.8%;
+  --sidebar-foreground: 150 21% 92.5%;
+  --sidebar-primary: 153 60% 52.7%;
+  --sidebar-primary-foreground: 154 74% 9.2%;
+  --sidebar-accent: 155 42% 15.5%;
+  --sidebar-accent-foreground: 152 67% 72.7%;
+  --sidebar-border: 152 13% 19%;
+  --sidebar-ring: 153 60% 52.7%;
 }
 
 @layer base {
@@ -89,9 +82,9 @@
     @apply bg-background text-foreground;
   }
   
-  /* Prevent horizontal scrolling globally */
+  /* No sideways scrolling; clip (not hidden) keeps sticky bars working */
   html, body {
-    @apply overflow-x-hidden;
+    overflow-x: clip;
   }
   
   /* Ensure containers don't exceed viewport width */

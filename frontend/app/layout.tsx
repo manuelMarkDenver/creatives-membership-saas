@@ -1,5 +1,5 @@
 import type { Metadata } from 'next'
-import { Geist, Geist_Mono } from 'next/font/google'
+import { Figtree } from 'next/font/google'
 import './globals.css'
 import { APP_LOGO, APP_NAME } from '@/lib/branding'
 import ReactQueryProvider from '@/lib/providers/react-query'
@@ -9,13 +9,8 @@ import 'react-toastify/dist/ReactToastify.css'
 import { ClientToastContainer } from '@/components/ui/toast-container'
 import { GlobalErrorHandler } from '@/components/global-error-handler'
 
-const geistSans = Geist({
-  variable: '--font-geist-sans',
-  subsets: ['latin'],
-})
-
-const geistMono = Geist_Mono({
-  variable: '--font-geist-mono',
+const figtree = Figtree({
+  variable: '--font-sans',
   subsets: ['latin'],
 })
 
@@ -37,7 +32,7 @@ export default function RootLayout({
   return (
     <html lang="en" suppressHydrationWarning>
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        className={`${figtree.variable} font-sans antialiased`}
         suppressHydrationWarning
       >
         <ThemeProvider

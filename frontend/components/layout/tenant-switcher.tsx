@@ -1,7 +1,8 @@
 'use client'
 
 import { useState } from 'react'
-import { Check, ChevronsUpDown, Plus } from 'lucide-react'
+import { useRouter } from 'next/navigation'
+import { Building2, Check, ChevronsUpDown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -19,6 +20,7 @@ import { cn } from '@/lib/utils'
 import { Tenant } from '@/types'
 
 export default function TenantSwitcher() {
+  const router = useRouter()
   const [open, setOpen] = useState(false)
   const { currentTenant, setCurrentTenant } = useTenantContext()
   const { data: profile } = useProfile()
@@ -47,11 +49,11 @@ export default function TenantSwitcher() {
           variant="outline"
           role="combobox"
           aria-expanded={open}
-          aria-label="Select a tenant"
+          aria-label="Pick a place"
           className="w-full justify-between"
         >
           {currentTenant ? (
-            <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-2">
               <Avatar className="h-5 w-5">
                 <AvatarFallback className="text-xs">
                   {currentTenant.name.charAt(0).toUpperCase()}
@@ -60,14 +62,14 @@ export default function TenantSwitcher() {
               <span className="truncate">{currentTenant.name}</span>
             </div>
           ) : (
-            'Select tenant...'
+            'Pick a place'
           )}
           <ChevronsUpDown className="ml-auto h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </DropdownMenuTrigger>
-      <DropdownMenuContent className="w-[200px] p-0">
+      <DropdownMenuContent className="max-h-[70dvh] w-64 overflow-y-auto p-1">
         <DropdownMenuLabel className="px-2 py-1.5 text-sm font-semibold">
-          Tenants
+          Places
         </DropdownMenuLabel>
         <DropdownMenuSeparator />
         {tenants.map((tenant: Tenant) => (
@@ -98,11 +100,11 @@ export default function TenantSwitcher() {
         ))}
         <DropdownMenuSeparator />
         <DropdownMenuItem 
-          onSelect={() => window.location.href = '/tenants'}
+          onSelect={() => router.push('/tenants')}
           className="flex items-center gap-2 px-2 py-1.5"
         >
-          <Plus className="h-4 w-4" />
-          <span>Manage Tenants</span>
+          <Building2 className="h-4 w-4" />
+          <span>All places</span>
         </DropdownMenuItem>
       </DropdownMenuContent>
     </DropdownMenu>
