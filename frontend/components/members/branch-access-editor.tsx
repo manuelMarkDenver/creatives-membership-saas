@@ -1,132 +1,95 @@
 'use client'
 
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
-import { Badge } from '@/components/ui/badge'
+import { BranchOption, BranchPicker } from '@/components/staff/branch-picker'
 import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { apiClient } from '@/lib/api/client'
-import { useBranchesByTenant } from '@/lib/hooks/use-branches'
 import { useProfile } from '@/lib/hooks/use-gym-users'
+import { Person, usePersonAction } from '@/lib/hooks/use-people'
+import { apiError } from '@/lib/hooks/use-staff'
 
 type Scope = 'HOME' | 'ALL' | 'SELECTED'
 
-type MemberLike = {
-  id: string
-  tenantId?: string | null
-  gymMemberProfile?: {
-    tenantId?: string
-    accessLevel?: string
-    primaryBranchId?: string | null
-    profileMetadata?: { allowedBranchIds?: string[] } | null
-  } | null
-}
-
-const toScope = (level?: string): Scope =>
-  level === 'ALL_BRANCHES' ? 'ALL' : level === 'MULTI_BRANCH' ? 'SELECTED' : 'HOME'
-
 const LABELS: Record<Scope, string> = {
   HOME: 'Home branch only',
-  ALL: 'All branches',
-  SELECTED: 'Selected branches',
-}
-
-function errorMessage(e: unknown, fallback: string): string {
-  const err = e as { response?: { data?: { message?: string } }; message?: string }
-  return err?.response?.data?.message || err?.message || fallback
+  ALL: 'Every branch',
+  SELECTED: 'Home branch and the ones picked here',
 }
 
 /**
- * Which branches a member may enter. Cross-branch access is a paid add-on switched on per gym by a
- * super admin; without it every member is home-branch only, whatever is stored.
+ * Which branches someone may enter. More than the home branch is a paid add-on a super admin
+ * switches on per place; without it everyone is home branch only, whatever is saved.
  */
-export function BranchAccessEditor({ member }: { member: MemberLike }) {
+export function BranchAccessEditor({ person, branches }: { person: Person; branches: BranchOption[] }) {
   const { data: viewer } = useProfile()
-  const profile = member.gymMemberProfile
-  const tenantId = profile?.tenantId || member.tenantId || ''
-  const { data: branchesData } = useBranchesByTenant(tenantId, { includeDeleted: false })
-  const branches: { id: string; name: string }[] = Array.isArray(branchesData) ? branchesData : []
+  const profile = person.gymMemberProfile
+  const tenantId = person.tenantId ?? ''
+  const { data: addOn, isError } = useQuery({
+    queryKey: ['cross-branch', tenantId],
+    queryFn: async () => !!(await apiClient.get(`/admin/tenants/${tenantId}/cross-branch`)).data?.enabled,
+    enabled: !!tenantId,
+    retry: false,
+  })
+  const saved: Scope =
+    profile?.accessLevel === 'ALL_BRANCHES' ? 'ALL' : profile?.accessLevel === 'MULTI_BRANCH' ? 'SELECTED' : 'HOME'
+  const [scope, setScope] = useState<Scope>(saved)
+  const [allowed, setAllowed] = useState<string[]>(
+    (profile?.profileMetadata as { allowedBranchIds?: string[] } | null)?.allowedBranchIds ?? [],
+  )
+  const action = usePersonAction()
 
-  const [addOn, setAddOn] = useState<boolean | null>(null)
-  const [scope, setScope] = useState<Scope>(toScope(profile?.accessLevel))
-  const [allowed, setAllowed] = useState<string[]>(profile?.profileMetadata?.allowedBranchIds ?? [])
-  const [saved, setSaved] = useState<Scope>(toScope(profile?.accessLevel))
-  const [saving, setSaving] = useState(false)
-
-  const canEdit = viewer?.role === 'SUPER_ADMIN' || viewer?.role === 'OWNER'
-
-  useEffect(() => {
-    if (!tenantId) return
-    apiClient
-      .get(`/admin/tenants/${tenantId}/cross-branch`)
-      .then((r) => setAddOn(!!r.data?.enabled))
-      .catch(() => setAddOn(false))
-  }, [tenantId])
-
-  // Without the add-on the effective access is home-only, whatever is stored.
-  const effective: Scope = addOn ? saved : 'HOME'
-  const otherBranches = branches.filter((b) => b.id !== profile?.primaryBranchId)
-
-  const save = async () => {
-    setSaving(true)
-    try {
-      await apiClient.patch(`/admin/members/${member.id}/branch-access`, {
-        scope,
-        allowedBranchIds: scope === 'SELECTED' ? allowed : [],
-      })
-      setSaved(scope)
-      toast.success('Branch access saved. Tablets pick it up on their next sync.')
-    } catch (e) {
-      toast.error(errorMessage(e, 'Failed to save branch access'))
-    } finally {
-      setSaving(false)
-    }
+  const role = viewer?.role as string | undefined
+  if (!addOn || (role !== 'OWNER' && role !== 'SUPER_ADMIN')) {
+    return (
+      <p>
+        {isError || addOn === undefined ? LABELS[saved] : addOn ? LABELS[saved] : LABELS.HOME}
+        {addOn === false && (
+          <span className="block text-sm text-muted-foreground">Using more branches is an add-on. Ask Tap1k to turn it on.</span>
+        )}
+      </p>
+    )
   }
 
+  const save = () =>
+    action.mutate(
+      () =>
+        apiClient.patch(`/admin/members/${person.id}/branch-access`, {
+          scope,
+          allowedBranchIds: scope === 'SELECTED' ? allowed : [],
+        }),
+      {
+        onSuccess: () => toast.success('Saved. Tablets pick it up the next time they sync.'),
+        onError: (error) => toast.error(apiError(error, 'Could not save')),
+      },
+    )
+
   return (
-    <div className="space-y-2">
-      <Badge variant="outline" className="text-xs">
-        {LABELS[effective]}
-      </Badge>
-      {addOn === false && (
-        <p className="text-xs text-muted-foreground">Cross-branch access is an add-on not enabled for this gym.</p>
+    <div className="space-y-3">
+      <Select value={scope} onValueChange={(v) => setScope(v as Scope)}>
+        <SelectTrigger className="w-full" aria-label="Branches they can enter">
+          <SelectValue />
+        </SelectTrigger>
+        <SelectContent>
+          {(Object.keys(LABELS) as Scope[]).map((s) => (
+            <SelectItem key={s} value={s}>
+              {LABELS[s]}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+      {scope === 'SELECTED' && (
+        <BranchPicker
+          branches={branches.filter((b) => b.id !== profile?.primaryBranchId)}
+          picked={allowed}
+          onChange={setAllowed}
+        />
       )}
-      {addOn && canEdit && (
-        <div className="space-y-2 rounded-md border p-2">
-          <select
-            className="w-full rounded-md border bg-background px-2 py-1 text-sm"
-            value={scope}
-            onChange={(e) => setScope(e.target.value as Scope)}
-          >
-            <option value="HOME">{LABELS.HOME}</option>
-            <option value="SELECTED">{LABELS.SELECTED}</option>
-            <option value="ALL">{LABELS.ALL}</option>
-          </select>
-          {scope === 'SELECTED' && (
-            <div className="space-y-1">
-              {otherBranches.length === 0 && <p className="text-xs text-muted-foreground">No other branches.</p>}
-              {otherBranches.map((b) => (
-                <label key={b.id} className="flex items-center gap-2 text-sm">
-                  <input
-                    type="checkbox"
-                    checked={allowed.includes(b.id)}
-                    onChange={(e) =>
-                      setAllowed((prev) => (e.target.checked ? [...prev, b.id] : prev.filter((x) => x !== b.id)))
-                    }
-                  />
-                  {b.name}
-                </label>
-              ))}
-            </div>
-          )}
-          <Button
-            size="sm"
-            onClick={save}
-            disabled={saving || (scope === 'SELECTED' && allowed.length === 0)}
-          >
-            {saving ? 'Saving…' : 'Save branch access'}
-          </Button>
-        </div>
-      )}
+      <Button variant="outline" onClick={save} disabled={action.isPending || (scope === 'SELECTED' && allowed.length === 0)}>
+        Save branches
+      </Button>
     </div>
   )
 }

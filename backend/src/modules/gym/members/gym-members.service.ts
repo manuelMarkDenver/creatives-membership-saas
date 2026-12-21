@@ -12,6 +12,7 @@ import { NotificationsService } from '../../../core/notifications/notifications.
 import { EmailService } from '../../../core/email/email.service';
 import { EventsService } from '../../access/events.service';
 import { BillingService } from '../../billing/billing.service';
+import { resolvePlaceConfig } from '../../place-types/place-types';
 import {
   NOTHING_TO_REOPEN,
   bookkeepingPlan,
@@ -300,6 +301,15 @@ export class GymMembersService {
 
       await this.billingService.assertCanAddPerson(tenantId);
 
+      // Places where nobody pays (home, office) have no passes, so no days or payment either.
+      const place = await this.prisma.tenant.findUnique({
+        where: { id: tenantId },
+        select: { placeType: true, featureOverrides: true },
+      });
+      const sellsPasses =
+        resolvePlaceConfig(place?.placeType, place?.featureOverrides)
+          .memberBilling === 'PASSES';
+
       // Create user, gym member profile, branch assignment, and subscription in a transaction
       const result = await this.prisma.$transaction(async (tx) => {
         // 1. Create the user - handle both name field (v1) and firstName/lastName (legacy)
@@ -354,6 +364,14 @@ export class GymMembersService {
             accessLevel: 'READ_ONLY', // Standard gym member access
           },
         });
+
+        if (!sellsPasses) {
+          return {
+            userId: user.id,
+            subscription: null,
+            branch: { id: branch.id, name: branch.name },
+          };
+        }
 
         // 4. Create subscription - days-based instead of plan-based (required for v1)
         const days = data.days;
