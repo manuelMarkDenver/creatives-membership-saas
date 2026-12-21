@@ -25,7 +25,8 @@
     "db:reset": "npx prisma migrate reset --force --skip-generate",
     "seed": "npx prisma db seed",
     "db:scenarios": "node prisma/assert-local-db.js && prisma migrate reset --force --skip-seed && node prisma/seed-scenarios.js",
-    "demo:reset": "node prisma/seed-demo.js"
+    "demo:reset": "node prisma/seed-demo.js",
+    "family:sample": "node prisma/seed-family-sample.js"
   },
   "dependencies": {
     "@aws-sdk/client-s3": "^3.864.0",
