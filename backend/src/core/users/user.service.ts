@@ -22,6 +22,7 @@ import {
   NOTHING_TO_REOPEN,
   reopenCancelledPass,
 } from '../../modules/gym/passes/pass-sales';
+import { NOT_HIDDEN } from '../../modules/gym/passes/pass-changes';
 
 @Injectable()
 export class UsersService {
@@ -559,6 +560,7 @@ export class UsersService {
         where: { id },
         include: {
           gymMemberSubscriptions: {
+            where: NOT_HIDDEN,
             include: {
               gymMembershipPlan: true,
             },
@@ -840,6 +842,7 @@ export class UsersService {
             },
           },
           gymMemberSubscriptions: {
+            where: NOT_HIDDEN,
             include: {
               gymMembershipPlan: {
                 select: {

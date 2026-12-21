@@ -211,12 +211,15 @@ export class GymMembersController {
     );
   }
 
-  /** Renew from the current expiry (or today if lapsed) and record the amount paid. */
+  /**
+   * Sell a plan or a number of days, from the current expiry (or today if lapsed), and record the
+   * amount paid. Without an amount it is the plan's price.
+   */
   @Post(':id/renew-membership')
   @RequiredRoles(Role.OWNER, Role.MANAGER, Role.STAFF)
   async renewMembership(
     @Param('id') id: string,
-    @Body() body: { days: number; amount?: number },
+    @Body() body: { days?: number; planId?: string; amount?: number },
     @Req() req: RequestWithUser,
   ) {
     const performedBy = req.user?.id;
@@ -224,8 +227,12 @@ export class GymMembersController {
       throw new Error('User not authenticated');
     }
 
-    const days = Number(body.days);
-    if (!Number.isInteger(days) || days <= 0 || days > 365) {
+    const planId = body.planId || undefined;
+    if (planId !== undefined && typeof planId !== 'string') {
+      throw new BadRequestException('planId must be text');
+    }
+    const days = planId ? undefined : Number(body.days);
+    if (days !== undefined && (!Number.isInteger(days) || days <= 0 || days > 365)) {
       throw new BadRequestException('days must be a whole number between 1 and 365');
     }
     const amount = body.amount === undefined || body.amount === null ? undefined : Number(body.amount);
@@ -234,7 +241,7 @@ export class GymMembersController {
     }
 
     await this.gymMembersService.assertMemberInTenant(id, req.user);
-    return this.gymMembersService.renewMembership(id, days, amount, performedBy);
+    return this.gymMembersService.renewMembership(id, { days, planId, amount }, performedBy);
   }
 
   @Post(':id/assign-card')

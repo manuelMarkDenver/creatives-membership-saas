@@ -52,6 +52,9 @@ export type SyncPayment = {
   createdBy: string | null;
 };
 
+/** A plan on sale, to sell at the front desk. */
+export type SyncPlan = { id: string; name: string; priceCents: number; durationDays: number };
+
 export type SyncStaff = {
   id: string;
   tenantId: string;
@@ -109,6 +112,9 @@ export type PullResult = {
     activities: SyncActivity[];
     /** IN and OUT (kind DEFAULT, codes "in" / "out") with their current names. Missing on servers before v2. */
     activityDefaults: SyncActivity[];
+    /** Plans on sale and members with a frozen pass: full lists every time. New in tablet 0.1.29. */
+    plans: SyncPlan[];
+    frozenMemberIds: string[];
   };
   policy?: Partial<AccessPolicy>;
   /** The place's type with its feature switches, resolved (resolvePlaceConfig). Missing on servers before place types. */

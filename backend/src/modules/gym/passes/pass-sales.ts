@@ -15,6 +15,12 @@ import {
   nextPassStart,
   passDate,
 } from './pass-dates';
+import {
+  frozenPass,
+  linkGivenBack,
+  NOT_HIDDEN,
+  unfreezePass,
+} from './pass-changes';
 
 /**
  * Every way a member's pass is sold, cancelled or reopened goes through here.
@@ -24,7 +30,6 @@ import {
  */
 type Tx = Prisma.TransactionClient;
 
-export const VOIDED_AT_FRONT_DESK = 'Voided at front desk';
 /** The same sale sent twice within this time is a double click, not a second sale. */
 const REPEAT_MS = 10_000;
 
@@ -106,7 +111,8 @@ export interface PassSale {
 
 /**
  * Sells `days` more days: they are added to what the member has left, or start today. Records the
- * period and the payment. Refuses the same sale sent twice in a row. Call lockMember first.
+ * period and the payment. Refuses the same sale sent twice in a row. A frozen pass starts again, so
+ * its days aren't lost. Call lockMember first.
  */
 export async function sellPass(
   tx: Tx,
@@ -131,6 +137,7 @@ export async function sellPass(
     );
   }
 
+  await unfreezePass(tx, sale.tenantId, sale.memberId, now);
   const current = await currentPass(tx, sale.tenantId, sale.memberId, now);
   const startDate = nextPassStart(current?.endDate, now);
   const subscription = await tx.gymMemberSubscription.create({
@@ -204,7 +211,7 @@ export async function cancelPasses(
   const last =
     (await currentPass(tx, tenantId, memberId)) ??
     (await tx.gymMemberSubscription.findFirst({
-      where: { tenantId, memberId },
+      where: { tenantId, memberId, AND: NOT_HIDDEN },
       orderBy: { endDate: 'desc' },
     }));
   if (!last) return null;
@@ -236,47 +243,39 @@ export async function reopenCancelledPass(
   memberId: string,
 ): Promise<GymMemberSubscription | null> {
   if (await currentPass(tx, tenantId, memberId)) return null;
-  const newest = await tx.gymMemberSubscription.findFirst({
-    where: {
-      tenantId,
-      memberId,
-      status: 'CANCELLED',
-      cancelledAt: { not: null },
-    },
-    orderBy: { cancelledAt: 'desc' },
-  });
-  if (!newest?.cancelledAt) return null;
-  if (newest.cancellationReason === VOIDED_AT_FRONT_DESK) return null;
+  if (await frozenPass(tx, tenantId, memberId)) return null; // has its own way back
   // Periods cancelled together share the same time; the pass ran to the last of them.
   const last = await tx.gymMemberSubscription.findFirst({
     where: {
       tenantId,
       memberId,
       status: 'CANCELLED',
-      cancelledAt: newest.cancelledAt,
+      cancelledAt: { not: null },
+      AND: NOT_HIDDEN,
     },
-    orderBy: { endDate: 'desc' },
+    orderBy: [{ cancelledAt: 'desc' }, { endDate: 'desc' }],
   });
   if (!last || !isPassCurrent(last.endDate)) return null;
   const today = passDate();
-  return tx.gymMemberSubscription.create({
+  // Tablets skip a period of 0 days, so one that ends today starts yesterday.
+  const startDate =
+    last.endDate > today ? today : new Date(today.getTime() - DAY_MS);
+  const pass = await tx.gymMemberSubscription.create({
     data: {
       tenantId,
       memberId,
       branchId: last.branchId,
       gymMembershipPlanId: last.gymMembershipPlanId,
       status: 'ACTIVE',
-      // Tablets skip a period of 0 days, so one that ends today starts yesterday.
-      startDate:
-        last.endDate.getTime() > today.getTime()
-          ? today
-          : new Date(today.getTime() - DAY_MS),
+      startDate,
       endDate: last.endDate,
       price: 0, // already paid for
       currency: 'PHP',
       autoRenew: false,
     },
   });
+  await linkGivenBack(tx, last, pass.id);
+  return pass;
 }
 
 export const NOTHING_TO_REOPEN = () =>

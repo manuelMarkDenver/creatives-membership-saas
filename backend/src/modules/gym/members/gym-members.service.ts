@@ -23,6 +23,7 @@ import {
   reopenCancelledPass,
   sellPass,
 } from '../passes/pass-sales';
+import { FROZEN, NOT_HIDDEN } from '../passes/pass-changes';
 import { addDays, daysLeft, isPassCurrent, passDate } from '../passes/pass-dates';
 import {
   memberStandings,
@@ -488,7 +489,9 @@ export class GymMembersService {
 
     // Check if subscription is cancelled
     if (activeSubscription.status === 'CANCELLED') {
-      return 'CANCELLED';
+      return activeSubscription.cancellationReason === FROZEN
+        ? 'FROZEN'
+        : 'CANCELLED';
     }
 
     if (
@@ -548,6 +551,7 @@ export class GymMembersService {
       include: {
         gymMemberProfile: true,
         gymMemberSubscriptions: {
+          where: NOT_HIDDEN,
           include: {
             gymMembershipPlan: true,
           },
@@ -1314,28 +1318,35 @@ export class GymMembersService {
   }
 
   /**
-   * Renew for `days` days, starting where the current membership ends (or today if it has lapsed),
+   * Sell a plan, or `days` days, starting where the current membership ends (or today if it has lapsed),
    * and record the money as a payment. Creates a new subscription period rather than editing the old
    * one, so history, revenue and the tablets (via sync) all see the renewal.
    */
-  async renewMembership(memberId: string, days: number, amount: number | undefined, performedBy: string) {
+  async renewMembership(
+    memberId: string,
+    sale: { days?: number; planId?: string; amount?: number },
+    performedBy: string,
+  ) {
+    const { amount } = sale;
     const member = await this.getMemberById(memberId);
     const tenantId = member.tenantId!;
-    const { subscription, price, previousEndDate } =
+    const { subscription, price, sold, first, previousEndDate } =
       await this.prisma.$transaction(async (tx) => {
         await lockMember(tx, memberId);
         const latest = await tx.gymMemberSubscription.findFirst({
-          where: { memberId, tenantId },
+          where: { memberId, tenantId, AND: NOT_HIDDEN },
           orderBy: { createdAt: 'desc' },
           include: { gymMembershipPlan: true },
         });
-        // Keep the member's plan when it is this length; otherwise file it under one that is.
-        const plan =
-          latest?.gymMembershipPlan.duration === days
-            ? latest.gymMembershipPlan
-            : await planForDays(tx, tenantId, days, amount ?? 0);
+        // The plan picked. By days: their own plan when it is this length, otherwise one that is.
+        const plan = sale.planId
+          ? await planOnSale(tx, tenantId, sale.planId)
+          : latest?.gymMembershipPlan.duration === sale.days
+            ? latest!.gymMembershipPlan
+            : await planForDays(tx, tenantId, sale.days!, amount ?? 0);
+        const days = sale.planId ? plan.duration : sale.days!;
         const price = amount ?? Number(plan.price);
-        if (amount === undefined && price <= 0) {
+        if (amount === undefined && price <= 0 && !sale.planId) {
           throw new BadRequestException('Enter the amount paid.');
         }
         const subscription = await sellPass(tx, {
@@ -1346,12 +1357,14 @@ export class GymMembersService {
           planId: plan.id,
           days,
           amount: price,
-          description: `Renewal: ${days} days`,
+          description: sale.planId ? `Plan: ${plan.name}` : `Renewal: ${days} days`,
           processedBy: performedBy,
         });
         return {
           subscription,
           price,
+          sold: sale.planId ? plan.name : `${days} days`,
+          first: !latest,
           previousEndDate: latest?.endDate ?? null,
         };
       });
@@ -1359,8 +1372,8 @@ export class GymMembersService {
 
     await this.createAuditLog({
       memberId,
-      action: 'SUBSCRIPTION_RENEWED',
-      reason: `Renewed for ${days} days`,
+      action: first ? 'SUBSCRIPTION_STARTED' : 'SUBSCRIPTION_RENEWED',
+      reason: first ? `Started with ${sold}` : `Renewed: ${sold}`,
       performedBy,
       metadata: {
         subscriptionId: subscription.id,
@@ -1595,6 +1608,7 @@ export class GymMembersService {
       include: {
         gymMemberProfile: true,
         gymMemberSubscriptions: {
+          where: NOT_HIDDEN,
           orderBy: { createdAt: 'desc' },
           take: 1,
           include: {
@@ -1766,7 +1780,7 @@ export class GymMembersService {
     return (await memberStandings(this.prisma, tenantId))
       .filter(
         ({ standing, period }) =>
-          standing !== 'CANCELLED' &&
+          (standing === 'ACTIVE' || standing === 'EXPIRED') &&
           period.endDate <= until &&
           (branchId === undefined ||
             (typeof branchId === 'string'

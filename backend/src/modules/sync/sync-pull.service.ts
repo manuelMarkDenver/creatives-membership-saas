@@ -11,9 +11,11 @@ import {
   SyncCard,
   SyncMember,
   SyncPayment,
+  SyncPlan,
   SyncStaff,
 } from './sync.types';
 import { endOfPassDate } from '../gym/passes/pass-dates';
+import { memberStandings } from '../gym/passes/member-standing';
 import { resolvePlaceConfig } from '../place-types/place-types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -80,12 +82,14 @@ export class SyncPullService {
         dailyWalkInAmountCents: b.dailyWalkInAmount * 100,
       }));
 
-    const [members, cards, payments, staff, allActivities] = await Promise.all([
+    const [members, cards, payments, staff, allActivities, plans, frozenMemberIds] = await Promise.all([
       this.members(tenantId, since, fallbackBranchId, crossBranchEnabled),
       this.cards(tenantId, branchIds, since),
       this.payments(tenantId, since, fallbackBranchId),
       this.staff(tenantId, since),
       this.activities(tenantId),
+      this.plans(tenantId),
+      this.frozen(tenantId),
     ]);
 
     return {
@@ -100,6 +104,8 @@ export class SyncPullService {
         payments,
         activities: allActivities.filter((a) => a.kind === 'CUSTOM'),
         activityDefaults: allActivities.filter((a) => a.kind === 'DEFAULT'),
+        plans,
+        frozenMemberIds,
       },
       // Sent on every pull so turning the add-on on or off reaches devices on their next sync.
       policy: { ...DEFAULT_POLICY, crossBranchEnabled, ignoreExpiry: !placeType.features.expiry },
@@ -297,6 +303,28 @@ export class SyncPullService {
       archived: !!a.archivedAt,
       updatedAt: ms(a.updatedAt),
     }));
+  }
+
+  /** Plans on sale, the whole list on every pull (tablets before 0.1.29 ignore it). */
+  private async plans(tenantId: string): Promise<SyncPlan[]> {
+    const rows = await this.prisma.gymMembershipPlan.findMany({
+      where: { tenantId, isActive: true, deletedAt: null },
+      orderBy: [{ duration: 'asc' }, { price: 'asc' }, { name: 'asc' }],
+      select: { id: true, name: true, price: true, duration: true },
+    });
+    return rows.map((p) => ({
+      id: p.id,
+      name: p.name,
+      priceCents: Math.round(Number(p.price) * 100),
+      durationDays: p.duration,
+    }));
+  }
+
+  /** Their pass reads as voided to a tablet; this says why. The whole list on every pull. */
+  private async frozen(tenantId: string): Promise<string[]> {
+    return (await memberStandings(this.prisma, tenantId))
+      .filter((m) => m.standing === 'FROZEN')
+      .map((m) => m.memberId);
   }
 
   /** Staff who can unlock admin mode on the device: tenant users with a front-desk PIN. */

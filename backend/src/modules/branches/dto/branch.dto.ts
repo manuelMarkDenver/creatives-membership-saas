@@ -6,6 +6,9 @@ import {
   IsUUID,
   IsBoolean,
   IsObject,
+  IsInt,
+  Max,
+  Min,
 } from 'class-validator';
 import { AccessLevel } from '@prisma/client';
 
@@ -43,6 +46,13 @@ export class CreateBranchDto {
   @IsOptional()
   @IsBoolean()
   isMainBranch?: boolean;
+
+  /** What a walk-in pays for a day, in whole pesos. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100_000)
+  dailyWalkInAmount?: number;
 }
 
 export class UpdateBranchDto {
@@ -77,6 +87,13 @@ export class UpdateBranchDto {
   @IsOptional()
   @IsBoolean()
   isMainBranch?: boolean;
+
+  /** What a walk-in pays for a day, in whole pesos. */
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(100_000)
+  dailyWalkInAmount?: number;
 }
 
 export class AssignUserToBranchDto {

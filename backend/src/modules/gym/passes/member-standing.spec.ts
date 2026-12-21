@@ -1,5 +1,5 @@
 import { Period, standingsOf } from './member-standing';
-import { VOIDED_AT_FRONT_DESK } from './pass-sales';
+import { VOIDED_AT_FRONT_DESK } from './pass-changes';
 
 const d = (s: string) => new Date(`${s}T00:00:00.000Z`);
 const now = new Date('2026-12-22T10:00:00+08:00');

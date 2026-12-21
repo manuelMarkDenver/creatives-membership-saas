@@ -1,4 +1,5 @@
-import { VOIDED_AT_FRONT_DESK, currentPass, lockMember, planForDays } from '../gym/passes/pass-sales';
+import { currentPass, lockMember, planForDays } from '../gym/passes/pass-sales';
+import { unfreezePass, voidSale } from '../gym/passes/pass-changes';
 import { addDays, nextPassStart } from '../gym/passes/pass-dates';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
@@ -390,23 +391,28 @@ export class SyncPushService {
       createdByStaffId: isStr(p.createdBy) ? p.createdBy : null,
     };
 
+    // Who was signed in on the tablet, if they still work here.
+    const staff = ledger.createdByStaffId
+      ? await tx.user.findFirst({
+          where: { id: ledger.createdByStaffId, tenantId: ctx.tenantId, role: { in: ['OWNER', 'MANAGER', 'STAFF'] } },
+          select: { id: true, role: true },
+        })
+      : null;
+
     if (p.kind === 'VOID') {
+      if (staff?.role === 'STAFF') throw new Rejection('INVALID_EVENT', 'Only an owner or manager can void a payment');
       if (!ledger.voidsPaymentId) throw new Rejection('PAYMENT_NOT_FOUND', 'VOID without voidsPaymentId');
-      const target = await tx.memberPayment.findFirst({ where: { id: ledger.voidsPaymentId, tenantId: ctx.tenantId } });
+      const target = await tx.memberPayment.findFirst({ where: { id: ledger.voidsPaymentId, tenantId: ctx.tenantId, memberId: profile.userId } });
       // A web-made subscription reaches the device as a synthetic RENEWAL whose id is the subscription id.
       const subscriptionId =
         target?.subscriptionId ??
-        (await tx.gymMemberSubscription.findFirst({ where: { id: ledger.voidsPaymentId, tenantId: ctx.tenantId }, select: { id: true } }))?.id;
+        (await tx.gymMemberSubscription.findFirst({ where: { id: ledger.voidsPaymentId, tenantId: ctx.tenantId, memberId: profile.userId }, select: { id: true } }))?.id;
       if (!target && !subscriptionId) throw new Rejection('PAYMENT_NOT_FOUND', 'Payment to void not found');
       if (subscriptionId) {
-        await tx.gymMemberSubscription.update({
-          where: { id: subscriptionId },
-          data: { status: 'CANCELLED', cancelledAt: new Date(), cancellationReason: VOIDED_AT_FRONT_DESK },
-        });
-        // The money didn't happen after all: take it out of revenue.
-        await tx.customerTransaction.updateMany({
-          where: { gymMemberSubscriptionId: subscriptionId, status: 'COMPLETED' },
-          data: { status: 'CANCELLED', notes: 'Voided at front desk' },
+        await lockMember(tx, profile.userId);
+        await voidSale(tx, subscriptionId, {
+          reason: isStr(p.reason) ? p.reason.trim().slice(0, 200) : 'Voided at the tablet',
+          by: staff?.id ?? null,
         });
       }
       await tx.memberPayment.create({ data: ledger });
@@ -417,15 +423,24 @@ export class SyncPushService {
 
     // Same rule as the device's replay: extend from the current expiry if still active, else from paidAt.
     await lockMember(tx, profile.userId);
+    await unfreezePass(tx, ctx.tenantId, profile.userId, p.paidAt); // so the frozen days aren't lost
     const current = await currentPass(tx, ctx.tenantId, profile.userId, p.paidAt);
     const startDate = nextPassStart(current?.endDate, p.paidAt);
     const endDate = addDays(startDate, ledger.durationDays);
-    const plan = await planForDays(
-      tx,
-      ctx.tenantId,
-      ledger.durationDays,
-      new Prisma.Decimal(ledger.amountCents).div(100),
-    );
+    // The plan picked on the tablet (0.1.29 on), even if it stopped being sold meanwhile.
+    const picked = isStr(p.planId)
+      ? await tx.gymMembershipPlan.findFirst({
+          where: { id: p.planId, tenantId: ctx.tenantId, duration: ledger.durationDays },
+        })
+      : null;
+    const plan =
+      picked ??
+      (await planForDays(
+        tx,
+        ctx.tenantId,
+        ledger.durationDays,
+        new Prisma.Decimal(ledger.amountCents).div(100),
+      ));
 
     const subscription = await tx.gymMemberSubscription.create({
       data: {
@@ -459,6 +474,7 @@ export class SyncPushService {
         transactionType: 'PAYMENT',
         status: 'COMPLETED',
         description: `Renewal at the front desk tablet: ${ledger.durationDays} days`,
+        processedBy: staff?.id ?? null,
         metadata: { source: 'device-sync', paymentId: ledger.id, terminalId: ctx.terminalId },
         createdAt: ledger.paidAt,
       },

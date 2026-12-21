@@ -1,6 +1,6 @@
 import type { GymMemberSubscription, Prisma } from '@prisma/client';
 import { addDays, isPassCurrent, passDate } from './pass-dates';
-import { VOIDED_AT_FRONT_DESK } from './pass-sales';
+import { FROZEN, isHidden } from './pass-changes';
 
 /**
  * Where each member stands. A member has one row per period they bought, so counting rows counts
@@ -21,7 +21,7 @@ export type Period = Pick<GymMemberSubscription, keyof typeof FIELDS>;
 
 export interface MemberStanding {
   memberId: string;
-  standing: 'ACTIVE' | 'EXPIRED' | 'CANCELLED';
+  standing: 'ACTIVE' | 'EXPIRED' | 'CANCELLED' | 'FROZEN';
   /** The period that says so: the one the pass runs to, or the last one they had. */
   period: Period;
   /** First day of their first period: when they became a member. */
@@ -34,7 +34,7 @@ export function standingsOf(
 ): MemberStanding[] {
   const byMember = new Map<string, Period[]>();
   for (const p of periods) {
-    if (p.cancellationReason === VOIDED_AT_FRONT_DESK) continue; // a sale that never was
+    if (isHidden(p)) continue; // a sale that never was, or an old copy
     const list = byMember.get(p.memberId);
     if (list) list.push(p);
     else byMember.set(p.memberId, [p]);
@@ -54,7 +54,8 @@ export function standingsOf(
       return { memberId, standing: 'ACTIVE', period, since };
     }
     if (newest.status === 'CANCELLED') {
-      return { memberId, standing: 'CANCELLED', period: newest, since };
+      const standing = newest.cancellationReason === FROZEN ? 'FROZEN' : 'CANCELLED';
+      return { memberId, standing, period: newest, since };
     }
     const kept = list.filter((p) => p.status !== 'CANCELLED');
     return {
