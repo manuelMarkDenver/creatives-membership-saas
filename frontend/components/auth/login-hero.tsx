@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { APP_LOGO, APP_NAME } from "@/lib/branding";
+import { APP_NAME, APP_WORDMARK_DARK } from "@/lib/branding";
 import type { LoginPreset } from "@/lib/login-presets";
 
 const SLIDE_MS = 4500;
@@ -56,9 +56,8 @@ export function LoginHero({ preset }: { preset: LoginPreset }) {
 
       {/* Own compositing layer (transform-gpu), so the photo crossfade underneath never repaints the text. */}
       <div className="relative z-10 flex flex-col justify-between p-8 xl:p-12 text-white w-full transform-gpu">
-        <div className="flex items-center gap-3 mb-4">
-          <img src={APP_LOGO} alt={`${APP_NAME} logo`} className="w-12 h-12 rounded-xl shadow-xl" />
-          <h2 className="text-2xl font-bold text-white drop-shadow-lg">{APP_NAME}</h2>
+        <div className="flex items-center mb-4">
+          <img src={APP_WORDMARK_DARK} alt={APP_NAME} className="h-12 w-auto drop-shadow-lg" />
         </div>
 
         <div className="space-y-6 max-w-lg">

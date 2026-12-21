@@ -32,7 +32,7 @@ import { type BusinessCategory } from "@/types";
 import { toast } from "react-toastify";
 import { loginPresetFor } from "@/lib/login-presets";
 import { LoginHero } from "@/components/auth/login-hero";
-import { APP_LOGO, APP_NAME } from "@/lib/branding";
+import { APP_NAME, APP_WORDMARK_DARK, APP_WORDMARK_LIGHT } from "@/lib/branding";
 
 export default function LoginPage() {
   // Left-panel content: ?for=<preset> picks one, otherwise NEXT_PUBLIC_LOGIN_PRESET (default: all places).
@@ -187,14 +187,9 @@ export default function LoginPage() {
         <div className="w-full max-w-md space-y-4 sm:space-y-6 xl:space-y-8 animate-in fade-in-50 slide-in-from-bottom-4 duration-700">
           {/* Mobile Logo */}
           <div className="2xl:hidden text-center mb-2">
-            <img
-              src={APP_LOGO}
-              alt={`${APP_NAME} logo`}
-              className="mx-auto w-14 h-14 rounded-2xl shadow-xl object-cover mb-3"
-            />
-            <h1 className="text-2xl sm:text-3xl font-bold bg-gradient-to-r from-pink-600 via-purple-600 to-orange-500 bg-clip-text text-transparent">
-              {APP_NAME}
-            </h1>
+            <h1 className="sr-only">{APP_NAME}</h1>
+            <img src={APP_WORDMARK_LIGHT} alt={APP_NAME} className="mx-auto h-14 w-auto dark:hidden" />
+            <img src={APP_WORDMARK_DARK} alt={APP_NAME} className="mx-auto hidden h-14 w-auto dark:block" />
           </div>
 
           {/* Tabbed Card */}

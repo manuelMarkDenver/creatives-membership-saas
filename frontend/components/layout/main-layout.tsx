@@ -28,7 +28,7 @@ import TenantSwitcher from './tenant-switcher'
 import { ExpiringMembersButton } from '@/components/ui/expiring-members-button'
 import { ExpiringMembersAutoPopup } from '@/components/ui/expiring-members-auto-popup'
 import OnboardingWrapper from '@/components/onboarding-wrapper'
-import { APP_LOGO, APP_NAME } from '@/lib/branding'
+import { APP_NAME, APP_WORDMARK_DARK, APP_WORDMARK_LIGHT } from '@/lib/branding'
 
 interface MainLayoutProps {
   children: React.ReactNode
@@ -119,8 +119,8 @@ export default function MainLayout({ children }: MainLayoutProps) {
           <div className="fixed inset-y-0 left-0 z-50 w-64 bg-white dark:bg-gray-800 px-6 py-6">
             <div className="flex h-16 shrink-0 items-center">
               <div className="flex items-center gap-2">
-                <img src={APP_LOGO} alt="" className="h-8 w-8 rounded-lg object-cover" />
-                <h1 className="text-xl font-bold text-gray-900 dark:text-white">{APP_NAME}</h1>
+                <img src={APP_WORDMARK_LIGHT} alt={APP_NAME} className="h-9 w-auto dark:hidden" />
+                <img src={APP_WORDMARK_DARK} alt={APP_NAME} className="hidden h-9 w-auto dark:block" />
               </div>
             </div>
             <nav className="mt-8">
@@ -148,8 +148,8 @@ export default function MainLayout({ children }: MainLayoutProps) {
         <div className="flex grow flex-col gap-y-5 overflow-y-auto bg-white dark:bg-gray-800 px-6 pb-2">
           <div className="flex h-16 shrink-0 items-center">
             <div className="flex items-center gap-2">
-                <img src={APP_LOGO} alt="" className="h-8 w-8 rounded-lg object-cover" />
-                <h1 className="text-xl font-bold text-gray-900 dark:text-white">{APP_NAME}</h1>
+                <img src={APP_WORDMARK_LIGHT} alt={APP_NAME} className="h-9 w-auto dark:hidden" />
+                <img src={APP_WORDMARK_DARK} alt={APP_NAME} className="hidden h-9 w-auto dark:block" />
               </div>
           </div>
           

@@ -102,7 +102,7 @@ export const themeConfig = {
   brand: {
     name: 'Tap1k',
     tagline: 'One tap at the door, for any place that charges for access',
-    logo: '/tap1k-logo.svg',
+    logo: '/brand/tap1k-mark.png',
   },
 } as const
 

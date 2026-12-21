@@ -23,9 +23,9 @@ export const metadata: Metadata = {
   title: `${APP_NAME} - Tap-card access and memberships`,
   description: 'One tap at the door: card access, renewals and payments for gyms, studios, study hubs and any place that charges for access.',
   icons: {
-    icon: APP_LOGO,
-    shortcut: APP_LOGO,
-    apple: APP_LOGO,
+    icon: [{ url: '/favicon.ico', sizes: 'any' }, { url: APP_LOGO, type: 'image/png' }],
+    shortcut: '/favicon.ico',
+    apple: '/apple-touch-icon.png',
   },
 }
 
