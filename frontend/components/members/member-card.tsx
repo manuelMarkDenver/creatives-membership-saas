@@ -1,5 +1,6 @@
 'use client'
 
+import { daysLeftText, manilaDate, manilaDaysUntil } from '@/lib/utils/manila-day'
 import { useState } from 'react'
 import { User } from '@/types'
 import { toast } from 'react-toastify'
@@ -120,8 +121,9 @@ export function MemberCard({
     return bCreated - aCreated // Most recent first
   })
   const subscription = subscriptions?.[0] // Get most recent subscription
-  const isExpired = subscription && new Date(subscription.endDate) < new Date()
-  const daysRemaining = subscription ? Math.ceil((new Date(subscription.endDate).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)) : null
+  // Good through midnight (Manila) of the end date: 0 days left is still a valid day
+  const daysRemaining = subscription ? manilaDaysUntil(subscription.endDate) : null
+  const isExpired = daysRemaining !== null && daysRemaining < 0
   
   // Check if member is deleted at gym level (gym-specific soft delete)
   const isDeleted = Boolean(member.gymMemberProfile?.deletedAt)
@@ -414,14 +416,14 @@ export function MemberCard({
             <div className="flex items-center gap-1">
               <Calendar className="h-3 w-3 flex-shrink-0" />
               <span className="break-all">
-                {new Date(subscription.startDate).toLocaleDateString()} - {' '}
-                {new Date(subscription.endDate).toLocaleDateString()}
+                {manilaDate(subscription.startDate)} - {' '}
+                {manilaDate(subscription.endDate)}
               </span>
             </div>
-            {!isExpired && daysRemaining !== null && daysRemaining > 0 && (
+            {!isExpired && daysRemaining !== null && (
               <>
                 <span>•</span>
-                <span className="font-medium text-blue-700 dark:text-blue-400 whitespace-nowrap">{daysRemaining} days left</span>
+                <span className="font-medium text-blue-700 dark:text-blue-400 whitespace-nowrap">{daysLeftText(daysRemaining)}</span>
               </>
             )}
           </div>

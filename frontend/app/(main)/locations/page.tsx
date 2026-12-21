@@ -132,7 +132,7 @@ export default function LocationsPage() {
 
   // What the place earns is for its owner only (the server refuses anyone else)
   const seesRevenue = profile?.role === 'OWNER'
-  const { data: revenueMetrics } = useRevenueMetrics({ period: timePeriod }, seesRevenue)
+  const { data: revenueMetrics, isError: revenueError } = useRevenueMetrics({ period: timePeriod }, seesRevenue)
   const { data: branchPerformanceData } = useBranchPerformance({ period: timePeriod }, seesRevenue)
   
   // Handle data based on view type
@@ -393,10 +393,12 @@ export default function LocationsPage() {
     ...(seesRevenue ? [{
       key: 'totalRevenue',
       label: 'Revenue',
-      value: formatCurrency(stats.totalRevenue),
+      value: revenueMetrics ? formatCurrency(stats.totalRevenue) : '—',
       icon: DollarSign,
       color: stats.revenueGrowthRate >= 0 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400',
-      description: `${stats.revenueGrowthRate >= 0 ? '+' : ''}${stats.revenueGrowthRate.toFixed(1)}% vs previous period`
+      description: revenueMetrics
+        ? `${stats.revenueGrowthRate >= 0 ? '+' : ''}${stats.revenueGrowthRate.toFixed(1)}% vs previous period`
+        : revenueError ? "Couldn't load" : 'Loading...'
     }] : [])
   ]
 

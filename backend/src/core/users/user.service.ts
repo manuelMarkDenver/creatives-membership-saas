@@ -847,7 +847,8 @@ export class UsersService {
             },
           },
         },
-        orderBy: { createdAt: 'desc' },
+        // id breaks ties, so no one is skipped or repeated between pages
+        orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
         skip,
         take: limit,
       });

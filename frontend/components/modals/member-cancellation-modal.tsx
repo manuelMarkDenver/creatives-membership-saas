@@ -1,5 +1,6 @@
 'use client'
 
+import { manilaDate, manilaDaysUntil } from '@/lib/utils/manila-day'
 import { useState } from 'react'
 import { useCancelMember } from '@/lib/hooks/use-gym-member-actions'
 import { Button } from '@/components/ui/button'
@@ -120,10 +121,10 @@ export function MemberCancellationModal({
               </div>
               <div className="space-y-1 text-sm text-blue-600 dark:text-blue-400">
                 <p><strong>Plan:</strong> {currentMembership.planName}</p>
-                <p><strong>Valid Until:</strong> {new Date(currentMembership.endDate).toLocaleDateString()}</p>
+                <p><strong>Valid Until:</strong> {manilaDate(currentMembership.endDate)}</p>
                 <p><strong>Amount Paid:</strong> ₱{currentMembership.price}</p>
                 <p><strong>Days Remaining:</strong> {
-                  Math.max(0, Math.ceil((new Date(currentMembership.endDate).getTime() - new Date().getTime()) / (1000 * 60 * 60 * 24)))
+                  Math.max(0, manilaDaysUntil(currentMembership.endDate))
                 } days</p>
               </div>
             </div>
@@ -154,7 +155,7 @@ export function MemberCancellationModal({
                     <div className="space-y-1">
                       <div className="font-medium">End of Current Period</div>
                       <div className="text-xs text-muted-foreground">
-                        Member keeps access until {currentMembership ? new Date(currentMembership.endDate).toLocaleDateString() : 'expiration'}
+                        Member keeps access until {currentMembership ? manilaDate(currentMembership.endDate) : 'expiration'}
                       </div>
                     </div>
                   </SelectItem>
@@ -206,7 +207,7 @@ export function MemberCancellationModal({
                 <span>
                   {cancellationType === 'immediate' 
                     ? 'Today'
-                    : (currentMembership ? new Date(currentMembership.endDate).toLocaleDateString() : 'N/A')
+                    : (currentMembership ? manilaDate(currentMembership.endDate) : 'N/A')
                   }
                 </span>
               </div>

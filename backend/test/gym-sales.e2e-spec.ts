@@ -89,6 +89,23 @@ describe('Gym sales (e2e)', () => {
     return { tenantId, main, north, planId, call, member, pass, pay, walkIn };
   }
 
+  it('counts each member once at a branch, and not once removed', async () => {
+    const p = await place();
+    const count = async () =>
+      (await p.call('get', '/branches').expect(200)).body.find((b: any) => b.id === p.main)._count.activeMembers;
+    const assign = (userId: string) =>
+      prisma.gymUserBranch.create({
+        data: { userId, branchId: p.main, tenantId: p.tenantId, accessLevel: 'READ_ONLY' },
+      });
+    const home = await p.member(5);
+    await assign(home); // what adding a member on the web does
+    await p.member(5); // no assignment row
+    await assign(await p.member(5, p.north)); // a visitor
+    expect(await count()).toBe(3);
+    await prisma.gymMemberProfile.update({ where: { userId: home }, data: { deletedAt: new Date() } });
+    expect(await count()).toBe(2);
+  });
+
   describe('plans', () => {
     const plan = { name: 'Pass', duration: 7, type: 'WEEKLY' };
 

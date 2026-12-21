@@ -20,3 +20,10 @@ export function addDays(day: string, days: number) {
 export function manilaDaysUntil(at: Date | string, now: Date | string = new Date()) {
   return Math.round((Date.parse(manilaDay(at)) - Date.parse(manilaDay(now))) / 86_400_000)
 }
+
+/** What to say about a pass: it is good through midnight (Manila) of its end date. */
+export function daysLeftText(days: number) {
+  if (days < 0) return days === -1 ? 'Expired yesterday' : `Expired ${-days} days ago`
+  if (days === 0) return 'Last day today'
+  return days === 1 ? '1 day left' : `${days} days left`
+}

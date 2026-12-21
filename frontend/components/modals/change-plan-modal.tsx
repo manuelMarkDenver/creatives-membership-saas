@@ -1,5 +1,6 @@
 'use client'
 
+import { manilaDate } from '@/lib/utils/manila-day'
 import { useState, useEffect } from 'react'
 import { useMembershipPlans } from '@/lib/hooks/use-membership-plans'
 import { useProfile } from '@/lib/hooks/use-gym-users'
@@ -183,7 +184,7 @@ export function ChangePlanModal({
               </div>
               <div className="space-y-1 text-sm text-blue-600">
                 <p><strong>Plan:</strong> {currentMembership.gymMembershipPlan?.name}</p>
-                <p><strong>Valid until:</strong> {new Date(currentMembership.endDate).toLocaleDateString()}</p>
+                <p><strong>Valid until:</strong> {manilaDate(currentMembership.endDate)}</p>
                 <p><strong>Price:</strong> ₱{currentMembership.price}</p>
               </div>
             </div>

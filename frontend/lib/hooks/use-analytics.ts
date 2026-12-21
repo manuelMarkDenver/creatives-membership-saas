@@ -129,7 +129,6 @@ export function useRevenueMetrics(params: AnalyticsQueryParams = {}, enabled = t
         const response = await apiClient.get<RevenueMetrics>(
           `/gym/analytics/revenue-metrics?${searchParams.toString()}`
         );
-        console.log('Revenue metrics API response:', response.data);
         return response.data;
       } catch (error) {
         console.error('Revenue metrics API error:', error);

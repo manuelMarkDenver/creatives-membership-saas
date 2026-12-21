@@ -1,5 +1,6 @@
 'use client'
 
+import { manilaDate } from '@/lib/utils/manila-day'
 import { useState, useEffect } from 'react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
@@ -443,7 +444,7 @@ export function ExpiringMembersModal({
                 <div className="p-3 bg-gray-50 rounded-md">
                   <p className="font-medium">{selectedMemberForRenewal.gymMembershipPlan?.name}</p>
                   <p className="text-sm text-muted-foreground">₱{selectedMemberForRenewal.price.toLocaleString()}</p>
-                  <p className="text-xs text-red-600">Expired: {new Date(selectedMemberForRenewal.endDate).toLocaleDateString()}</p>
+                  <p className="text-xs text-red-600">{selectedMemberForRenewal.daysUntilExpiry < 0 ? 'Expired' : 'Good until'}: {manilaDate(selectedMemberForRenewal.endDate)}</p>
                 </div>
               </div>
             )}
@@ -651,7 +652,7 @@ function MemberCard({ member, showTenant = false, compact = false, onRenewClick 
       <div className={`text-right sm:text-right flex flex-row sm:flex-col justify-between sm:justify-end sm:items-end gap-2 ${compact ? 'text-xs' : 'text-sm'} sm:ml-4`}>
         <div className="flex items-center gap-1 text-gray-600 dark:text-gray-400">
           <Calendar className="h-3 w-3" />
-          <span>{new Date(member.endDate).toLocaleDateString()}</span>
+          <span>{manilaDate(member.endDate)}</span>
         </div>
         
         {/* Renew Button */}

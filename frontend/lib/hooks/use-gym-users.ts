@@ -29,11 +29,11 @@ export function useUsers(params?: UserQueryParams) {
 // Get users by tenant
 export function useUsersByTenant(
   tenantId: string, 
-  params?: Omit<UserQueryParams, 'tenantId'>
+  params?: Omit<UserQueryParams, 'tenantId' | 'page' | 'limit'>
 ) {
   return useQuery({
     queryKey: userKeys.byTenant(tenantId, params),
-    queryFn: () => usersApi.getByTenant(tenantId, params),
+    queryFn: () => usersApi.getAllByTenant(tenantId, params),
     enabled: !!tenantId,
   })
 }

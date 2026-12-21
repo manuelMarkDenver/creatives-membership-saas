@@ -1,3 +1,5 @@
+import { daysLeftText, manilaDaysUntil } from './manila-day'
+
 // REDESIGNED Member Status System - Proper Separation of Concerns
 // This fixes the fundamental conflict between display and notification logic
 
@@ -138,28 +140,24 @@ function calculateMemberStatusFromPass(member: MemberData): MemberEffectiveStatu
     }
   }
 
-  const currentDate = new Date()
-  currentDate.setHours(0, 0, 0, 0) // Normalize to start of day
-
   // Check subscription status - prefer gymSubscriptions over businessData
   let subscriptionStatus: string
-  let subscriptionEndDate: Date | null = null
+  let daysLeft: number | null = null // whole Manila days; 0 = the last day, still good
   let subscriptionCancelledAt: string | null = null
 
   if (subscription) {
     subscriptionStatus = subscription.status
     subscriptionCancelledAt = subscription.cancelledAt || null
     if (subscription.endDate) {
-      subscriptionEndDate = new Date(subscription.endDate)
-      subscriptionEndDate.setHours(0, 0, 0, 0)
+      daysLeft = manilaDaysUntil(subscription.endDate)
     }
   } else {
     subscriptionStatus = 'UNKNOWN'
   }
 
   // Check if subscription is expired or expiring soon (within 7 days)
-  const isExpired = subscriptionEndDate && subscriptionEndDate < currentDate
-  const isExpiringSoon = subscriptionEndDate && subscriptionEndDate <= new Date(currentDate.getTime() + (7 * 24 * 60 * 60 * 1000))
+  const isExpired = daysLeft !== null && daysLeft < 0
+  const isExpiringSoon = daysLeft !== null && daysLeft <= 7
 
   // Check if subscription is cancelled
   // Treat cancelledAt as a cancellation signal only when the status is not ACTIVE.
@@ -194,14 +192,10 @@ function calculateMemberStatusFromPass(member: MemberData): MemberEffectiveStatu
   // 1. Subscription is marked as EXPIRED in the database, OR
   // 2. Subscription is ACTIVE but past the end date
   if (subscriptionStatus === 'EXPIRED' || (isExpired && subscriptionStatus === 'ACTIVE')) {
-    const daysOverdue = subscriptionEndDate 
-      ? Math.ceil((currentDate.getTime() - subscriptionEndDate.getTime()) / (1000 * 60 * 60 * 24))
-      : 0
-    
     const result = {
       canAccessFacilities: false,
       displayStatus: 'EXPIRED' as const,
-      primaryIssue: daysOverdue > 0 ? `Expired ${daysOverdue} days ago` : 'Subscription expired',
+      primaryIssue: isExpired && daysLeft !== null ? daysLeftText(daysLeft) : 'Subscription expired',
       statusColor: 'red' as const,
       statusIcon: 'clock' as const
     }
@@ -212,14 +206,10 @@ function calculateMemberStatusFromPass(member: MemberData): MemberEffectiveStatu
   
   // Check if subscription is expiring soon (but still active)
   if (isExpiringSoon && !isExpired && subscriptionStatus === 'ACTIVE') {
-    const daysRemaining = subscriptionEndDate 
-      ? Math.ceil((subscriptionEndDate.getTime() - currentDate.getTime()) / (1000 * 60 * 60 * 24))
-      : 0
-      
     const result = {
       canAccessFacilities: true,
       displayStatus: 'EXPIRING' as const,
-      primaryIssue: `Expires in ${daysRemaining} days`,
+      primaryIssue: daysLeft !== null ? daysLeftText(daysLeft) : undefined,
       statusColor: 'yellow' as const,
       statusIcon: 'alert' as const
     }
@@ -228,9 +218,7 @@ function calculateMemberStatusFromPass(member: MemberData): MemberEffectiveStatu
     return result
   }
 
-  if (subscriptionStatus === 'ACTIVE' && subscriptionEndDate && subscriptionEndDate >= currentDate) {
-    const daysRemaining = Math.ceil((subscriptionEndDate.getTime() - currentDate.getTime()) / (1000 * 60 * 60 * 24))
-
+  if (subscriptionStatus === 'ACTIVE' && daysLeft !== null && daysLeft >= 0) {
     // Check if member has a card - if not, they cannot access facilities
     const hasCard = cardStatus === 'ACTIVE'
     const canAccess = hasCard
@@ -240,9 +228,7 @@ function calculateMemberStatusFromPass(member: MemberData): MemberEffectiveStatu
       displayStatus: 'ACTIVE' as const,
       primaryIssue: !hasCard
         ? 'Card required for gym access'
-        : daysRemaining <= 7
-          ? `Expires in ${daysRemaining} days`
-          : undefined,
+        : undefined,
       statusColor: hasCard ? 'green' as const : 'orange' as const,
       statusIcon: hasCard ? 'check' as const : 'alert' as const
     }

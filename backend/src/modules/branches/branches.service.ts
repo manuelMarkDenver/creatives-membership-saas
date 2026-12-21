@@ -180,6 +180,7 @@ export class BranchesService {
                 id: true,
                 role: true,
                 deletedAt: true,
+                gymMemberProfile: { select: { primaryBranchId: true, deletedAt: true } },
               },
             },
           },
@@ -198,6 +199,7 @@ export class BranchesService {
         by: ['primaryBranchId'],
         where: {
           primaryBranchId: { in: branchIds },
+          deletedAt: null,
           user: {
             deletedAt: null,
             role: 'CLIENT', // Only count CLIENT role users (gym members)
@@ -220,8 +222,12 @@ export class BranchesService {
       const membersFromBranches = branch.gymUserBranches.filter(
         (ub) => ub.user.role === 'CLIENT',
       );
+      // People whose home is this branch are counted below, so only count visitors here
       const activeMembersFromBranches = membersFromBranches.filter(
-        (ub) => !ub.user.deletedAt,
+        (ub) =>
+          !ub.user.deletedAt &&
+          !ub.user.gymMemberProfile?.deletedAt &&
+          ub.user.gymMemberProfile?.primaryBranchId !== branch.id,
       ).length;
       const deletedMembers = membersFromBranches.filter(
         (ub) => ub.user.deletedAt,
@@ -235,8 +241,6 @@ export class BranchesService {
       const membersWithPrimaryBranchCount =
         primaryBranchCounts.get(branch.id) || 0;
 
-      // Total members = sum of both sources (primaryBranchId members are NOT in gymUserBranches table by design)
-      // No double-counting because primaryBranchId members don't have gymUserBranch records
       const totalMembers =
         activeMembersFromBranches + membersWithPrimaryBranchCount;
 
@@ -276,6 +280,7 @@ export class BranchesService {
                 id: true,
                 role: true,
                 deletedAt: true,
+                gymMemberProfile: { select: { primaryBranchId: true, deletedAt: true } },
               },
             },
           },
@@ -294,6 +299,7 @@ export class BranchesService {
         by: ['primaryBranchId'],
         where: {
           primaryBranchId: { in: branchIds },
+          deletedAt: null,
           user: {
             deletedAt: null,
             role: 'CLIENT', // Only count CLIENT role users (gym members)
@@ -316,8 +322,12 @@ export class BranchesService {
       const membersFromBranches = branch.gymUserBranches.filter(
         (ub) => ub.user.role === 'CLIENT',
       );
+      // People whose home is this branch are counted below, so only count visitors here
       const activeMembersFromBranches = membersFromBranches.filter(
-        (ub) => !ub.user.deletedAt,
+        (ub) =>
+          !ub.user.deletedAt &&
+          !ub.user.gymMemberProfile?.deletedAt &&
+          ub.user.gymMemberProfile?.primaryBranchId !== branch.id,
       ).length;
       const deletedMembers = membersFromBranches.filter(
         (ub) => ub.user.deletedAt,
@@ -331,8 +341,6 @@ export class BranchesService {
       const membersWithPrimaryBranchCount =
         primaryBranchCounts.get(branch.id) || 0;
 
-      // Total members = sum of both sources (primaryBranchId members are NOT in gymUserBranches table by design)
-      // No double-counting because primaryBranchId members don't have gymUserBranch records
       const totalMembers =
         activeMembersFromBranches + membersWithPrimaryBranchCount;
 

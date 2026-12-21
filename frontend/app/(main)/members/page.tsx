@@ -1,5 +1,6 @@
 'use client'
 
+import { manilaDate, manilaDaysUntil } from '@/lib/utils/manila-day'
 import { useState, useEffect } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useProfile, useUsersByTenant, userKeys } from '@/lib/hooks/use-gym-users'
@@ -43,7 +44,6 @@ import { AddMemberModal } from '@/components/modals/add-member-modal'
 import { AssignCardModal } from '@/components/modals/assign-card-modal'
 import { ReplaceCardModal } from '@/components/modals/replace-card-modal'
 import { ReclaimPendingModal } from '@/components/modals/reclaim-pending-modal'
-import { MemberActionsModal } from '@/components/modals/member-actions-modal'
 import { MemberCard } from '@/components/members/member-card'
 import { StatsOverview } from '@/components/members/stats-overview'
 import { useRenewMemberSubscription, useRenewMembership, useCancelMember } from '@/lib/hooks/use-gym-member-actions'
@@ -324,10 +324,10 @@ export default function MembersPage() {
   } : noExpiry ? frontendStats : {
     // For tenant admins, use backend gym subscription stats when available for better accuracy
     // This counts unique gym members by their current subscription status with proper filtering
-    total: gymSubscriptionStats?.total || frontendStats.total,
-    active: gymSubscriptionStats?.active || frontendStats.active,
-    expired: gymSubscriptionStats?.expired || frontendStats.expired,
-    cancelled: gymSubscriptionStats?.cancelled || frontendStats.cancelled,
+    total: gymSubscriptionStats?.total ?? frontendStats.total,
+    active: gymSubscriptionStats?.active ?? frontendStats.active,
+    expired: gymSubscriptionStats?.expired ?? frontendStats.expired,
+    cancelled: gymSubscriptionStats?.cancelled ?? frontendStats.cancelled,
     // Frontend calculation for other stats that backend doesn't provide
     expiring: frontendStats.expiring,
     deleted: frontendStats.deleted
@@ -665,11 +665,11 @@ export default function MembersPage() {
                   <p className="font-medium text-gray-900">{selectedMemberForAction.gymSubscriptions[0].gymMembershipPlan?.name}</p>
                   <p className="text-sm text-gray-700">₱{selectedMemberForAction.gymSubscriptions[0].price}</p>
                   {(() => {
-                    const end = new Date(selectedMemberForAction.gymSubscriptions[0].endDate)
-                    const expired = end.getTime() < Date.now()
+                    const end = selectedMemberForAction.gymSubscriptions[0].endDate
+                    const expired = manilaDaysUntil(end) < 0
                     return (
                       <p className={`text-xs ${expired ? 'text-red-600' : 'text-gray-600'}`}>
-                        {expired ? 'Expired' : 'Expires'}: {end.toLocaleDateString()}
+                        {expired ? 'Expired' : 'Good until'}: {manilaDate(end)}
                       </p>
                     )
                   })()}
@@ -773,21 +773,6 @@ export default function MembersPage() {
           </DialogFooter>
         </DialogContent>
        </Dialog>
-
-        <MemberActionsModal
-          isOpen={!!selectedMemberForAction}
-          onClose={() => setSelectedMemberForAction(null)}
-          member={selectedMemberForAction || undefined}
-          actionType="cancel"
-          onReclaimNeeded={(reclaimInfo) => {
-            console.log('🚀 PARENT: onReclaimNeeded called with:', reclaimInfo)
-            console.log('📊 PARENT: Current showReclaimModal before:', showReclaimModal)
-            console.log('📊 PARENT: Current reclaimInfo before:', reclaimInfo)
-            setReclaimInfo(reclaimInfo)
-            setShowReclaimModal(true)
-            console.log('✅ PARENT: State updated - should show modal now')
-          }}
-        />
 
        {reclaimInfo && (
         <ReclaimPendingModal

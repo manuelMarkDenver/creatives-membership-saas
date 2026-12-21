@@ -1,5 +1,6 @@
 'use client'
 
+import { manilaDate } from '@/lib/utils/manila-day'
 import { useState } from 'react'
 import { User } from '@/types'
 import { Button } from '@/components/ui/button'
@@ -126,7 +127,7 @@ export function DeleteMemberModal({
                   </p>
                   <p className="text-xs text-blue-600 flex items-center gap-1">
                     <Calendar className="h-3 w-3" />
-                    Expires: {new Date(subscription.endDate).toLocaleDateString()}
+                    Expires: {manilaDate(subscription.endDate)}
                   </p>
                 </div>
               )}
