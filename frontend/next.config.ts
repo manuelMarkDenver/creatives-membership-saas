@@ -14,6 +14,7 @@ const nextConfig: NextConfig = {
     return [
       { source: '/tenant-plans', destination: '/membership-plans', permanent: false },
       { source: '/users', destination: '/staff', permanent: false },
+      { source: '/member-subscriptions', destination: '/membership-plans', permanent: false },
       { source: '/auth/google-tenant-selection', destination: '/auth/login', permanent: false },
     ];
   },

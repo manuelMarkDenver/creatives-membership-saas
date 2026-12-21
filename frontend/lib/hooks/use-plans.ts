@@ -1,112 +1,99 @@
-import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { plansApi, Plan, CreatePlanData, UpdatePlanData } from '@/lib/api/plans'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { apiClient } from '@/lib/api/client'
+import { apiError } from '@/lib/hooks/use-staff'
 
-// Query keys
-export const planKeys = {
-  all: ['plans'] as const,
-  lists: () => [...planKeys.all, 'list'] as const,
-  list: (filters: string) => [...planKeys.lists(), { filters }] as const,
-  details: () => [...planKeys.all, 'detail'] as const,
-  detail: (id: string) => [...planKeys.details(), id] as const,
-  subscriptions: (id: string) => [...planKeys.all, 'subscriptions', id] as const,
+/** `days` fills in how long the plan lasts when the kind is picked. */
+export const PLAN_KINDS: { value: string; label: string; days?: number }[] = [
+  { value: 'DAY_PASS', label: 'Day pass', days: 1 },
+  { value: 'WEEKLY', label: 'Weekly', days: 7 },
+  { value: 'MONTHLY', label: 'Monthly', days: 30 },
+  { value: 'QUARTERLY', label: 'Quarterly', days: 90 },
+  { value: 'SEMI_ANNUAL', label: 'Half a year', days: 180 },
+  { value: 'ANNUAL', label: 'Yearly', days: 365 },
+  { value: 'UNLIMITED', label: 'Unlimited' },
+  { value: 'STUDENT', label: 'Student' },
+  { value: 'SENIOR', label: 'Senior' },
+  { value: 'CORPORATE', label: 'Corporate' },
+]
+
+export interface Plan {
+  id: string
+  name: string
+  description: string | null
+  /** A decimal, sent as text. */
+  price: string | number
+  duration: number
+  type: string
+  benefits: string[]
+  isActive: boolean
+  memberCount: number
+  isDeleted: boolean
 }
 
-// Get all plans
-export function usePlans() {
+export interface PlanInput {
+  name: string
+  description: string
+  price: number
+  duration: number
+  type: string
+  benefits: string[]
+}
+
+/** Older plans hold their benefits as text or as `{ features: [] }`. */
+function toLines(value: unknown): string[] {
+  if (typeof value === 'string') {
+    try {
+      return toLines(JSON.parse(value))
+    } catch {
+      return value ? [value] : []
+    }
+  }
+  if (Array.isArray(value)) return value.filter((v): v is string => typeof v === 'string' && !!v)
+  if (value && typeof value === 'object') return toLines((value as { features?: unknown }).features ?? [])
+  return []
+}
+
+export function planError(error: unknown, fallback: string): string {
+  const message = apiError(error, fallback)
+  if (/already exists/i.test(message)) return 'Another plan already has this name. Pick a different one.'
+  if (/active subscriptions/i.test(message)) return 'People are on this plan, so it can\'t be deleted. Stop selling it instead.'
+  return message
+}
+
+/** Every plan of the signed-in person's place, deleted ones too. */
+export function usePlans(enabled: boolean) {
   return useQuery({
-    queryKey: planKeys.list('all'),
-    queryFn: () => plansApi.getAllPlans(),
-    staleTime: 5 * 60 * 1000, // 5 minutes
-  })
-}
-
-// Get active plans only
-export function useActivePlans() {
-  return useQuery({
-    queryKey: planKeys.list('active'),
-    queryFn: () => plansApi.getActivePlans(),
-    staleTime: 5 * 60 * 1000, // 5 minutes
-  })
-}
-
-// Get plan by ID
-export function usePlan(id: string) {
-  return useQuery({
-    queryKey: planKeys.detail(id),
-    queryFn: () => plansApi.getPlanById(id),
-    enabled: !!id,
-    staleTime: 5 * 60 * 1000, // 5 minutes
-  })
-}
-
-// Get plan subscriptions
-export function usePlanSubscriptions(id: string) {
-  return useQuery({
-    queryKey: planKeys.subscriptions(id),
-    queryFn: () => plansApi.getPlanSubscriptions(id),
-    enabled: !!id,
-    staleTime: 2 * 60 * 1000, // 2 minutes
-  })
-}
-
-// Create plan mutation
-export function useCreatePlan() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (data: CreatePlanData) => plansApi.createPlan(data),
-    onSuccess: () => {
-      // Invalidate plan lists
-      queryClient.invalidateQueries({ queryKey: planKeys.lists() })
+    queryKey: ['membership-plans', 'with-deleted'],
+    queryFn: async (): Promise<Plan[]> => {
+      const { data } = await apiClient.get('/gym/membership-plans', { params: { includeDeleted: true } })
+      return (data.data as Plan[]).map((plan) => ({ ...plan, benefits: toLines(plan.benefits) }))
     },
+    enabled,
   })
 }
 
-// Update plan mutation
-export function useUpdatePlan() {
+export function usePlanActions() {
   const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: ({ id, data }: { id: string; data: UpdatePlanData }) => 
-      plansApi.updatePlan(id, data),
-    onSuccess: (updatedPlan) => {
-      // Update the specific plan in the cache
-      queryClient.setQueryData(planKeys.detail(updatedPlan.id), updatedPlan)
-      
-      // Invalidate plan lists
-      queryClient.invalidateQueries({ queryKey: planKeys.lists() })
-    },
-  })
-}
-
-// Delete plan mutation
-export function useDeletePlan() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (id: string) => plansApi.deletePlan(id),
-    onSuccess: (_, id) => {
-      // Remove the plan from cache
-      queryClient.removeQueries({ queryKey: planKeys.detail(id) })
-      
-      // Invalidate plan lists
-      queryClient.invalidateQueries({ queryKey: planKeys.lists() })
-    },
-  })
-}
-
-// Toggle plan status mutation
-export function useTogglePlanStatus() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (id: string) => plansApi.togglePlanStatus(id),
-    onSuccess: (updatedPlan) => {
-      // Update the specific plan in the cache
-      queryClient.setQueryData(planKeys.detail(updatedPlan.id), updatedPlan)
-      
-      // Invalidate plan lists
-      queryClient.invalidateQueries({ queryKey: planKeys.lists() })
-    },
-  })
+  const onSettled = () => queryClient.invalidateQueries({ queryKey: ['membership-plans'] })
+  return {
+    save: useMutation({
+      mutationFn: ({ id, data }: { id?: string; data: PlanInput }) =>
+        id ? apiClient.patch(`/gym/membership-plans/${id}`, data) : apiClient.post('/gym/membership-plans', data),
+      onSettled,
+    }),
+    toggle: useMutation({
+      mutationFn: (id: string) => apiClient.patch(`/gym/membership-plans/${id}/toggle-status`),
+      onSettled,
+    }),
+    remove: useMutation({
+      mutationFn: ({ id, reason }: { id: string; reason: string }) =>
+        apiClient.post(`/gym/membership-plans/${id}/soft-delete`, { reason: reason || 'No reason given' }),
+      onSettled,
+    }),
+    restore: useMutation({
+      mutationFn: (id: string) =>
+        apiClient.post(`/gym/membership-plans/${id}/restore`, { reason: 'Brought back from the Plans page' }),
+      onSettled,
+    }),
+  }
 }

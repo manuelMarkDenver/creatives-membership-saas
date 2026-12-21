@@ -44,7 +44,6 @@ const PLANS: NavigationItem = {
   href: '/membership-plans',
   icon: Tag,
   feature: 'plans',
-  also: ['/member-subscriptions'],
 }
 const CARDS: NavigationItem = { name: 'Cards', href: '/inventory', icon: CreditCard }
 const BRANCHES: NavigationItem = { name: 'Branches', href: '/locations', icon: MapPin }
@@ -71,7 +70,6 @@ const FEATURE_PAGES: [string, FeatureKey][] = [
   ['/daily', 'walkIns'],
   ['/hours', 'hours'],
   ['/settings/activities', 'activities'],
-  ['/member-subscriptions', 'revenue'],
 ]
 
 const isUnder = (pathname: string, href: string) => pathname === href || pathname.startsWith(href + '/')
