@@ -189,7 +189,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
               className={cn(BAR_ITEM, current && 'bg-accent font-semibold text-accent-foreground')}
             >
               <item.icon className="h-5 w-5 shrink-0" />
-              <span className="max-w-full truncate">{item.name}</span>
+              <span className="line-clamp-2 max-w-full text-center leading-tight">{item.name}</span>
             </Link>
           )
         })}
