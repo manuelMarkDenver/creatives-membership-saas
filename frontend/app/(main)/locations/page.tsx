@@ -130,9 +130,10 @@ export default function LocationsPage() {
   const { data: billing } = useBilling(undefined, profile?.role === 'OWNER')
   const branchPrice = billing && !billing.complimentary ? billing.prices.extraBranchPrice : 0
 
-  // Fetch analytics data
-  const { data: revenueMetrics } = useRevenueMetrics({ period: timePeriod })
-  const { data: branchPerformanceData } = useBranchPerformance({ period: timePeriod })
+  // What the place earns is for its owner only (the server refuses anyone else)
+  const seesRevenue = profile?.role === 'OWNER'
+  const { data: revenueMetrics } = useRevenueMetrics({ period: timePeriod }, seesRevenue)
+  const { data: branchPerformanceData } = useBranchPerformance({ period: timePeriod }, seesRevenue)
   
   // Handle data based on view type
   const locations = isSuperAdmin && !selectedTenantId ? (systemWideData || []) : (tenantLocationsData || [])
@@ -389,21 +390,21 @@ export default function LocationsPage() {
       color: 'text-blue-700 dark:text-blue-400',
       description: stats.totalMembers === 0 ? 'No members yet' : 'Across all locations'
     },
-    {
+    ...(seesRevenue ? [{
       key: 'totalRevenue',
       label: 'Revenue',
       value: formatCurrency(stats.totalRevenue),
       icon: DollarSign,
       color: stats.revenueGrowthRate >= 0 ? 'text-green-700 dark:text-green-400' : 'text-red-700 dark:text-red-400',
       description: `${stats.revenueGrowthRate >= 0 ? '+' : ''}${stats.revenueGrowthRate.toFixed(1)}% vs previous period`
-    }
+    }] : [])
   ]
 
   // Compact summary for mobile (first 3 most important stats)
   const compactSummary = [
     locationStats[0], // Total
     locationStats[2], // Members
-    locationStats[3], // Revenue
+    ...locationStats.slice(3), // Revenue (owner only)
   ]
 
   return (
@@ -554,12 +555,13 @@ export default function LocationsPage() {
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value="name">Name (A-Z)</SelectItem>
-                    <SelectItem value="revenue">Revenue (Highest)</SelectItem>
+                    {seesRevenue && <SelectItem value="revenue">Revenue (Highest)</SelectItem>}
                     <SelectItem value="members">Members (Most)</SelectItem>
-                    <SelectItem value="growth">Growth Rate (Fastest)</SelectItem>
+                    {seesRevenue && <SelectItem value="growth">Growth Rate (Fastest)</SelectItem>}
                   </SelectContent>
                 </Select>
               </div>
+              {seesRevenue && (
               <div className="flex-1">
                 <Label className="text-xs text-muted-foreground mb-2">Analytics Period</Label>
                 <Select value={timePeriod} onValueChange={(value: TimePeriod) => setTimePeriod(value)}>
@@ -574,6 +576,7 @@ export default function LocationsPage() {
                   </SelectContent>
                 </Select>
               </div>
+              )}
             </div>
           </div>
 

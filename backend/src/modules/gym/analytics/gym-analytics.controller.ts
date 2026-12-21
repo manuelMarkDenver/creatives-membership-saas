@@ -1,12 +1,21 @@
-import { Controller, Get, Query, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Controller,
+  Get,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
 import { GymAnalyticsService } from './gym-analytics.service';
 import { AuthGuard } from '../../../core/auth/auth.guard';
 import { GetUser } from '../../../core/auth/decorators/get-user.decorator';
-import type { User } from '@prisma/client';
+import { RBACGuard, RequiredRoles } from '../../../core/guard/rbac.guard';
+import { Role, type User } from '@prisma/client';
 import { AnalyticsQueryDto } from './dto/analytics-query.dto';
 
+/** What the place earns: for its owner only. */
 @Controller('gym/analytics')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RBACGuard)
+@RequiredRoles(Role.OWNER)
 export class GymAnalyticsController {
   constructor(private readonly analyticsService: GymAnalyticsService) {}
 
@@ -16,7 +25,7 @@ export class GymAnalyticsController {
     @Query() query: AnalyticsQueryDto,
   ) {
     if (!user.tenantId) {
-      throw new Error('Tenant ID is required');
+      throw new BadRequestException('Tenant ID is required');
     }
     return this.analyticsService.getRevenueMetrics(user.tenantId, query);
   }
@@ -27,7 +36,7 @@ export class GymAnalyticsController {
     @Query() query: AnalyticsQueryDto,
   ) {
     if (!user.tenantId) {
-      throw new Error('Tenant ID is required');
+      throw new BadRequestException('Tenant ID is required');
     }
     return this.analyticsService.getBranchPerformance(user.tenantId, query);
   }
@@ -38,7 +47,7 @@ export class GymAnalyticsController {
     @Query() query: AnalyticsQueryDto,
   ) {
     if (!user.tenantId) {
-      throw new Error('Tenant ID is required');
+      throw new BadRequestException('Tenant ID is required');
     }
     return this.analyticsService.getMemberGrowthStats(user.tenantId, query);
   }
@@ -49,7 +58,7 @@ export class GymAnalyticsController {
     @Query() query: AnalyticsQueryDto,
   ) {
     if (!user.tenantId) {
-      throw new Error('Tenant ID is required');
+      throw new BadRequestException('Tenant ID is required');
     }
     return this.analyticsService.getOwnerInsights(user.tenantId, query);
   }

@@ -59,7 +59,7 @@ describe('Tenant isolation (e2e)', () => {
   }
 
   async function user(
-    role: 'OWNER' | 'MANAGER' | 'STAFF' | 'SUPER_ADMIN',
+    role: 'OWNER' | 'MANAGER' | 'STAFF' | 'CLIENT' | 'SUPER_ADMIN',
     tenantId: string | null,
   ) {
     const email = `${role.toLowerCase()}-${randomUUID()}@example.test`;
@@ -788,6 +788,24 @@ describe('Tenant isolation (e2e)', () => {
       htmlContent: 'H',
     }).expect(201);
     expect(made.body.tenantId).toBe(a.tenantId);
+  });
+
+  it.each([
+    'revenue-metrics',
+    'branch-performance',
+    'member-growth',
+    'owner-insights',
+  ])('gym/analytics/%s is for the owner only', async (route) => {
+    const path = `/gym/analytics/${route}`;
+    for (const role of ['CLIENT', 'STAFF', 'MANAGER'] as const) {
+      const token = await signIn((await user(role, a.tenantId)).email!);
+      const res = await call('get', path, token);
+      expect([role, res.status]).toEqual([role, 403]);
+      // The web app signs people out on a 403 unless the message names a role.
+      expect(res.body.message).toContain('role');
+    }
+    await call('get', path, a.owner).expect(200);
+    await call('get', path, admin).expect(400); // no place of their own
   });
 
   it('an account with no tenant cannot borrow one from the request', async () => {
