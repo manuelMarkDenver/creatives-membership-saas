@@ -29,6 +29,10 @@ export interface CreateTenantDto {
 export interface UpdateTenantDto {
   name?: string
   category?: BusinessCategory
+  /** Super admin: the kind of place (a key from GET /place-types). */
+  placeType?: string
+  /** Super admin: feature switches on top of the type. null / {} = the type's defaults. */
+  featureOverrides?: Record<string, boolean> | null
   description?: string
   address?: string
   phoneNumber?: string

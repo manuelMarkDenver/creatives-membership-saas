@@ -62,6 +62,12 @@ export interface Tenant {
   /** A demo / sample place (seeded). Super admins can reset its history. */
   isDemo?: boolean
   category: BusinessCategory
+  /** Kind of place (backend place-types.ts). The resolved config is in placeConfig. */
+  placeType?: string
+  /** This place's own feature switches on top of its type. null = the type's. */
+  featureOverrides?: Partial<import('@/lib/place-types').PlaceFeatures> | null
+  /** The type with this place's switches applied (sent by the tenant API). */
+  placeConfig?: import('@/lib/place-types').PlaceConfig
   logoUrl?: string
   address?: string
   phoneNumber?: string

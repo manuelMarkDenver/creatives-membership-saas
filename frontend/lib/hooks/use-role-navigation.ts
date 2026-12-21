@@ -17,6 +17,7 @@ import {
   ListChecks
 } from 'lucide-react'
 import { Role } from '@/types'
+import type { FeatureKey, PlaceConfig } from '@/lib/place-types'
 
 interface NavigationItem {
   name: string
@@ -25,6 +26,10 @@ interface NavigationItem {
   roles: Role[]
   description?: string
   isFutureFeature?: boolean
+  /** Shown only when the place has this feature (its type plus its own switches). */
+  feature?: FeatureKey
+  /** The name is the place's word for its people (Members, Employees, Family members...). */
+  peopleWord?: boolean
 }
 
 const NAVIGATION_ITEMS: NavigationItem[] = [
@@ -73,7 +78,8 @@ const NAVIGATION_ITEMS: NavigationItem[] = [
     href: '/members',
     icon: Users,
     roles: ['SUPER_ADMIN' as Role, 'OWNER' as Role, 'MANAGER' as Role, 'STAFF' as Role],
-    description: 'Manage gym members'
+    description: 'Manage gym members',
+    peopleWord: true
   },
   {
     name: 'Membership Plans',
@@ -81,28 +87,32 @@ const NAVIGATION_ITEMS: NavigationItem[] = [
     icon: Calendar,
     roles: ['OWNER' as Role, 'MANAGER' as Role],
     description: 'Manage tenant membership plans',
-    isFutureFeature: true
+    isFutureFeature: true,
+    feature: 'plans'
   },
   {
     name: 'Daily',
     href: '/daily',
     icon: CalendarDays,
     roles: ['OWNER' as Role, 'MANAGER' as Role, 'STAFF' as Role],
-    description: 'Daily walk-in entries and reports'
+    description: 'Daily walk-in entries and reports',
+    feature: 'walkIns'
   },
   {
     name: 'Hours',
     href: '/hours',
     icon: Clock,
     roles: ['OWNER' as Role, 'MANAGER' as Role],
-    description: 'First in and last out per person per day'
+    description: 'First in and last out per person per day',
+    feature: 'hours'
   },
   {
     name: 'Activities',
     href: '/settings/activities',
     icon: ListChecks,
     roles: ['OWNER' as Role, 'MANAGER' as Role],
-    description: 'Settings: what people can switch to on the tablet (Sleep, Meeting...)'
+    description: 'Settings: what people can switch to on the tablet (Sleep, Meeting...)',
+    feature: 'activities'
   },
 
   // Member-specific
@@ -145,7 +155,8 @@ const NAVIGATION_ITEMS: NavigationItem[] = [
     icon: Calendar,
     roles: ['OWNER' as Role, 'MANAGER' as Role, 'STAFF' as Role],
     description: 'Manage gym membership plans',
-    isFutureFeature: true
+    isFutureFeature: true,
+    feature: 'revenue'
   },
   {
     name: 'Subscription',
@@ -180,14 +191,19 @@ const NAVIGATION_ITEMS: NavigationItem[] = [
   },
 ]
 
-export function useRoleNavigation(userRole?: Role) {
+/**
+ * Menu for a role. With a place config, items whose feature the place doesn't have are hidden and
+ * "Members" uses the place's word for its people.
+ */
+export function useRoleNavigation(userRole?: Role, place?: PlaceConfig) {
   const navigation = useMemo(() => {
     if (!userRole) return []
 
     return NAVIGATION_ITEMS.filter(item =>
-      item.roles.includes(userRole) && !item.isFutureFeature
-    )
-  }, [userRole])
+      item.roles.includes(userRole) && !item.isFutureFeature &&
+      (!place || !item.feature || place.features[item.feature])
+    ).map(item => (place && item.peopleWord ? { ...item, name: place.words.people } : item))
+  }, [userRole, place])
 
   const getDefaultRoute = useMemo(() => {
     switch (userRole) {

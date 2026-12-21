@@ -84,7 +84,7 @@ export default function TenantSwitcher() {
             <div className="flex flex-col">
               <span className="text-sm">{tenant.name}</span>
               <span className="text-xs text-muted-foreground">
-                {tenant.category}
+                {tenant.placeConfig?.label ?? tenant.category}
                 {tenant.isDemo && ' · Demo'}
               </span>
             </div>

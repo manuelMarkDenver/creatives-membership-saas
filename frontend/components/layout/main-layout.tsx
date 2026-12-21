@@ -29,6 +29,7 @@ import { DemoResetButton } from './demo-reset-button'
 import { ExpiringMembersButton } from '@/components/ui/expiring-members-button'
 import { ExpiringMembersAutoPopup } from '@/components/ui/expiring-members-auto-popup'
 import OnboardingWrapper from '@/components/onboarding-wrapper'
+import { usePlaceConfig } from '@/lib/place-types'
 import { APP_NAME, APP_WORDMARK_DARK, APP_WORDMARK_LIGHT } from '@/lib/branding'
 
 interface MainLayoutProps {
@@ -64,7 +65,9 @@ export default function MainLayout({ children }: MainLayoutProps) {
   }, [profile?.tenantId, currentTenant])
 
   // Get role-based navigation (must be called before any early returns to maintain hooks order)
-  const { navigation } = useRoleNavigation(profile?.role)
+  // The place's type with its own switches: hides what it doesn't use, names its people.
+  const { config: place, isLoaded: placeLoaded } = usePlaceConfig()
+  const { navigation } = useRoleNavigation(profile?.role, placeLoaded ? place : undefined)
 
   // Get subscription status for owners only (must be called before early returns)
   // Temporarily disabled due to backend tenant context issue
@@ -200,7 +203,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
                <div className="text-sm text-gray-600 dark:text-gray-300 truncate">
                  <span className="font-medium truncate">{currentTenant.name}</span>
                  <span className="ml-2 text-xs px-2 py-1 rounded-full bg-gray-100 dark:bg-gray-700 dark:text-gray-200 flex-shrink-0">
-                   {currentTenant.category}
+                   {placeLoaded ? place.label : currentTenant.placeConfig?.label ?? currentTenant.category}
                  </span>
                  {currentTenant.isDemo && (
                    <span className="ml-2 text-xs px-2 py-1 rounded-full bg-amber-100 text-amber-800 dark:bg-amber-900/40 dark:text-amber-200 flex-shrink-0">
