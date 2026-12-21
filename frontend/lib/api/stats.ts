@@ -103,7 +103,7 @@ export interface StaffStats {
   name: string
   email?: string
   role: string
-  isActive: boolean
+  deletedAt?: string | null
   createdAt: string
   tenant?: {
     id: string

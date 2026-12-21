@@ -27,7 +27,7 @@ type Props = {
 }
 
 /**
- * Sets the PIN a staff member types to open admin mode on the GymBossLab Android app.
+ * Sets the PIN a staff member types to open admin mode on the Tap1k tablet app.
  * The server stores only a hash; tablets receive it on their next sync.
  */
 export function KioskPinDialog({ user, open, onOpenChange }: Props) {
@@ -49,10 +49,10 @@ export function KioskPinDialog({ user, open, onOpenChange }: Props) {
     setSaving(true)
     try {
       await apiClient.put(`/admin/staff/${user.id}/kiosk-pin`, { pin })
-      toast.success(`Front-desk PIN set for ${name}. Tablets pick it up on their next sync.`)
+      toast.success(`PIN saved for ${name}. The tablet gets it at its next sync.`)
       close()
     } catch (e) {
-      toast.error(errorMessage(e, 'Failed to set PIN'))
+      toast.error(errorMessage(e, 'Could not save the PIN. Try again.'))
     } finally {
       setSaving(false)
     }
@@ -62,10 +62,10 @@ export function KioskPinDialog({ user, open, onOpenChange }: Props) {
     setSaving(true)
     try {
       await apiClient.delete(`/admin/staff/${user.id}/kiosk-pin`)
-      toast.success(`Front-desk PIN removed for ${name}.`)
+      toast.success(`PIN removed for ${name}`)
       close()
     } catch (e) {
-      toast.error(errorMessage(e, 'Failed to remove PIN'))
+      toast.error(errorMessage(e, 'Could not remove the PIN. Try again.'))
     } finally {
       setSaving(false)
     }
@@ -75,15 +75,15 @@ export function KioskPinDialog({ user, open, onOpenChange }: Props) {
     <Dialog open={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Front-desk PIN for {name}</DialogTitle>
+          <DialogTitle>Tablet PIN for {name}</DialogTitle>
           <DialogDescription>
-            Used to open admin mode on the GymBossLab tablet app. 4 to 8 digits. Setting a new PIN replaces the old one.
+            They type it to open admin mode on the tablet. A new PIN replaces the old one.
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
           <div className="space-y-1">
-            <Label htmlFor="kiosk-pin">New PIN</Label>
+            <Label htmlFor="kiosk-pin">New PIN (4 to 8 digits)</Label>
             <Input
               id="kiosk-pin"
               type="password"
@@ -92,12 +92,12 @@ export function KioskPinDialog({ user, open, onOpenChange }: Props) {
               maxLength={8}
               value={pin}
               onChange={(e) => setPin(e.target.value.replace(/\D/g, ''))}
-              className={pinError ? 'border-red-500' : undefined}
+              className={pinError ? 'border-destructive' : undefined}
             />
-            {pinError && <p className="text-sm text-red-600">PIN must be 4 to 8 digits.</p>}
+            {pinError && <p className="text-sm text-destructive">PIN must be 4 to 8 digits.</p>}
           </div>
           <div className="space-y-1">
-            <Label htmlFor="kiosk-pin-confirm">Confirm PIN</Label>
+            <Label htmlFor="kiosk-pin-confirm">Same PIN again</Label>
             <Input
               id="kiosk-pin-confirm"
               type="password"
@@ -106,14 +106,14 @@ export function KioskPinDialog({ user, open, onOpenChange }: Props) {
               maxLength={8}
               value={confirm}
               onChange={(e) => setConfirm(e.target.value.replace(/\D/g, ''))}
-              className={confirmError ? 'border-red-500' : undefined}
+              className={confirmError ? 'border-destructive' : undefined}
             />
-            {confirmError && <p className="text-sm text-red-600">PINs don&apos;t match.</p>}
+            {confirmError && <p className="text-sm text-destructive">PINs don&apos;t match.</p>}
           </div>
         </div>
 
         <DialogFooter className="gap-2 sm:justify-between">
-          <Button variant="ghost" className="text-red-600" onClick={remove} disabled={saving}>
+          <Button variant="ghost" className="text-destructive" onClick={remove} disabled={saving}>
             Remove PIN
           </Button>
           <div className="flex gap-2">
@@ -121,7 +121,7 @@ export function KioskPinDialog({ user, open, onOpenChange }: Props) {
               Cancel
             </Button>
             <Button onClick={save} disabled={saving || !pinOk || confirm !== pin}>
-              {saving ? 'Saving…' : 'Save PIN'}
+              {saving ? 'Saving...' : 'Save PIN'}
             </Button>
           </div>
         </DialogFooter>

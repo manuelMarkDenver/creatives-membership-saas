@@ -3,11 +3,10 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
-import { ArchiveRestore, ArrowDown, ArrowUp, Check, EyeOff, ListChecks, Pencil, Plus, RotateCcw, X } from 'lucide-react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { ArrowDown, ArrowUp, Check, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react'
+import { PageHeader } from '@/components/layout/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Badge } from '@/components/ui/badge'
 import {
   Dialog,
   DialogContent,
@@ -129,134 +128,94 @@ export default function ActivitiesSettingsPage() {
 
   const busy = create.isPending || update.isPending || reorder.isPending || restore.isPending || revert.isPending
 
-  return (
-    <div className="container mx-auto p-6 max-w-3xl space-y-6">
-      <div>
-        <h1 className="text-3xl font-bold flex items-center gap-2">
-          <ListChecks className="h-8 w-8 text-primary" />
-          Activities
-        </h1>
-        <p className="text-muted-foreground mt-2">
-          When someone who is IN taps their card, the tablet shows these as big buttons next to Out. Picking one
-          starts it (they stay IN); their next tap ends it. No activities = taps work as plain IN and OUT.
-        </p>
-      </div>
+  const row = (a: Activity) => ({
+    activity: a,
+    editing: editing?.id === a.id ? editing.name : null,
+    busy,
+    onEditStart: () => setEditing({ id: a.id, name: a.name }),
+    onEditChange: (name: string) => setEditing({ id: a.id, name }),
+    onEditSave: saveEdit,
+    onEditCancel: () => setEditing(null),
+  })
 
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Defaults</CardTitle>
-          <CardDescription>
-            What a plain tap in and tap out are called, on the tablet and on the Hours page. Rename them to fit your
-            place (for example Time in / Time out). They can&apos;t be removed.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {isLoading ? null : (
-            <ul className="divide-y rounded-md border">
+  return (
+    <div className="max-w-2xl space-y-6">
+      <PageHeader
+        title="Activities"
+        about="Big buttons on the tablet for someone who is already in. One tap starts an activity, the next tap ends it."
+        back={{ name: 'Settings', href: '/settings' }}
+      />
+
+      {isLoading ? (
+        <p className="text-muted-foreground">Loading...</p>
+      ) : isError ? (
+        <p className="text-destructive">{apiError(error, 'Could not load activities. Refresh the page to try again.')}</p>
+      ) : (
+        <>
+          <Section title="On the tablet" about="In this order. Tablets get changes at their next sync.">
+            <form onSubmit={submitNew} className="mb-3 flex gap-2">
+              <Input
+                value={newName}
+                onChange={(e) => setNewName(e.target.value)}
+                placeholder="Lunch, Meeting, Field work..."
+                maxLength={40}
+                aria-label="New activity"
+              />
+              <Button type="submit" disabled={!newName.trim() || busy}>
+                <Plus />
+                Add
+              </Button>
+            </form>
+            {active.length === 0 ? (
+              <p className="text-muted-foreground">None yet. A tap just switches between in and out.</p>
+            ) : (
+              <ul className="divide-y rounded-xl border bg-card">
+                {active.map((a, i) => (
+                  <ActivityRow
+                    key={a.id}
+                    {...row(a)}
+                    onUp={i > 0 ? () => move(i, -1) : undefined}
+                    onDown={i < active.length - 1 ? () => move(i, 1) : undefined}
+                    onRemove={() => update.mutate({ id: a.id, patch: { archived: true } })}
+                  />
+                ))}
+              </ul>
+            )}
+          </Section>
+
+          <Section title="Names for in and out" about="What a plain tap is called, on the tablet and on the Hours page.">
+            <ul className="divide-y rounded-xl border bg-card">
               {defaults.map((a) => (
                 <ActivityRow
                   key={a.id}
-                  activity={a}
-                  editing={editing?.id === a.id ? editing.name : null}
-                  busy={busy}
-                  onEditStart={() => setEditing({ id: a.id, name: a.name })}
-                  onEditChange={(name) => setEditing({ id: a.id, name })}
-                  onEditSave={saveEdit}
-                  onEditCancel={() => setEditing(null)}
+                  {...row(a)}
                   onRevert={a.defaultName && a.name !== a.defaultName ? () => revert.mutate(a.id) : undefined}
                 />
               ))}
             </ul>
+          </Section>
+
+          {archived.length > 0 && (
+            <details>
+              <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-muted-foreground">
+                Removed ({archived.length})
+              </summary>
+              <p className="mb-2 text-sm text-muted-foreground">Their past time still shows on the Hours page.</p>
+              <ul className="divide-y rounded-xl border bg-card">
+                {archived.map((a) => (
+                  <li key={a.id} className="flex items-center justify-between gap-2 px-4 py-2">
+                    <span className="min-w-0 break-words">
+                      {a.name} <Code code={a.code} />
+                    </span>
+                    <Button variant="outline" disabled={busy} onClick={() => restore.mutate({ activity: a })}>
+                      Restore
+                    </Button>
+                  </li>
+                ))}
+              </ul>
+            </details>
           )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Add an activity</CardTitle>
-          <CardDescription>For example: Sleep, Meeting, Coffee break, Field work.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <form onSubmit={submitNew} className="flex gap-2">
-            <Input
-              value={newName}
-              onChange={(e) => setNewName(e.target.value)}
-              placeholder="Activity name"
-              maxLength={40}
-              aria-label="Activity name"
-            />
-            <Button type="submit" disabled={!newName.trim() || busy}>
-              <Plus className="mr-2 h-4 w-4" />
-              Add
-            </Button>
-          </form>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">On the tablet</CardTitle>
-          <CardDescription>
-            In this order. Tablets pick up changes on their next sync.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {isLoading ? (
-            <div className="flex items-center justify-center h-24">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-primary"></div>
-            </div>
-          ) : isError ? (
-            <p className="text-destructive">{apiError(error, 'Failed to load activities')}</p>
-          ) : active.length === 0 ? (
-            <p className="text-muted-foreground">No activities yet. Taps switch people between IN and OUT only.</p>
-          ) : (
-            <ul className="divide-y rounded-md border">
-              {active.map((a, i) => (
-                <ActivityRow
-                  key={a.id}
-                  activity={a}
-                  position={i + 1}
-                  editing={editing?.id === a.id ? editing.name : null}
-                  busy={busy}
-                  onEditStart={() => setEditing({ id: a.id, name: a.name })}
-                  onEditChange={(name) => setEditing({ id: a.id, name })}
-                  onEditSave={saveEdit}
-                  onEditCancel={() => setEditing(null)}
-                  onUp={i > 0 ? () => move(i, -1) : undefined}
-                  onDown={i < active.length - 1 ? () => move(i, 1) : undefined}
-                  onRemove={() => update.mutate({ id: a.id, patch: { archived: true } })}
-                />
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
-
-      {archived.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle className="text-lg">Removed</CardTitle>
-            <CardDescription>
-              Hidden on the tablet, never deleted: their past time still shows on the Hours page. Restore brings one
-              back as it was.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <ul className="divide-y rounded-md border">
-              {archived.map((a) => (
-                <li key={a.id} className="flex items-center justify-between gap-2 px-4 py-3">
-                  <span className="text-muted-foreground">
-                    {a.name} <Code code={a.code} />
-                  </span>
-                  <Button variant="outline" size="sm" disabled={busy} onClick={() => restore.mutate({ activity: a })}>
-                    <ArchiveRestore className="mr-2 h-4 w-4" />
-                    Restore
-                  </Button>
-                </li>
-              ))}
-            </ul>
-          </CardContent>
-        </Card>
+        </>
       )}
 
       <Dialog open={!!renameRestore} onOpenChange={(open) => !open && setRenameRestore(null)}>
@@ -281,7 +240,6 @@ export default function ActivitiesSettingsPage() {
                 Cancel
               </Button>
               <Button type="submit" disabled={!renameRestore?.name.trim() || busy}>
-                <ArchiveRestore className="mr-2 h-4 w-4" />
                 Restore
               </Button>
             </DialogFooter>
@@ -297,10 +255,18 @@ function Code({ code }: { code: string }) {
   return <span className="ml-1 font-mono text-xs text-muted-foreground">{code}</span>
 }
 
+function Section(props: { title: string; about: string; children: React.ReactNode }) {
+  return (
+    <section>
+      <h2 className="font-semibold">{props.title}</h2>
+      <p className="mb-3 text-sm text-muted-foreground">{props.about}</p>
+      {props.children}
+    </section>
+  )
+}
+
 function ActivityRow(props: {
   activity: Activity
-  /** Custom ones only: their place in the menu. */
-  position?: number
   editing: string | null
   busy: boolean
   onEditStart: () => void
@@ -314,11 +280,11 @@ function ActivityRow(props: {
   /** Defaults only, when renamed. */
   onRevert?: () => void
 }) {
-  const isDefault = props.activity.kind === 'DEFAULT'
   const { activity, editing, busy } = props
+  const isDefault = activity.kind === 'DEFAULT'
   if (editing !== null) {
     return (
-      <li className="flex items-center gap-2 px-4 py-3">
+      <li className="flex items-center gap-2 px-4 py-2">
         <Input
           value={editing}
           onChange={(e) => props.onEditChange(e.target.value)}
@@ -330,57 +296,37 @@ function ActivityRow(props: {
           autoFocus
           aria-label="New name"
         />
-        <Button size="sm" onClick={props.onEditSave} disabled={!editing.trim() || busy} aria-label="Save">
-          <Check className="h-4 w-4" />
+        <Button size="icon" onClick={props.onEditSave} disabled={!editing.trim() || busy} aria-label="Save">
+          <Check />
         </Button>
-        <Button size="sm" variant="ghost" onClick={props.onEditCancel} aria-label="Cancel">
-          <X className="h-4 w-4" />
+        <Button size="icon" variant="ghost" onClick={props.onEditCancel} aria-label="Cancel">
+          <X />
         </Button>
       </li>
     )
   }
+  const action = (label: string, icon: React.ReactNode, onClick?: () => void) => (
+    <Button size="icon" variant="ghost" onClick={onClick} disabled={!onClick || busy} aria-label={label} title={label}>
+      {icon}
+    </Button>
+  )
   return (
-    <li className="flex items-center justify-between gap-2 px-4 py-3">
-      <div className="flex items-center gap-2">
-        {props.position !== undefined && <Badge variant="secondary">{props.position}</Badge>}
-        <span className="font-medium">{activity.name}</span>
+    <li className="flex flex-wrap items-center justify-between gap-x-2 px-4 py-2">
+      <span className="min-w-0 break-words font-semibold">
+        {activity.name}
         <Code code={activity.code} />
-        {isDefault && activity.defaultName && activity.name !== activity.defaultName && (
-          <span className="text-xs text-muted-foreground">(default: {activity.defaultName})</span>
+        {props.onRevert && (
+          <span className="block text-sm font-normal text-muted-foreground">Was: {activity.defaultName}</span>
         )}
-      </div>
-      <div className="flex items-center gap-1">
-        {!isDefault && (
-          <>
-            <Button size="sm" variant="ghost" onClick={props.onUp} disabled={!props.onUp || busy} aria-label="Move up">
-              <ArrowUp className="h-4 w-4" />
-            </Button>
-            <Button
-              size="sm"
-              variant="ghost"
-              onClick={props.onDown}
-              disabled={!props.onDown || busy}
-              aria-label="Move down"
-            >
-              <ArrowDown className="h-4 w-4" />
-            </Button>
-          </>
-        )}
-        <Button size="sm" variant="ghost" onClick={props.onEditStart} disabled={busy} aria-label="Rename">
-          <Pencil className="h-4 w-4" />
-        </Button>
-        {isDefault ? (
-          <Button size="sm" variant="ghost" onClick={props.onRevert} disabled={!props.onRevert || busy}>
-            <RotateCcw className="mr-1 h-4 w-4" />
-            Revert to default
-          </Button>
-        ) : (
-          <Button size="sm" variant="ghost" onClick={props.onRemove} disabled={busy}>
-            <EyeOff className="mr-1 h-4 w-4" />
-            Remove
-          </Button>
-        )}
-      </div>
+      </span>
+      <span className="ml-auto flex items-center">
+        {!isDefault && action(`Move ${activity.name} up`, <ArrowUp />, props.onUp)}
+        {!isDefault && action(`Move ${activity.name} down`, <ArrowDown />, props.onDown)}
+        {action(`Rename ${activity.name}`, <Pencil />, props.onEditStart)}
+        {isDefault
+          ? props.onRevert && action(`Back to ${activity.defaultName}`, <RotateCcw />, props.onRevert)
+          : action(`Remove ${activity.name}`, <Trash2 />, props.onRemove)}
+      </span>
     </li>
   )
 }

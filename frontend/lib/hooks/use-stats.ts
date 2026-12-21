@@ -41,8 +41,9 @@ export function useSystemMemberStats(options?: { enabled?: boolean }) {
 }
 
 // Get system staff stats (Super Admin only)
-export function useSystemStaffStats() {
+export function useSystemStaffStats(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: statsKeys.systemStaff(),
     queryFn: () => statsApi.getSystemStaffStats(),
     staleTime: 30 * 1000, // 30 seconds

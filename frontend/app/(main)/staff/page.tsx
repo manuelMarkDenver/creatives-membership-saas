@@ -1,353 +1,245 @@
 'use client'
 
 import { useState } from 'react'
-import { useProfile, useUsersByTenant } from '@/lib/hooks/use-gym-users'
-import { useSystemStaffStats } from '@/lib/hooks/use-stats'
-import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { toast } from 'react-toastify'
+import { KeyRound, MapPin, MoreVertical, Pencil, Plus, UserX } from 'lucide-react'
+import { PageHeader } from '@/components/layout/page-header'
+import { BranchAssignmentManager } from '@/components/branch-assignment-manager'
+import { KioskPinDialog } from '@/components/kiosk-pin-dialog'
+import { StaffDialog } from '@/components/staff/staff-dialog'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { CollapsibleStatsOverview, type StatItem } from '@/components/ui/collapsible-stats-overview'
-import { 
-  UserPlus, 
-  Search, 
-  Plus, 
-  Shield,
-  ShieldCheck,
-  User,
-  Crown,
-  Mail,
-  Phone,
-  MoreHorizontal,
-  Edit,
-  Trash2,
-  Globe,
-  Building,
-  Building2,
-  KeyRound
-} from 'lucide-react'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { User as UserType } from '@/types'
-import { BranchAssignmentBadge } from '@/components/ui/branch-assignment-badge'
-import { BranchAssignmentManager } from '@/components/branch-assignment-manager'
-import { KioskPinDialog } from '@/components/kiosk-pin-dialog'
+import { useProfile } from '@/lib/hooks/use-gym-users'
+import { apiError, StaffMember, useStaff, useStaffAccess } from '@/lib/hooks/use-staff'
+import { useTenantContext } from '@/lib/providers/tenant-context'
 
-const roleConfig = {
-  OWNER: { icon: Crown, color: 'text-amber-600', bg: 'bg-amber-100' },
-  MANAGER: { icon: ShieldCheck, color: 'text-blue-600', bg: 'bg-blue-100' },
-  STAFF: { icon: User, color: 'text-gray-600', bg: 'bg-gray-100' }
-}
+const ROLE_NAMES: Record<string, string> = { OWNER: 'Owner', MANAGER: 'Manager', STAFF: 'Staff' }
+/** Search and the role filter only help once the list is long. */
+const LONG_LIST = 8
+
+type Popup = { kind: 'edit' | 'branches' | 'pin' | 'remove'; member: StaffMember }
 
 export default function StaffPage() {
   const { data: profile } = useProfile()
-  const [searchTerm, setSearchTerm] = useState('')
-  const [filterRole, setFilterRole] = useState('ALL')
-  const [selectedUser, setSelectedUser] = useState<any>(null)
-  const [branchManagerOpen, setBranchManagerOpen] = useState(false)
-  const [pinUser, setPinUser] = useState<any>(null)
+  const { currentTenant } = useTenantContext()
+  const role = profile?.role as string | undefined
+  const isSuperAdmin = role === 'SUPER_ADMIN'
+  const canChange = role === 'OWNER' || isSuperAdmin
+  const tenantId = (isSuperAdmin ? currentTenant?.id : profile?.tenantId) ?? ''
+  const everyPlace = isSuperAdmin && !tenantId
 
-  const isSuperAdmin = profile?.role === 'SUPER_ADMIN'
-  const isOwner = profile?.role === 'OWNER'
-  const canManageBranches = isOwner || isSuperAdmin
+  const { people, isLoading, isError } = useStaff(tenantId, everyPlace)
+  const access = useStaffAccess()
+  const [search, setSearch] = useState('')
+  const [roleFilter, setRoleFilter] = useState('ALL')
+  const [adding, setAdding] = useState(false)
+  const [popup, setPopup] = useState<Popup | null>(null)
 
-  // Conditionally fetch staff data based on user role
-  const { data: tenantStaffData, isLoading: isTenantLoading, error: tenantError } = useUsersByTenant(
-    !isSuperAdmin && profile?.tenantId ? profile.tenantId : ''
+  if (!profile) return <p className="text-muted-foreground">Loading...</p>
+  if (!['OWNER', 'MANAGER', 'SUPER_ADMIN'].includes(role ?? '')) {
+    return <p className="text-muted-foreground">Only owners and managers can open staff logins.</p>
+  }
+
+  const words = search.trim().toLowerCase()
+  const matches = people.filter(
+    (p) =>
+      (roleFilter === 'ALL' || p.role === roleFilter) &&
+      `${p.name} ${p.email} ${p.placeName}`.toLowerCase().includes(words),
   )
+  const active = matches.filter((p) => !p.removed)
+  const removed = matches.filter((p) => p.removed)
 
-  const { data: systemStaffData, isLoading: isSystemLoading, error: systemError } = useSystemStaffStats()
-
-  // Choose data source based on user role
-  const isLoading = isSuperAdmin ? isSystemLoading : isTenantLoading
-  const error = isSuperAdmin ? systemError : tenantError
-
-  let allStaff: any[] = []
-  if (isSuperAdmin) {
-    allStaff = systemStaffData?.staff || []
-  } else {
-    allStaff = (tenantStaffData || []).filter((user: UserType) => 
-      ['OWNER', 'MANAGER', 'STAFF', 'GYM_TRAINER', 'GYM_NUTRITIONIST', 'GYM_FRONT_DESK', 'GYM_MAINTENANCE'].includes(user.role)
+  const setAccess = (member: StaffMember, allow: boolean) =>
+    access.mutate(
+      { member, allow },
+      {
+        onSuccess: () => {
+          toast.success(allow ? `${member.name} can sign in again` : `${member.name} can't sign in anymore`)
+          setPopup(null)
+        },
+        onError: (e) => toast.error(apiError(e, 'Could not save. Try again.')),
+      },
     )
-  }
-
-  const filteredStaff = allStaff.filter((staff: any) => {
-    const staffName = staff.name || `${staff.firstName || ''} ${staff.lastName || ''}`.trim() || staff.email
-    const matchesSearch = staffName.toLowerCase().includes(searchTerm.toLowerCase()) ||
-                         staff.email.toLowerCase().includes(searchTerm.toLowerCase())
-    const matchesRole = filterRole === 'ALL' || staff.role === filterRole
-    return matchesSearch && matchesRole
-  })
-
-  let stats
-  if (isSuperAdmin && systemStaffData) {
-    stats = {
-      total: systemStaffData.summary.totalStaff,
-      active: systemStaffData.summary.activeStaff,
-      owners: systemStaffData.summary.byRole.find(r => r.role === 'OWNER')?.count || 0,
-      managers: systemStaffData.summary.byRole.find(r => r.role === 'MANAGER')?.count || 0,
-      staff: systemStaffData.summary.byRole.find(r => r.role === 'STAFF')?.count || 0
-    }
-  } else {
-    stats = {
-      total: allStaff.length,
-      active: allStaff.filter((s: any) => s.isActive).length,
-      owners: allStaff.filter((s: any) => s.role === 'OWNER').length,
-      managers: allStaff.filter((s: any) => s.role === 'MANAGER').length,
-      staff: allStaff.filter((s: any) => s.role === 'STAFF').length
-    }
-  }
-
-  // Prepare stats for mobile-first layout
-  const staffStats: StatItem[] = [
-    {
-      key: 'total',
-      label: 'Total',
-      value: stats.total,
-      icon: UserPlus,
-      color: 'text-gray-700 dark:text-gray-300',
-      description: 'All team members'
-    },
-    {
-      key: 'active',
-      label: 'Active',
-      value: stats.active,
-      icon: Shield,
-      color: 'text-green-700 dark:text-green-400',
-      description: 'Currently active'
-    },
-    {
-      key: 'owners',
-      label: 'Owners',
-      value: stats.owners,
-      icon: Crown,
-      color: 'text-amber-700 dark:text-amber-400',
-      description: 'Full access'
-    },
-    {
-      key: 'managers',
-      label: 'Managers',
-      value: stats.managers,
-      icon: ShieldCheck,
-      color: 'text-blue-700 dark:text-blue-400',
-      description: 'Branch management'
-    },
-    {
-      key: 'staff',
-      label: 'Staff',
-      value: stats.staff,
-      icon: User,
-      color: 'text-gray-700 dark:text-gray-400',
-      description: 'General staff'
-    }
-  ]
-
-  // Compact summary for mobile (first 3 most important stats)
-  const compactSummary = [
-    staffStats[0], // Total
-    staffStats[1], // Active
-    staffStats[2], // Owners
-  ]
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight flex items-center gap-2">
-            <UserPlus className="h-8 w-8 text-green-500" />
-            Staff Management
-          </h1>
-          <p className="text-muted-foreground">
-            Manage your team members and their access levels
-          </p>
-        </div>
-        <Button>
-          <Plus className="w-4 h-4 mr-2" />
-          Invite Staff
-        </Button>
-      </div>
-
-      {/* Mobile-First Stats Overview */}
-      <CollapsibleStatsOverview 
-        title="Staff Overview"
-        stats={staffStats}
-        compactSummary={compactSummary}
+    <div className="max-w-3xl space-y-6">
+      <PageHeader
+        title="Staff logins"
+        about={everyPlace ? 'Every place. Pick a place to add someone or change branches.' : 'Who can sign in here.'}
+        back={isSuperAdmin ? undefined : { name: 'Settings', href: '/settings' }}
+        action={
+          canChange && !everyPlace ? (
+            <Button onClick={() => setAdding(true)}>
+              <Plus />
+              Add staff
+            </Button>
+          ) : undefined
+        }
       />
 
-      {/* Search and Filters */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Staff Directory</CardTitle>
-          <CardDescription>Manage your team members and their permissions</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <div className="flex gap-4 mb-6">
-            <div className="flex-1">
-              <div className="relative">
-                <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 h-4 w-4" />
-                <Input
-                  placeholder="Search staff..."
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                  className="pl-10"
-                />
-              </div>
-            </div>
-            <select
-              value={filterRole}
-              onChange={(e) => setFilterRole(e.target.value)}
-              className="px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
-            >
-              <option value="ALL">All Roles</option>
-              <option value="OWNER">Owner</option>
-              <option value="MANAGER">Manager</option>
-              <option value="STAFF">Staff</option>
-            </select>
-          </div>
-
-          {/* Staff List */}
-          <div className="space-y-4">
-            {isLoading ? (
-              <div className="text-center py-8">
-                <div className="animate-pulse">Loading staff...</div>
-              </div>
-            ) : error ? (
-              <div className="text-center py-8 text-red-600">
-                Failed to load staff. Please try again.
-              </div>
-            ) : filteredStaff.length === 0 ? (
-              <div className="text-center py-8">
-                <UserPlus className="mx-auto h-12 w-12 text-gray-400 dark:text-gray-500" />
-                <h3 className="mt-2 text-sm font-medium text-gray-900 dark:text-gray-100">No staff found</h3>
-                <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                  {searchTerm ? 'Try adjusting your search.' : 'Get started by inviting your first staff member.'}
-                </p>
-              </div>
-            ) : (
-              filteredStaff.map((staff: any) => {
-                const roleInfo = roleConfig[staff.role as keyof typeof roleConfig] || {
-                  icon: User,
-                  color: 'text-gray-600',
-                  bg: 'bg-gray-100'
-                }
-                const RoleIcon = roleInfo.icon
-                const staffName = staff.name || `${staff.firstName || ''} ${staff.lastName || ''}`.trim() || staff.email
-                
-                return (
-                  <div key={staff.id} className="flex items-center justify-between p-4 border rounded-lg hover:bg-gray-50 dark:hover:bg-gray-800 dark:border-gray-700">
-                    <div className="flex items-center space-x-4">
-                      <div className={`w-10 h-10 ${roleInfo.bg} rounded-full flex items-center justify-center`}>
-                        <RoleIcon className={`h-5 w-5 ${roleInfo.color}`} />
-                      </div>
-                      <div>
-                        <h4 className="font-semibold">{staffName}</h4>
-                        <div className="flex items-center gap-4 text-sm text-muted-foreground">
-                          <div className="flex items-center gap-1">
-                            <Mail className="h-3 w-3" />
-                            {staff.email}
-                          </div>
-                          {staff.phoneNumber && (
-                            <div className="flex items-center gap-1">
-                              <Phone className="h-3 w-3" />
-                              {staff.phoneNumber}
-                            </div>
-                          )}
-                        </div>
-                        <p className="text-xs text-muted-foreground mt-1">
-                          {isSuperAdmin && staff.tenant ? (
-                            <>
-                              <Building className="inline h-3 w-3 mr-1" />
-                              {staff.tenant.name} ({staff.tenant.category}) •{' '}
-                            </>
-                          ) : null}
-                          {staff.branches && staff.branches.length > 0 
-                            ? `${staff.branches.map((b: any) => b.name).join(', ')} • `
-                            : 'No branch assigned • '
-                          }
-                          Joined {new Date(staff.createdAt).toLocaleDateString()}
-                        </p>
-                      </div>
-                    </div>
-                    <div className="flex items-center space-x-4">
-                      <div className="text-right space-y-2">
-                        <div className="flex items-center gap-2">
-                          <Badge variant="outline" className={roleInfo.color}>
-                            {staff.role}
-                          </Badge>
-                          <Badge variant="default">
-                            ACTIVE
-                          </Badge>
-                        </div>
-                        <BranchAssignmentBadge 
-                          assignments={staff.userBranches || []} 
-                          userRole={staff.role}
-                          variant="compact"
-                        />
-                      </div>
-                      
-                      <DropdownMenu>
-                        <DropdownMenuTrigger asChild>
-                          <Button variant="ghost" size="sm">
-                            <MoreHorizontal className="h-4 w-4" />
-                          </Button>
-                        </DropdownMenuTrigger>
-                        <DropdownMenuContent align="end">
-                          <DropdownMenuItem>
-                            <Edit className="mr-2 h-4 w-4" />
-                            Edit Staff
-                          </DropdownMenuItem>
-                          {canManageBranches && (
-                            <DropdownMenuItem
-                              onClick={() => {
-                                setSelectedUser(staff)
-                                setBranchManagerOpen(true)
-                              }}
-                            >
-                              <Building2 className="mr-2 h-4 w-4" />
-                              Manage Branch Access
-                            </DropdownMenuItem>
-                          )}
-                          {canManageBranches && (
-                            <DropdownMenuItem onClick={() => setPinUser(staff)}>
-                              <KeyRound className="mr-2 h-4 w-4" />
-                              Set front-desk PIN
-                            </DropdownMenuItem>
-                          )}
-                          <DropdownMenuItem className="text-red-600">
-                            <Trash2 className="mr-2 h-4 w-4" />
-                            Remove Staff
-                          </DropdownMenuItem>
-                        </DropdownMenuContent>
-                      </DropdownMenu>
-                    </div>
-                  </div>
-                )
-              })
-            )}
-          </div>
-        </CardContent>
-      </Card>
-
-      {pinUser && (
-        <KioskPinDialog user={pinUser} open={!!pinUser} onOpenChange={(o) => !o && setPinUser(null)} />
+      {people.length > LONG_LIST && (
+        <div className="flex gap-2">
+          <Input
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Search name or email"
+            aria-label="Search staff"
+          />
+          <Select value={roleFilter} onValueChange={setRoleFilter}>
+            <SelectTrigger className="w-36 shrink-0" aria-label="Role">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="ALL">All roles</SelectItem>
+              {Object.entries(ROLE_NAMES).map(([key, name]) => (
+                <SelectItem key={key} value={key}>
+                  {name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       )}
 
-      {/* Branch Assignment Manager */}
-      {selectedUser && (
-        <BranchAssignmentManager
-          user={selectedUser}
-          open={branchManagerOpen}
-          onOpenChange={setBranchManagerOpen}
-          onSuccess={() => {
-            // Optionally refetch the staff data to show updated assignments
-            // This will happen automatically due to the query invalidation in the component
-          }}
-        />
+      {isLoading ? (
+        <p className="text-muted-foreground">Loading...</p>
+      ) : isError ? (
+        <p className="text-destructive">Could not load staff logins. Refresh the page to try again.</p>
+      ) : active.length === 0 ? (
+        <p className="text-muted-foreground">{words || roleFilter !== 'ALL' ? 'Nobody matches.' : 'No staff yet.'}</p>
+      ) : (
+        <ul className="divide-y rounded-xl border bg-card">
+          {active.map((member) => {
+            const isMe = member.id === profile.id
+            const isOwner = member.role === 'OWNER'
+            const branches = isOwner ? 'All branches' : member.branches.map((b) => b.name).join(', ') || 'No branch yet'
+            return (
+              <li key={member.id} className="flex items-center gap-3 px-4 py-3">
+                <Avatar className="h-10 w-10 max-sm:hidden">
+                  <AvatarFallback>{member.name.charAt(0).toUpperCase()}</AvatarFallback>
+                </Avatar>
+                <div className="min-w-0 flex-1">
+                  <p className="flex flex-wrap items-center gap-x-2 font-semibold">
+                    <span className="break-words">{member.name}</span>
+                    {isMe && <span className="text-sm font-normal text-muted-foreground">You</span>}
+                    <Badge variant="secondary">{ROLE_NAMES[member.role] ?? member.role}</Badge>
+                  </p>
+                  <p className="break-all text-sm text-muted-foreground">{member.email || 'No email'}</p>
+                  <p className="text-sm text-muted-foreground">
+                    {member.placeName && `${member.placeName} · `}
+                    {branches}
+                  </p>
+                </div>
+                {canChange && (
+                  <DropdownMenu>
+                    <DropdownMenuTrigger asChild>
+                      <Button variant="ghost" size="icon" aria-label={`Change ${member.name}`}>
+                        <MoreVertical />
+                      </Button>
+                    </DropdownMenuTrigger>
+                    <DropdownMenuContent align="end">
+                      <DropdownMenuItem onSelect={() => setPopup({ kind: 'edit', member })}>
+                        <Pencil />
+                        Edit
+                      </DropdownMenuItem>
+                      {!isOwner && !everyPlace && (
+                        <DropdownMenuItem onSelect={() => setPopup({ kind: 'branches', member })}>
+                          <MapPin />
+                          Branches
+                        </DropdownMenuItem>
+                      )}
+                      <DropdownMenuItem onSelect={() => setPopup({ kind: 'pin', member })}>
+                        <KeyRound />
+                        Tablet PIN
+                      </DropdownMenuItem>
+                      {!isOwner && !isMe && (
+                        <DropdownMenuItem
+                          variant="destructive"
+                          onSelect={() => setPopup({ kind: 'remove', member })}
+                        >
+                          <UserX />
+                          Remove
+                        </DropdownMenuItem>
+                      )}
+                    </DropdownMenuContent>
+                  </DropdownMenu>
+                )}
+              </li>
+            )
+          })}
+        </ul>
+      )}
+
+      {removed.length > 0 && (
+        <details>
+          <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-muted-foreground">
+            Removed ({removed.length})
+          </summary>
+          <ul className="mt-2 divide-y rounded-xl border bg-card">
+            {removed.map((member) => (
+              <li key={member.id} className="flex items-center justify-between gap-3 px-4 py-3">
+                <div className="min-w-0">
+                  <p className="break-words font-semibold">{member.name}</p>
+                  <p className="break-all text-sm text-muted-foreground">{member.email}</p>
+                </div>
+                {canChange && (
+                  <Button variant="outline" disabled={access.isPending} onClick={() => setAccess(member, true)}>
+                    Let back in
+                  </Button>
+                )}
+              </li>
+            ))}
+          </ul>
+        </details>
+      )}
+
+      {adding && <StaffDialog tenantId={tenantId} onClose={() => setAdding(false)} />}
+      {popup?.kind === 'edit' && (
+        <StaffDialog tenantId={popup.member.tenantId} member={popup.member} onClose={() => setPopup(null)} />
+      )}
+      {popup?.kind === 'branches' && (
+        <BranchAssignmentManager member={popup.member} onClose={() => setPopup(null)} />
+      )}
+      {popup?.kind === 'pin' && (
+        <KioskPinDialog user={popup.member} open onOpenChange={(open) => !open && setPopup(null)} />
+      )}
+      {popup?.kind === 'remove' && (
+        <Dialog open onOpenChange={(open) => !open && setPopup(null)}>
+          <DialogContent className="sm:max-w-md">
+            <DialogHeader>
+              <DialogTitle>Remove {popup.member.name}?</DialogTitle>
+              <DialogDescription>
+                They can&apos;t sign in, and their tablet PIN stops working at the next sync. You can let them back in
+                later.
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setPopup(null)} disabled={access.isPending}>
+                Cancel
+              </Button>
+              <Button variant="destructive" onClick={() => setAccess(popup.member, false)} disabled={access.isPending}>
+                {access.isPending ? 'Removing...' : 'Remove'}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
     </div>
   )
