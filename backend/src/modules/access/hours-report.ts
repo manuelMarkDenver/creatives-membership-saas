@@ -6,6 +6,12 @@
  * - Within one person's day, taps alternate IN, OUT, IN, OUT, starting with IN.
  * - Total time is the sum of closed IN -> OUT pairs; a trailing IN adds nothing.
  * - An odd number of taps in a day means a missing tap out.
+ *
+ * Activities (Settings → Activities) are separate events, never IN/OUT taps:
+ * - ACTIVITY START while IN opens an activity; the person stays IN, so its time is inside the total.
+ * - It closes at its END, at the next activity START (a switch), or at the OUT tap.
+ * - An activity still open at the end of the day adds nothing (like a trailing IN) and is flagged.
+ * - START while OUT, or END with nothing open, is ignored.
  */
 
 /** The Philippines has no daylight saving, so a fixed offset is exact. */
@@ -25,6 +31,30 @@ export interface HoursTapInput {
   branchId: string;
 }
 
+export interface HoursActivityInput {
+  memberId: string;
+  at: Date;
+  activityId: string;
+  /** Name to show (the server passes the current name, falling back to the one in the event). */
+  activityName: string;
+  action: 'START' | 'END';
+}
+
+export interface HoursActivityPeriod {
+  activityId: string;
+  name: string;
+  start: string;
+  /** null = still open at the end of the day (adds no time). */
+  end: string | null;
+  seconds: number;
+}
+
+export interface HoursActivityTotal {
+  activityId: string;
+  name: string;
+  seconds: number;
+}
+
 export interface HoursTap {
   at: string;
   direction: TapDirection;
@@ -41,6 +71,11 @@ export interface HoursDay {
   tapCount: number;
   missingTapOut: boolean;
   taps: HoursTap[];
+  /** Closed time per activity this day (inside totalSeconds). Empty when no activities were used. */
+  activities: HoursActivityTotal[];
+  activityPeriods: HoursActivityPeriod[];
+  /** An activity was still open at the end of the day. */
+  openActivity: boolean;
 }
 
 /** Local calendar date (YYYY-MM-DD) of an instant in HOURS_TIMEZONE. */
@@ -85,6 +120,7 @@ export function summariseDay(
   memberId: string,
   date: string,
   taps: HoursTapInput[],
+  activityEvents: HoursActivityInput[] = [],
 ): HoursDay {
   const sorted = [...taps].sort((a, b) => a.at.getTime() - b.at.getTime());
   let totalMs = 0;
@@ -103,6 +139,7 @@ export function summariseDay(
       branchId: tap.branchId,
     });
   }
+  const { periods, totals } = activityTime(labelled, activityEvents);
   return {
     memberId,
     date,
@@ -112,14 +149,83 @@ export function summariseDay(
     tapCount: sorted.length,
     missingTapOut: sorted.length % 2 === 1,
     taps: labelled,
+    activities: totals,
+    activityPeriods: periods,
+    openActivity: periods.some((p) => p.end === null),
   };
+}
+
+/** Walks one person's day (IN/OUT taps already labelled) and cuts it into activity periods. */
+function activityTime(
+  taps: HoursTap[],
+  events: HoursActivityInput[],
+): { periods: HoursActivityPeriod[]; totals: HoursActivityTotal[] } {
+  if (events.length === 0) return { periods: [], totals: [] };
+  // Taps before activity events at the same instant: an IN and a START together means IN, then START.
+  type Item = { ms: number; order: number; tap?: HoursTap; ev?: HoursActivityInput };
+  const items: Item[] = [
+    ...taps.map((tap) => ({ ms: Date.parse(tap.at), order: 0, tap })),
+    ...events.map((ev) => ({ ms: ev.at.getTime(), order: 1, ev })),
+  ].sort((a, b) => a.ms - b.ms || a.order - b.order);
+
+  const periods: HoursActivityPeriod[] = [];
+  let isIn = false;
+  let open: { activityId: string; name: string; startMs: number } | null = null;
+  const close = (endMs: number) => {
+    if (!open) return;
+    periods.push({
+      activityId: open.activityId,
+      name: open.name,
+      start: new Date(open.startMs).toISOString(),
+      end: new Date(endMs).toISOString(),
+      seconds: Math.round((endMs - open.startMs) / 1000),
+    });
+    open = null;
+  };
+
+  for (const item of items) {
+    if (item.tap) {
+      isIn = item.tap.direction === 'IN';
+      if (!isIn) close(item.ms);
+      continue;
+    }
+    const ev = item.ev!;
+    if (ev.action === 'START') {
+      if (!isIn) continue;
+      close(item.ms);
+      open = { activityId: ev.activityId, name: ev.activityName, startMs: item.ms };
+    } else if (open) {
+      close(item.ms);
+    }
+  }
+  if (open) {
+    const still = open as { activityId: string; name: string; startMs: number };
+    periods.push({
+      activityId: still.activityId,
+      name: still.name,
+      start: new Date(still.startMs).toISOString(),
+      end: null,
+      seconds: 0,
+    });
+  }
+
+  const totals = new Map<string, HoursActivityTotal>();
+  for (const p of periods) {
+    const t = totals.get(p.activityId);
+    if (t) t.seconds += p.seconds;
+    else totals.set(p.activityId, { activityId: p.activityId, name: p.name, seconds: p.seconds });
+  }
+  return { periods, totals: [...totals.values()] };
 }
 
 /**
  * Groups taps by person and local day, then pairs each group.
  * Rows come back newest day first, then by memberId for a stable order.
  */
-export function buildHoursDays(taps: HoursTapInput[]): HoursDay[] {
+export function buildHoursDays(
+  taps: HoursTapInput[],
+  activityEvents: HoursActivityInput[] = [],
+): HoursDay[] {
   const groups = new Map<string, HoursTapInput[]>();
   for (const tap of taps) {
     const key = `${tap.memberId}|${localDateOf(tap.at)}`;
@@ -127,10 +233,19 @@ export function buildHoursDays(taps: HoursTapInput[]): HoursDay[] {
     if (list) list.push(tap);
     else groups.set(key, [tap]);
   }
+  // Activity events only matter on days with taps (a START needs an IN the same day).
+  const activityGroups = new Map<string, HoursActivityInput[]>();
+  for (const ev of activityEvents) {
+    const key = `${ev.memberId}|${localDateOf(ev.at)}`;
+    if (!groups.has(key)) continue;
+    const list = activityGroups.get(key);
+    if (list) list.push(ev);
+    else activityGroups.set(key, [ev]);
+  }
   const days: HoursDay[] = [];
   for (const [key, list] of groups) {
     const [memberId, date] = key.split('|');
-    days.push(summariseDay(memberId, date, list));
+    days.push(summariseDay(memberId, date, list, activityGroups.get(key) ?? []));
   }
   return days.sort((a, b) =>
     a.date === b.date

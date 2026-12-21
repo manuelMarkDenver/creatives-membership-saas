@@ -9,6 +9,7 @@ import {
   buildHoursDays,
   HOURS_MAX_RANGE_DAYS,
   HOURS_TIMEZONE,
+  HoursActivityInput,
   HoursDay,
   rangeWindow,
 } from './hours-report';
@@ -31,6 +32,8 @@ export interface HoursReport {
   maxRangeDays: number;
   branches: { id: string; name: string }[];
   people: HoursPerson[];
+  /** Activities with time (or an open period) in these rows, in the place's order. Empty = no activity columns. */
+  activities: { id: string; name: string; archived: boolean }[];
   rows: HoursRow[];
 }
 
@@ -124,13 +127,66 @@ export class HoursService {
         })
       : [];
 
+    const activityRows = gymIds.length
+      ? await this.prisma.event.findMany({
+          where: {
+            gymId: { in: gymIds },
+            gym: { tenantId },
+            type: { in: ['ACTIVITY_START', 'ACTIVITY_END'] },
+            memberId: memberId ?? { not: null },
+            createdAt: { gte: window.start, lt: window.end },
+          },
+          select: { memberId: true, type: true, createdAt: true, meta: true },
+          orderBy: { createdAt: 'asc' },
+        })
+      : [];
+    const catalog = activityRows.length
+      ? await this.prisma.activity.findMany({
+          where: { tenantId },
+          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+          select: { id: true, name: true, archivedAt: true },
+        })
+      : [];
+    const currentName = new Map(catalog.map((a) => [a.id, a.name]));
+    const activityEvents: HoursActivityInput[] = [];
+    for (const e of activityRows) {
+      const meta = (e.meta ?? {}) as Record<string, unknown>;
+      const activityId = typeof meta.activityId === 'string' ? meta.activityId : null;
+      if (!activityId) continue;
+      activityEvents.push({
+        memberId: e.memberId as string,
+        at: e.createdAt,
+        activityId,
+        // The current name, so a rename shows everywhere; the stored one if the activity is gone.
+        activityName:
+          currentName.get(activityId) ??
+          (typeof meta.activityName === 'string' ? meta.activityName : 'Activity'),
+        action: e.type === 'ACTIVITY_START' ? 'START' : 'END',
+      });
+    }
+
     const days = buildHoursDays(
       events.map((e) => ({
         memberId: e.memberId as string,
         at: e.createdAt,
         branchId: e.gymId,
       })),
+      activityEvents,
     );
+
+    const usedActivityIds = new Set(
+      days.flatMap((d) => d.activityPeriods.map((p) => p.activityId)),
+    );
+    const reportActivities = catalog
+      .filter((a) => usedActivityIds.has(a.id))
+      .map((a) => ({ id: a.id, name: a.name, archived: !!a.archivedAt }));
+    for (const d of days) {
+      for (const p of d.activityPeriods) {
+        if (!reportActivities.some((a) => a.id === p.activityId)) {
+          reportActivities.push({ id: p.activityId, name: p.name, archived: true });
+        }
+      }
+    }
 
     // Tapped people who are no longer active members still get a row.
     const missing = days
@@ -174,6 +230,7 @@ export class HoursService {
       people: profiles
         .map((p) => people.get(p.userId) as HoursPerson)
         .sort((a, b) => a.name.localeCompare(b.name)),
+      activities: reportActivities,
       rows,
     };
   }
