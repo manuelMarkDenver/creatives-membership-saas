@@ -389,23 +389,6 @@ export class UserBranchesService {
         if (accessLevel === 'MANAGER_ACCESS' && currentUser.role !== 'OWNER') {
           throw new ForbiddenException('Only owners can assign manager access');
         }
-
-        // MANAGER can only change assignments at branches they manage
-        if (currentUser.role === 'MANAGER') {
-          const hasAccess = await this.prisma.gymUserBranch.findFirst({
-            where: {
-              userId: currentUser.id,
-              branchId: existingAssignment.branchId,
-              accessLevel: 'MANAGER_ACCESS',
-            },
-          });
-
-          if (!hasAccess) {
-            throw new ForbiddenException(
-              'You can only change staff at branches you manage',
-            );
-          }
-        }
       }
 
       // If this is becoming primary, remove primary from other assignments for this user
