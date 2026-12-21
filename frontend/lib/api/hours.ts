@@ -48,8 +48,10 @@ export interface HoursReport {
   maxRangeDays: number
   branches: { id: string; name: string }[]
   people: { id: string; name: string; nickname: string | null }[]
-  /** Activities used in these rows, one column each. Empty for places without activities. */
-  activities?: { id: string; name: string; archived: boolean }[]
+  /** Activities used in these rows, one column each. Empty for places without activities. Keyed by id. */
+  activities?: { id: string; code?: string | null; name: string; archived: boolean }[]
+  /** What the place calls a tap in / out (Settings → Activities → Defaults). Missing on older servers. */
+  labels?: { in: string; out: string }
   rows: HoursRow[]
 }
 

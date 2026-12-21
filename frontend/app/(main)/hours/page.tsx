@@ -87,6 +87,9 @@ export default function HoursPage() {
   const branches = useMemo(() => data?.branches ?? [], [data?.branches])
   const branchName = useMemo(() => new Map(branches.map((b) => [b.id, b.name])), [branches])
   const activities = useMemo(() => data?.activities ?? [], [data?.activities])
+  // The place's own names for IN / OUT (Settings → Activities → Defaults).
+  const tapLabel = (direction: 'IN' | 'OUT') =>
+    (direction === 'IN' ? data?.labels?.in : data?.labels?.out) || direction
 
   const rowKey = (row: HoursRow) => `${row.memberId}|${row.date}`
   const toggle = (key: string) =>
@@ -127,7 +130,7 @@ export default function HoursPage() {
         ...activities.map((a) => (activitySeconds(row, a.id) / 3600).toFixed(2)),
         row.missingTapOut ? 'yes' : 'no',
         ...(activities.length ? [row.openActivity ? 'yes' : 'no'] : []),
-        row.taps.map((t) => `${t.direction} ${formatTime(t.at, timeZone)}`).join('; '),
+        row.taps.map((t) => `${tapLabel(t.direction)} ${formatTime(t.at, timeZone)}`).join('; '),
         ...(activities.length
           ? [
               (row.activityPeriods ?? [])
@@ -251,7 +254,7 @@ export default function HoursPage() {
         <CardHeader>
           <CardTitle>Days</CardTitle>
           <CardDescription>
-            {rows.length} {rows.length === 1 ? 'day' : 'days'} with taps. Taps alternate IN, OUT starting with IN.
+            {rows.length} {rows.length === 1 ? 'day' : 'days'} with taps. Taps alternate {tapLabel('IN')}, {tapLabel('OUT')} starting with {tapLabel('IN')}.
             {activities.length > 0 && ' Activity time is part of the total, not extra.'}
           </CardDescription>
         </CardHeader>
@@ -328,7 +331,7 @@ export default function HoursPage() {
                               <div className="flex flex-wrap gap-2">
                                 {row.taps.map((tap, i) => (
                                   <Badge key={`${tap.at}-${i}`} variant={tap.direction === 'IN' ? 'secondary' : 'outline'}>
-                                    {tap.direction} {formatTime(tap.at, timeZone)}
+                                    {tapLabel(tap.direction)} {formatTime(tap.at, timeZone)}
                                     {branches.length > 1 && ` · ${branchName.get(tap.branchId) ?? ''}`}
                                   </Badge>
                                 ))}
