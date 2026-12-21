@@ -1,5 +1,5 @@
 /**
- * Demo gym for showing GymBossLab to prospects. Re-runnable: deletes and rebuilds ONLY the demo gym
+ * Demo gym for showing Tap1k to prospects. Re-runnable: deletes and rebuilds ONLY the demo gym
  * (slug "gymbosslab-demo"); real gyms are never touched.
  *
  *   npm run demo:reset                 local database (default)
@@ -108,7 +108,7 @@ async function main() {
 
   const tenant = await prisma.tenant.create({
     data: {
-      name: 'GymBossLab Demo Gym',
+      name: 'Tap1k Demo Gym',
       slug: SLUG,
       category: 'GYM',
       email: ownerEmail,
@@ -240,7 +240,7 @@ async function main() {
 
   fs.writeFileSync(loginFile, JSON.stringify({ email: ownerEmail, password: ownerPassword }, null, 2), { mode: 0o600 });
   const counts = members.reduce((a, m) => ((a[m.kind] = (a[m.kind] || 0) + 1), a), {});
-  console.log(`\n🏋️  GymBossLab Demo Gym ${PRODUCTION ? '(LIVE)' : '(local)'} rebuilt`);
+  console.log(`\n🏋️  Tap1k Demo Gym ${PRODUCTION ? '(LIVE)' : '(local)'} rebuilt`);
   console.log(`   Members: ${counts.active} active, ${counts.expiring} expiring this week, ${counts.expired} expired`);
   console.log(`   Walk-ins (30 days): ${walkIns}   Door taps today: ${taps}   Spare cards: 10`);
   console.log(`\n🔑 Web login: ${ownerEmail}  (password in ${loginFile})`);

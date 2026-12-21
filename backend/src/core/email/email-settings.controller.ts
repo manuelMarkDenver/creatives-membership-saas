@@ -21,7 +21,7 @@ export class EmailSettingsController {
           smtpHost: 'localhost',
           smtpPort: 1025,
           fromEmail: defaultFromEmail(),
-          fromName: 'GymBossLab',
+          fromName: 'Tap1k',
           mailpitEnabled: true,
         },
       });
@@ -76,7 +76,7 @@ export class EmailSettingsController {
           smtpUser: data.smtpUser || null,
           smtpPassword: data.smtpPassword || null,
           fromEmail: data.fromEmail || defaultFromEmail(),
-          fromName: data.fromName || 'GymBossLab',
+          fromName: data.fromName || 'Tap1k',
           brevoApiKey: data.brevoApiKey || null,
           mailpitEnabled:
             data.mailpitEnabled !== undefined ? data.mailpitEnabled : true,

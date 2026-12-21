@@ -177,8 +177,8 @@ export class EmailService {
     this.logger.log('='.repeat(80) + '\n');
 
     const fromEmail = defaultFromEmail();
-    const fromName = process.env.EMAIL_FROM_NAME || 'GymBossLab';
-    const subject = 'Welcome to GymBossLab - Verify Your Email';
+    const fromName = process.env.EMAIL_FROM_NAME || 'Tap1k';
+    const subject = 'Welcome to Tap1k - Verify Your Email';
 
     try {
       switch (this.provider) {
@@ -317,7 +317,7 @@ export class EmailService {
         processedText,
         this.settings?.fromEmail ||
           defaultFromEmail(),
-        this.settings?.fromName || process.env.EMAIL_FROM_NAME || 'GymBossLab',
+        this.settings?.fromName || process.env.EMAIL_FROM_NAME || 'Tap1k',
         'tenant_welcome',
         tenantId,
         template.id,
@@ -476,7 +476,7 @@ export class EmailService {
         this.settings?.fromEmail ||
         defaultFromEmail();
       const fromName =
-        this.settings?.fromName || process.env.EMAIL_FROM_NAME || 'GymBossLab';
+        this.settings?.fromName || process.env.EMAIL_FROM_NAME || 'Tap1k';
 
       await this.sendEmail(
         recipient,
@@ -595,7 +595,7 @@ export class EmailService {
         const fromName =
           this.settings?.fromName ||
           process.env.EMAIL_FROM_NAME ||
-          'GymBossLab';
+          'Tap1k';
 
         await this.sendEmail(
           memberRecipient,
@@ -649,7 +649,7 @@ export class EmailService {
           const fromName =
             this.settings?.fromName ||
             process.env.EMAIL_FROM_NAME ||
-            'GymBossLab';
+            'Tap1k';
 
           for (const adminEmail of adminRecipients) {
             const adminRecipient = this.getRecipient(adminEmail);
@@ -766,7 +766,7 @@ export class EmailService {
         this.settings?.fromEmail ||
         defaultFromEmail();
       const fromName =
-        this.settings?.fromName || process.env.EMAIL_FROM_NAME || 'GymBossLab';
+        this.settings?.fromName || process.env.EMAIL_FROM_NAME || 'Tap1k';
 
       for (const adminEmail of adminRecipients) {
         const recipient = this.getRecipient(adminEmail);
@@ -837,7 +837,7 @@ export class EmailService {
         this.settings?.fromEmail ||
         defaultFromEmail();
       const fromName =
-        this.settings?.fromName || process.env.EMAIL_FROM_NAME || 'GymBossLab';
+        this.settings?.fromName || process.env.EMAIL_FROM_NAME || 'Tap1k';
 
       for (const adminEmail of tenant.adminEmailRecipients) {
         const recipient = this.getRecipient(adminEmail);
@@ -925,7 +925,7 @@ export class EmailService {
       const fromName =
         this.settings?.fromName ||
         process.env.EMAIL_FROM_NAME ||
-        'GymBossLab System';
+        'Tap1k System';
 
       for (const adminEmail of globalAdminEmails) {
         const recipient = this.getRecipient(adminEmail);
@@ -960,8 +960,8 @@ export class EmailService {
   private createGlobalAdminAlertHtml(variables: any): string {
     return `
       <div style="font-family: Arial, sans-serif; max-width: 600px; margin: 0 auto;">
-        <div style="background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 50%, #f97316 100%); padding: 20px; text-align: center; border-radius: 12px 12px 0 0;">
-          <h1 style="color: white; margin: 0; font-size: 24px;">🏢 GymBossLab System Alert</h1>
+        <div style="background: linear-gradient(135deg, #0E9F63 0%, #0B7D4E 100%); padding: 20px; text-align: center; border-radius: 12px 12px 0 0;">
+          <h1 style="color: white; margin: 0; font-size: 24px;">Tap1k System Alert</h1>
         </div>
 
         <div style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 0 0 12px 12px; padding: 30px;">
@@ -978,7 +978,7 @@ export class EmailService {
           </div>
 
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${variables.adminPanelUrl}" style="background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">View Admin Panel</a>
+            <a href="${variables.adminPanelUrl}" style="background: linear-gradient(135deg, #0E9F63 0%, #0B7D4E 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">View Admin Panel</a>
           </div>
 
           <p style="color: #9ca3af; font-size: 13px; text-align: center; margin-top: 30px;">
@@ -1084,7 +1084,7 @@ export class EmailService {
         this.settings?.fromEmail ||
         defaultFromEmail();
       const fromName =
-        this.settings?.fromName || process.env.EMAIL_FROM_NAME || 'GymBossLab';
+        this.settings?.fromName || process.env.EMAIL_FROM_NAME || 'Tap1k';
 
       for (const adminEmail of adminRecipients) {
         const recipient = this.getRecipient(adminEmail);
@@ -1276,11 +1276,11 @@ export class EmailService {
       <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
         ${devNotice}
         <div style="text-align: center; margin-bottom: 30px;">
-          <h1 style="background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 50%, #f97316 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; font-size: 32px; margin: 0;">GymBossLab</h1>
+          <h1 style="background: linear-gradient(135deg, #0E9F63 0%, #0B7D4E 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; font-size: 32px; margin: 0;">Tap1k</h1>
         </div>
         
         <div style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 30px;">
-          <h2 style="color: #1f2937; margin-top: 0;">Welcome to GymBossLab! 🏋️</h2>
+          <h2 style="color: #1f2937; margin-top: 0;">Welcome to Tap1k!</h2>
           
           <p>Hi <strong>${name}</strong>,</p>
           
@@ -1289,7 +1289,7 @@ export class EmailService {
           <p>To activate your account and start managing your gym, please verify your email address:</p>
           
           <div style="text-align: center; margin: 30px 0;">
-            <a href="${verificationUrl}" style="background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">Verify Email Address</a>
+            <a href="${verificationUrl}" style="background: linear-gradient(135deg, #0E9F63 0%, #0B7D4E 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">Verify Email Address</a>
           </div>
           
           <p style="color: #6b7280; font-size: 14px;">Or copy and paste this link into your browser:</p>
@@ -1302,7 +1302,7 @@ export class EmailService {
         
         <div style="text-align: center; margin-top: 30px; color: #9ca3af; font-size: 13px;">
           <p>Questions? Just reply to this email.</p>
-          <p style="margin-top: 10px;">Best regards,<br><strong>The GymBossLab Team</strong></p>
+          <p style="margin-top: 10px;">Best regards,<br><strong>The Tap1k Team</strong></p>
         </div>
       </body>
       </html>

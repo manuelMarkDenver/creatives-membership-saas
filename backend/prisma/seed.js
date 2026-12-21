@@ -75,7 +75,7 @@ async function seedEmailTemplates() {
         </head>
         <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
           <div style="text-align: center; margin-bottom: 30px;">
-            <h1 style="background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 50%, #f97316 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; font-size: 32px; margin: 0;">GymBossLab</h1>
+            <h1 style="background: linear-gradient(135deg, #0E9F63 0%, #0B7D4E 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; font-size: 32px; margin: 0;">Tap1k</h1>
           </div>
 
           <div style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 30px;">
@@ -143,7 +143,7 @@ The {{tenantName}} Team
     {
       templateType: 'tenant_welcome',
       name: 'Tenant Onboarding Complete',
-      subject: 'Welcome to GymBossLab! Your account is ready 🎉',
+      subject: 'Welcome to Tap1k! Your account is ready 🎉',
       htmlContent: `
         <!DOCTYPE html>
         <html>
@@ -153,11 +153,11 @@ The {{tenantName}} Team
         </head>
         <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
           <div style="text-align: center; margin-bottom: 30px;">
-            <h1 style="background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 50%, #f97316 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; font-size: 32px; margin: 0;">GymBossLab</h1>
+            <h1 style="background: linear-gradient(135deg, #0E9F63 0%, #0B7D4E 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; font-size: 32px; margin: 0;">Tap1k</h1>
           </div>
 
           <div style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 30px;">
-            <h2 style="color: #1f2937; margin-top: 0;">Welcome to GymBossLab! 🎉</h2>
+            <h2 style="color: #1f2937; margin-top: 0;">Welcome to Tap1k! 🎉</h2>
 
             <p>Hi <strong>{{ownerName}}</strong>,</p>
 
@@ -174,7 +174,7 @@ The {{tenantName}} Team
             </div>
 
             <div style="text-align: center; margin: 30px 0;">
-              <a href="{{dashboardUrl}}" style="background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 50%, #f97316 100%); color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">Access Your Dashboard</a>
+              <a href="{{dashboardUrl}}" style="background: linear-gradient(135deg, #0E9F63 0%, #0B7D4E 100%); color: white; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">Access Your Dashboard</a>
             </div>
 
             <p>If you have any questions or need assistance, feel free to reply to this email or contact our support team.</p>
@@ -182,13 +182,13 @@ The {{tenantName}} Team
 
           <div style="text-align: center; margin-top: 30px; color: #9ca3af; font-size: 13px;">
             <p>Questions? Reply to this email or visit our support center.</p>
-            <p style="margin-top: 10px;">Best regards,<br><strong>The GymBossLab Team</strong></p>
+            <p style="margin-top: 10px;">Best regards,<br><strong>The Tap1k Team</strong></p>
           </div>
         </body>
         </html>
       `,
       textContent: `
-Welcome to GymBossLab! 🎉
+Welcome to Tap1k! 🎉
 
 Hi {{ownerName}},
 
@@ -205,7 +205,7 @@ Access Your Dashboard: {{dashboardUrl}}
 If you have any questions or need assistance, feel free to reply to this email or contact our support team.
 
 Best regards,
-The GymBossLab Team
+The Tap1k Team
       `,
       variables: {
         ownerName: 'Owner full name',
@@ -226,13 +226,13 @@ The GymBossLab Team
         </head>
         <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
           <div style="text-align: center; margin-bottom: 30px;">
-            <h1 style="background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 50%, #f97316 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; font-size: 32px; margin: 0;">GymBossLab</h1>
+            <h1 style="background: linear-gradient(135deg, #0E9F63 0%, #0B7D4E 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; font-size: 32px; margin: 0;">Tap1k</h1>
           </div>
 
           <div style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 30px;">
             <h2 style="color: #1f2937; margin-top: 0;">New Tenant Registration 🚀</h2>
 
-            <p>A new gym has registered on GymBossLab!</p>
+            <p>A new gym has registered on Tap1k!</p>
 
             <div style="background: #f3f4f6; padding: 20px; border-radius: 8px; margin: 20px 0;">
               <h3 style="margin-top: 0; color: #374151;">Tenant Details:</h3>
@@ -242,14 +242,14 @@ The GymBossLab Team
             </div>
 
             <div style="text-align: center; margin: 30px 0;">
-              <a href="{{adminPanelUrl}}" style="background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">View in Admin Panel</a>
+              <a href="{{adminPanelUrl}}" style="background: linear-gradient(135deg, #0E9F63 0%, #0B7D4E 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">View in Admin Panel</a>
             </div>
 
             <p>Please review the registration and ensure everything is set up correctly.</p>
           </div>
 
           <div style="text-align: center; margin-top: 30px; color: #9ca3af; font-size: 13px;">
-            <p>This is an automated notification from GymBossLab.</p>
+            <p>This is an automated notification from Tap1k.</p>
           </div>
         </body>
         </html>
@@ -257,7 +257,7 @@ The GymBossLab Team
       textContent: `
 New Tenant Registration 🚀
 
-A new gym has registered on GymBossLab!
+A new gym has registered on Tap1k!
 
 Tenant Details:
 - Gym Name: {{tenantName}}
@@ -268,7 +268,7 @@ View in Admin Panel: {{adminPanelUrl}}
 
 Please review the registration and ensure everything is set up correctly.
 
-This is an automated notification from GymBossLab.
+This is an automated notification from Tap1k.
       `,
       variables: {
         tenantName: 'New tenant/gym name',
@@ -290,7 +290,7 @@ This is an automated notification from GymBossLab.
         </head>
         <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
           <div style="text-align: center; margin-bottom: 30px;">
-            <h1 style="background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 50%, #f97316 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; font-size: 32px; margin: 0;">GymBossLab</h1>
+            <h1 style="background: linear-gradient(135deg, #0E9F63 0%, #0B7D4E 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; font-size: 32px; margin: 0;">Tap1k</h1>
           </div>
 
           <div style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 30px;">
@@ -308,14 +308,14 @@ This is an automated notification from GymBossLab.
             </div>
 
             <div style="text-align: center; margin: 30px 0;">
-              <a href="{{dashboardUrl}}" style="background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">View in Dashboard</a>
+              <a href="{{dashboardUrl}}" style="background: linear-gradient(135deg, #0E9F63 0%, #0B7D4E 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">View in Dashboard</a>
             </div>
 
             <p>Welcome your new member and help them get started on their fitness journey!</p>
           </div>
 
           <div style="text-align: center; margin-top: 30px; color: #9ca3af; font-size: 13px;">
-            <p>This is an automated notification from GymBossLab.</p>
+            <p>This is an automated notification from Tap1k.</p>
           </div>
         </body>
         </html>
@@ -336,7 +336,7 @@ View in Dashboard: {{dashboardUrl}}
 
 Welcome your new member and help them get started on their fitness journey!
 
-This is an automated notification from GymBossLab.
+This is an automated notification from Tap1k.
       `,
       variables: {
         tenantName: 'Gym/tenant name',
@@ -361,7 +361,7 @@ This is an automated notification from GymBossLab.
         </head>
         <body style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; line-height: 1.6; color: #333; max-width: 600px; margin: 0 auto; padding: 20px;">
           <div style="text-align: center; margin-bottom: 30px;">
-            <h1 style="background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 50%, #f97316 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; font-size: 32px; margin: 0;">GymBossLab</h1>
+            <h1 style="background: linear-gradient(135deg, #0E9F63 0%, #0B7D4E 100%); -webkit-background-clip: text; -webkit-text-fill-color: transparent; background-clip: text; font-size: 32px; margin: 0;">Tap1k</h1>
           </div>
 
           <div style="background: #ffffff; border: 1px solid #e5e7eb; border-radius: 12px; padding: 30px;">
@@ -380,14 +380,14 @@ This is an automated notification from GymBossLab.
             </div>
 
             <div style="text-align: center; margin: 30px 0;">
-              <a href="{{dashboardUrl}}" style="background: linear-gradient(135deg, #ec4899 0%, #8b5cf6 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">View in Dashboard</a>
+              <a href="{{dashboardUrl}}" style="background: linear-gradient(135deg, #0E9F63 0%, #0B7D4E 100%); color: white; padding: 14px 32px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">View in Dashboard</a>
             </div>
 
             <p>The member can continue enjoying all the benefits of their membership!</p>
           </div>
 
           <div style="text-align: center; margin-top: 30px; color: #9ca3af; font-size: 13px;">
-            <p>This is an automated notification from GymBossLab.</p>
+            <p>This is an automated notification from Tap1k.</p>
           </div>
         </body>
         </html>
@@ -409,7 +409,7 @@ View in Dashboard: {{dashboardUrl}}
 
 The member can continue enjoying all the benefits of their membership!
 
-This is an automated notification from GymBossLab.
+This is an automated notification from Tap1k.
       `,
       variables: {
         tenantName: 'Gym/tenant name',
