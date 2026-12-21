@@ -35,6 +35,18 @@ const isObj = (v: unknown): v is Record<string, any> => !!v && typeof v === 'obj
 const isStr = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 const isNum = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v);
 
+/**
+ * Errors caused by the event's own data, which a retry can't fix: a value Prisma can't accept, a value
+ * too long, a missing or duplicate related record. P2002 lands here only when no concurrent copy of
+ * the event was recorded (checked before this is called).
+ */
+const BAD_DATA_CODES = new Set(['P2000', 'P2002', 'P2003', 'P2005', 'P2006', 'P2007', 'P2011', 'P2012', 'P2014', 'P2019', 'P2020', 'P2023', 'P2025']);
+export function isBadData(err: unknown): boolean {
+  if (err instanceof Prisma.PrismaClientValidationError) return true;
+  if (err instanceof Prisma.PrismaClientKnownRequestError) return BAD_DATA_CODES.has(err.code);
+  return err instanceof RangeError || err instanceof TypeError;
+}
+
 function splitName(name: string): { firstName: string; lastName: string } {
   const parts = name.trim().split(/\s+/);
   if (parts.length === 1) return { firstName: parts[0], lastName: '' };
@@ -64,8 +76,9 @@ export class SyncPushService {
       return result;
     }
 
+    // Keep the device's queue order. Its clock can jump (reboot, no network), so sorting by createdAt
+    // could put a payment ahead of the member it belongs to.
     const batch = events.slice(0, MAX_PUSH_BATCH).filter(isObj) as OutboxEvent[];
-    batch.sort((a, b) => (isNum(a.createdAt) ? a.createdAt : 0) - (isNum(b.createdAt) ? b.createdAt : 0));
 
     for (const ev of batch) {
       if (!isStr(ev.id) || ev.id.length > 100) continue; // can't record or answer without a usable id
@@ -90,9 +103,8 @@ export class SyncPushService {
         result.accepted.push(ev.id);
       } catch (err) {
         if (err instanceof Rejection) {
-          await this.prisma.syncEvent
-            .create({ data: { ...this.record(ctx, ev, 'REJECTED'), code: err.code, message: err.message } })
-            .catch(() => undefined);
+          // MEMBER_NOT_FOUND is not stored, so a later resend (after the member arrives) is judged again.
+          if (err.code !== 'MEMBER_NOT_FOUND') await this.recordRejection(ctx, ev, err.code, err.message);
           result.rejected.push({ id: ev.id, code: err.code, message: err.message });
           continue;
         }
@@ -106,6 +118,15 @@ export class SyncPushService {
             continue;
           }
         }
+        if (isBadData(err)) {
+          // The same data would fail the same way on every retry and hold up the whole queue. Refuse it.
+          this.logger.warn(`Sync push refused event ${ev.id} (${ev.type}) as bad data: ${(err as Error).message}`);
+          const message = 'The server could not save this change';
+          await this.recordRejection(ctx, ev, 'INVALID_EVENT', message);
+          result.rejected.push({ id: ev.id, code: 'INVALID_EVENT', message });
+          continue;
+        }
+        // Anything else (database down, timeout) may pass on retry: stop here, the device resends the rest.
         this.logger.error(`Sync push stopped at event ${ev.id} (${ev.type}): ${(err as Error).message}`);
         break;
       }
@@ -113,6 +134,12 @@ export class SyncPushService {
 
     result.serverTime = Date.now();
     return result;
+  }
+
+  private async recordRejection(ctx: Ctx, ev: OutboxEvent, code: string, message: string) {
+    await this.prisma.syncEvent
+      .create({ data: { ...this.record(ctx, ev, 'REJECTED'), code, message } })
+      .catch(() => undefined);
   }
 
   private record(ctx: Ctx, ev: OutboxEvent, status: 'ACCEPTED' | 'REJECTED') {
