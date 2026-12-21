@@ -2,6 +2,7 @@ import {
   daysLeft,
   endOfPassDate,
   isPassCurrent,
+  manilaDays,
   nextPassStart,
   passDate,
 } from './pass-dates';
@@ -36,5 +37,18 @@ describe('pass dates (Manila)', () => {
     expect(nextPassStart(d('2026-12-22'), at)).toEqual(d('2026-12-22'));
     expect(nextPassStart(d('2026-12-21'), at)).toEqual(d('2026-12-22'));
     expect(nextPassStart(null, at)).toEqual(d('2026-12-22'));
+  });
+
+  it('turns a date filter into whole Manila days', () => {
+    expect(manilaDays('2026-12-20', '2026-12-22')).toEqual({
+      gte: manila('2026-12-20T00:00:00'),
+      lt: manila('2026-12-23T00:00:00'),
+    });
+    // What a browser in the Philippines sends for local midnight on the 20th.
+    expect(manilaDays('2026-12-19T16:00:00.000Z')).toEqual({
+      gte: manila('2026-12-20T00:00:00'),
+    });
+    expect(manilaDays()).toEqual({});
+    expect(() => manilaDays('soon')).toThrow('Not a valid date');
   });
 });

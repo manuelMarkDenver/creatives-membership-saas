@@ -22,7 +22,12 @@ import {
   reopenCancelledPass,
   sellPass,
 } from '../passes/pass-sales';
-import { addDays, isPassCurrent, passDate } from '../passes/pass-dates';
+import { addDays, daysLeft, isPassCurrent, passDate } from '../passes/pass-dates';
+import {
+  memberStandings,
+  soonestFirst,
+  type MemberStanding,
+} from '../passes/member-standing';
 import {
   assertSameTenant,
   TenantCaller,
@@ -1729,6 +1734,30 @@ export class GymMembersService {
     ];
   }
 
+  /**
+   * Members whose pass ends within `daysBefore` days or is already over, soonest first. Someone who
+   * renewed ahead is not on the list: it goes by the pass that ends last. Cancelled ones are left out.
+   */
+  private async endingPasses(
+    tenantId: string | undefined,
+    daysBefore: number,
+    where: { branchId?: string | { in: string[] } } = {},
+  ): Promise<MemberStanding[]> {
+    const until = addDays(passDate(), daysBefore);
+    const { branchId } = where;
+    return (await memberStandings(this.prisma, tenantId))
+      .filter(
+        ({ standing, period }) =>
+          standing !== 'CANCELLED' &&
+          period.endDate <= until &&
+          (branchId === undefined ||
+            (typeof branchId === 'string'
+              ? period.branchId === branchId
+              : branchId.in.includes(period.branchId ?? ''))),
+      )
+      .sort(soonestFirst);
+  }
+
   async getExpiringGymMembers(tenantId: string, daysBefore: number = 30) {
     try {
       // Validate inputs
@@ -1740,7 +1769,6 @@ export class GymMembersService {
         throw new BadRequestException('Days before must be between 0 and 365');
       }
 
-      // Verify tenant exists and is a GYM
       const tenant = await this.prisma.tenant.findUnique({
         where: { id: tenantId },
       });
@@ -1749,52 +1777,27 @@ export class GymMembersService {
         throw new NotFoundException(`Tenant with ID '${tenantId}' not found`);
       }
 
-      if (tenant.category !== 'GYM') {
-        throw new BadRequestException(
-          'Expiring memberships are only available for GYM tenants',
-        );
-      }
-
-      // Calculate target date
-      const targetDate = new Date();
-      targetDate.setDate(targetDate.getDate() + daysBefore);
-
-      // Query users with expiring memberships
-      // Note: This queries the JSON businessData field for endDate
-      const users = await this.prisma.user.findMany({
-        where: {
-          tenantId,
-          // Query JSON field: businessData.endDate <= targetDate
-          AND: [
-            {
-              businessData: {
-                path: ['type'],
-                equals: 'gym_member',
-              },
-            },
-            {
-              businessData: {
-                path: ['endDate'],
-                lte: targetDate.toISOString(),
-              },
-            },
-          ],
-        },
+      const ending = await this.endingPasses(tenantId, daysBefore);
+      const people = await this.prisma.user.findMany({
+        where: { id: { in: ending.map((e) => e.memberId) } },
         include: {
           tenant: {
-            select: {
-              id: true,
-              name: true,
-              category: true,
-              slug: true,
-            },
+            select: { id: true, name: true, category: true, slug: true },
           },
         },
-        // Note: Ordering by JSON fields is limited in Prisma
-        // We'll sort in application code instead
-        orderBy: {
-          createdAt: 'desc',
-        },
+      });
+      const byId = new Map(people.map((u) => [u.id, u]));
+      const users = ending.flatMap(({ memberId, period }) => {
+        const user = byId.get(memberId);
+        return user
+          ? [
+              {
+                ...user,
+                endDate: period.endDate,
+                daysUntilExpiry: daysLeft(period.endDate),
+              },
+            ]
+          : [];
       });
 
       this.logger.log(
@@ -1833,20 +1836,17 @@ export class GymMembersService {
       // Prepare notification data
       const notificationData = expiringMembers.map((member) => {
         const businessData = member.businessData as any;
-        const daysUntilExpiry = Math.ceil(
-          (new Date(businessData.endDate).getTime() - new Date().getTime()) /
-            (1000 * 60 * 60 * 24),
-        );
+        const { daysUntilExpiry } = member;
 
         return {
           userId: member.id,
           memberName: `${member.firstName} ${member.lastName}`,
           email: member.email,
           phoneNumber: member.phoneNumber,
-          membershipType: businessData.membershipType,
-          expirationDate: businessData.endDate,
+          membershipType: businessData?.membershipType,
+          expirationDate: member.endDate,
           daysUntilExpiry,
-          notificationType: daysUntilExpiry <= 0 ? 'expired' : 'expiring_soon',
+          notificationType: daysUntilExpiry < 0 ? 'expired' : 'expiring_soon',
         };
       });
 
@@ -1882,27 +1882,7 @@ export class GymMembersService {
     userContext?: any,
   ) {
     try {
-      const currentDate = new Date();
-      const targetDate = new Date();
-      targetDate.setDate(targetDate.getDate() + daysBefore);
-
-      // Count expiring members with proper role-based branch filtering
-
-      // Build base where clause - count both expiring AND recently expired members
-      const whereClause: any = {
-        tenantId,
-        status: 'ACTIVE', // Only active subscriptions
-        cancelledAt: null, // Exclude cancelled subscriptions (matches frontend logic)
-        endDate: {
-          lte: targetDate, // Show subscriptions expiring within the window (including those that just expired)
-        },
-        // Exclude subscriptions for gym-deleted members
-        member: {
-          gymMemberProfile: {
-            deletedAt: null,
-          },
-        },
-      };
+      const whereClause: { branchId?: { in: string[] } } = {};
 
       // Apply role-based branch filtering if user context is provided
       if (userContext && userContext.role !== 'SUPER_ADMIN') {
@@ -1940,29 +1920,11 @@ export class GymMembersService {
         // OWNER role sees all branches in their tenant (no additional filtering needed)
       }
 
-      // Use the same logic as overview method - count unique customers with latest subscriptions
-      // Get all customer IDs that match our criteria
-      const matchingSubscriptions =
-        await this.prisma.gymMemberSubscription.findMany({
-          where: whereClause,
-          select: {
-            memberId: true,
-            endDate: true,
-            createdAt: true,
-          },
-          orderBy: { createdAt: 'desc' },
-        });
-
-      // Group by customer and get only the most recent subscription per customer
-      const customerLatestSubscriptions = new Map();
-      matchingSubscriptions.forEach((sub) => {
-        const existing = customerLatestSubscriptions.get(sub.memberId);
-        if (!existing || sub.createdAt > existing.createdAt) {
-          customerLatestSubscriptions.set(sub.memberId, sub);
-        }
-      });
-
-      const count = customerLatestSubscriptions.size;
+      const { length: count } = await this.endingPasses(
+        tenantId,
+        daysBefore,
+        whereClause,
+      );
 
       return { count, daysBefore };
     } catch (error) {
@@ -2142,9 +2104,6 @@ export class GymMembersService {
         filters.limit = 10;
       }
 
-      const targetDate = new Date();
-      targetDate.setDate(targetDate.getDate() + daysBefore);
-
       // Get user's branch access information
       const userId = filters.userId;
       let accessibleBranchIds: string[] = [];
@@ -2174,20 +2133,10 @@ export class GymMembersService {
         accessibleBranchIds = gymUserBranchAccess.map((ub) => ub.branchId);
       }
 
-      // Build where clause based on user role - include both expiring AND recently expired
-      const whereClause: any = {
-        status: 'ACTIVE',
-        cancelledAt: null, // Exclude cancelled subscriptions
-        endDate: {
-          lte: targetDate, // Show subscriptions expiring within the window (including those that just expired)
-        },
-        // Exclude subscriptions for gym-deleted members
-        member: {
-          gymMemberProfile: {
-            deletedAt: null,
-          },
-        },
-      };
+      const whereClause: {
+        tenantId?: string;
+        branchId?: string | { in: string[] };
+      } = {};
 
       // Apply role-based filtering
       if (filters.userRole === 'SUPER_ADMIN') {
@@ -2199,11 +2148,6 @@ export class GymMembersService {
           availableBranches = await this.prisma.branch.findMany({
             where: { tenantId: filters.tenantId },
             select: { id: true, name: true, address: true },
-          });
-        } else {
-          // Get all tenants for grouping
-          const allTenants = await this.prisma.tenant.findMany({
-            select: { id: true, name: true, category: true },
           });
         }
 
@@ -2279,70 +2223,18 @@ export class GymMembersService {
         }));
       }
 
-      // Add filter to exclude gym-deleted members from the where clause
-      whereClause.member = {
-        gymMemberProfile: {
-          deletedAt: null,
-        },
-      };
-
-      this.logger.debug(
-        `[OVERVIEW DEBUG] WhereClause:`,
-        JSON.stringify(whereClause, null, 2),
+      const ending = await this.endingPasses(
+        whereClause.tenantId,
+        daysBefore,
+        whereClause,
       );
-      this.logger.debug(
-        `[OVERVIEW DEBUG] TargetDate: ${targetDate.toISOString()}, DaysBefore: ${daysBefore}`,
-      );
-      this.logger.debug(
-        `[OVERVIEW DEBUG] User Role: ${filters.userRole}, Tenant: ${filters.userTenantId}`,
-      );
+      const totalCount = ending.length;
+      const limit = Math.min(100, filters.limit);
+      const pageStart = (filters.page - 1) * limit;
+      const shown = ending.slice(pageStart, pageStart + limit);
 
-      // Get only the most recent subscription per customer to avoid duplicates
-      // First, get all customer IDs that match our criteria
-      const matchingSubscriptions =
-        await this.prisma.gymMemberSubscription.findMany({
-          where: whereClause,
-          select: {
-            memberId: true,
-            endDate: true,
-            createdAt: true,
-          },
-          orderBy: { createdAt: 'desc' },
-        });
-
-      // Group by customer and get only the most recent subscription per customer
-      const customerLatestSubscriptions = new Map();
-      matchingSubscriptions.forEach((sub) => {
-        const existing = customerLatestSubscriptions.get(sub.memberId);
-        if (!existing || sub.createdAt > existing.createdAt) {
-          customerLatestSubscriptions.set(sub.memberId, sub);
-        }
-      });
-
-      // Get the full subscription data for the latest subscriptions only
-      const latestSubscriptionIds = Array.from(
-        customerLatestSubscriptions.values(),
-      ).map((sub) => ({
-        memberId: sub.memberId,
-        endDate: sub.endDate,
-      }));
-
-      // Apply pagination to the unique customers
-      const paginatedLatestSubs = latestSubscriptionIds.slice(
-        Math.max(0, (filters.page - 1) * filters.limit),
-        Math.max(0, (filters.page - 1) * filters.limit) +
-          Math.min(100, filters.limit),
-      );
-
-      const [subscriptions, totalCount] = await Promise.all([
-        this.prisma.gymMemberSubscription.findMany({
-          where: {
-            ...whereClause,
-            OR: paginatedLatestSubs.map((sub) => ({
-              memberId: sub.memberId,
-              endDate: sub.endDate,
-            })),
-          },
+      const subscriptions = await this.prisma.gymMemberSubscription.findMany({
+          where: { id: { in: shown.map((e) => e.period.id) } },
           include: {
             member: {
               select: {
@@ -2377,24 +2269,19 @@ export class GymMembersService {
               },
             },
           },
-          orderBy: { endDate: 'asc' },
-        }),
-        Promise.resolve(latestSubscriptionIds.length), // Use unique customer count
-      ]);
+          orderBy: [{ endDate: 'asc' }, { memberId: 'asc' }],
+        });
 
       // Calculate days until expiry for each subscription
       const enrichedSubscriptions = subscriptions.map((subscription) => {
-        const daysUntilExpiry = Math.ceil(
-          (new Date(subscription.endDate).getTime() - new Date().getTime()) /
-            (1000 * 60 * 60 * 24),
-        );
+        const daysUntilExpiry = daysLeft(subscription.endDate);
 
         return {
           ...subscription,
           daysUntilExpiry,
           memberName:
             `${subscription.member.firstName} ${subscription.member.lastName}`.trim(),
-          isExpired: daysUntilExpiry <= 0,
+          isExpired: daysUntilExpiry < 0,
           urgency:
             daysUntilExpiry <= 1
               ? 'critical'
@@ -2459,10 +2346,10 @@ export class GymMembersService {
         },
         pagination: {
           page: filters.page,
-          limit: filters.limit,
+          limit,
           total: totalCount,
-          pages: Math.ceil(totalCount / filters.limit),
-          hasNext: filters.page * filters.limit < totalCount,
+          pages: Math.ceil(totalCount / limit),
+          hasNext: filters.page * limit < totalCount,
           hasPrev: filters.page > 1,
         },
         summary: {

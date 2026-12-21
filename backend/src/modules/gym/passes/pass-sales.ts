@@ -83,12 +83,12 @@ export async function planForDays(
       where: { tenantId, duration: days, deletedAt: null },
       orderBy: { isActive: 'desc' },
     })) ??
-    (await bookkeepingPlan(
-      tx,
-      tenantId,
-      `Front desk renewal (${days} days)`,
-      { price, duration: days, type: 'CUSTOM', isActive: false },
-    ))
+    (await bookkeepingPlan(tx, tenantId, `Front desk renewal (${days} days)`, {
+      price,
+      duration: days,
+      type: 'CUSTOM',
+      isActive: false,
+    }))
   );
 }
 
@@ -219,10 +219,7 @@ export async function cancelPasses(
     where: {
       tenantId,
       memberId,
-      OR: [
-        { id: last.id },
-        { status: 'ACTIVE', endDate: { gte: passDate() } },
-      ],
+      OR: [{ id: last.id }, { status: 'ACTIVE', endDate: { gte: passDate() } }],
     },
     data,
   });
@@ -240,7 +237,12 @@ export async function reopenCancelledPass(
 ): Promise<GymMemberSubscription | null> {
   if (await currentPass(tx, tenantId, memberId)) return null;
   const newest = await tx.gymMemberSubscription.findFirst({
-    where: { tenantId, memberId, status: 'CANCELLED', cancelledAt: { not: null } },
+    where: {
+      tenantId,
+      memberId,
+      status: 'CANCELLED',
+      cancelledAt: { not: null },
+    },
     orderBy: { cancelledAt: 'desc' },
   });
   if (!newest?.cancelledAt) return null;

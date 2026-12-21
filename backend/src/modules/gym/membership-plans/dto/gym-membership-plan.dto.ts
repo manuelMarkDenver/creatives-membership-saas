@@ -20,6 +20,7 @@ export class CreateGymMembershipPlanRequestDto {
   description?: string;
 
   @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
   @Type(() => Number)
   price: number;
 
@@ -59,6 +60,7 @@ export class UpdateGymMembershipPlanRequestDto {
 
   @IsOptional()
   @IsNumber({ maxDecimalPlaces: 2 })
+  @Min(0)
   @Type(() => Number)
   price?: number;
 

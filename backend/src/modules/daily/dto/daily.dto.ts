@@ -1,13 +1,15 @@
 import {
+  IsNotEmpty,
   IsString,
   IsOptional,
   IsDateString,
   IsEnum,
   IsNumber,
+  Max,
   Min,
   IsUUID,
 } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import { DailyEntryStatus } from '@prisma/client';
 
 export class GetDailyEntriesDto {
@@ -35,15 +37,17 @@ export class GetDailyEntriesDto {
 
   @IsNumber()
   @Min(1)
+  @Max(500)
   @Type(() => Number)
   @IsOptional()
   limit?: number = 20;
 }
 
 export class VoidEntryDto {
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim() : value))
   @IsString()
-  @IsOptional()
-  reason?: string;
+  @IsNotEmpty({ message: 'Please give a reason' })
+  reason: string;
 }
 
 export class UnvoidEntryDto {

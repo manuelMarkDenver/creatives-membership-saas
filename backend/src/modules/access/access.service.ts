@@ -420,6 +420,29 @@ export class AccessService {
       operationalCard.active &&
       operationalCard.member
     ) {
+      // Deleted or suspended people stay out, as on the tablets.
+      const profile = await this.prisma.gymMemberProfile.findUnique({
+        where: { userId: operationalCard.memberId! },
+        select: { deletedAt: true, status: true },
+      });
+      if (
+        operationalCard.member.deletedAt ||
+        profile?.deletedAt ||
+        profile?.status === 'SUSPENDED'
+      ) {
+        await this.eventsService.logEvent({
+          gymId,
+          terminalId,
+          type: 'ACCESS_DENY_DISABLED',
+          cardUid,
+          memberId: operationalCard.memberId!,
+        });
+        return {
+          result: 'DENY_DISABLED',
+          memberName: `${operationalCard.member.firstName} ${operationalCard.member.lastName}`,
+        };
+      }
+
       // The pass that is good now, else the last one they had (for its end date).
       const subscription =
         (operationalCard.gym?.tenantId

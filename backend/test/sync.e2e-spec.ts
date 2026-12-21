@@ -116,7 +116,7 @@ describe('Sync API (e2e)', () => {
     const res = await pull().expect(200);
     const { changes, policy, hasMore } = res.body;
     expect(hasMore).toBe(false);
-    expect(policy).toEqual({ cooldownMs: 3000, maxOfflineMs: 72 * 3600 * 1000, crossBranchEnabled: false });
+    expect(policy).toEqual({ cooldownMs: 3000, maxOfflineMs: 72 * 3600 * 1000, crossBranchEnabled: false, ignoreExpiry: false });
     expect(changes.branches.map((b: any) => b.id).sort()).toEqual([branchA, branchB].sort());
     expect(changes.branches.find((b: any) => b.id === branchA).dailyWalkInAmountCents).toBe(15000);
     expect(changes.cards).toHaveLength(3);
@@ -252,8 +252,10 @@ describe('Sync API (e2e)', () => {
       },
     });
     const res = await pull(cursor).expect(200);
+    // Dated the last second of the start date in Manila, so the pass runs out at midnight on every tablet.
+    const paidAt = start.getTime() + 16 * 3600 * 1000 - 1000;
     expect(res.body.changes.payments).toEqual(expect.arrayContaining([
-      expect.objectContaining({ id: sub.id, kind: 'RENEWAL', durationDays: 30, amountCents: 120000, paidAt: start.getTime() }),
+      expect.objectContaining({ id: sub.id, kind: 'RENEWAL', durationDays: 30, amountCents: 120000, paidAt }),
     ]));
     // The device-made renewal's subscription is not duplicated as a synthetic payment.
     const subIds = (await prisma.memberPayment.findMany({ where: { subscriptionId: { not: null } } })).map((p) => p.subscriptionId);

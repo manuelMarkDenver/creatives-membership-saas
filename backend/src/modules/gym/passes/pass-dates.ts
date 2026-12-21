@@ -1,6 +1,8 @@
+import { BadRequestException } from '@nestjs/common';
 import {
   HOURS_UTC_OFFSET_MINUTES,
   localDateOf,
+  localDayStart,
 } from '../../access/hours-report';
 
 /**
@@ -50,4 +52,29 @@ export function nextPassStart(
   return currentEnd && isPassCurrent(currentEnd, at)
     ? currentEnd
     : passDate(at);
+}
+
+/**
+ * The instants a date filter covers: whole Manila days, both ends included (`lt` is the midnight
+ * after the last one). Takes a date ("2026-12-22") or any instant inside the wanted day.
+ */
+export function manilaDays(
+  from?: string,
+  to?: string,
+): { gte?: Date; lt?: Date } {
+  const dayStart = (value: string) => {
+    try {
+      return localDayStart(
+        /^\d{4}-\d{2}-\d{2}$/.test(value)
+          ? value
+          : localDateOf(new Date(value)),
+      );
+    } catch {
+      throw new BadRequestException(`Not a valid date: ${value}`);
+    }
+  };
+  return {
+    ...(from && { gte: dayStart(from) }),
+    ...(to && { lt: new Date(dayStart(to).getTime() + DAY_MS) }),
+  };
 }

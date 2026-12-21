@@ -17,7 +17,12 @@ import {
   planOnSale,
   sellPass,
 } from '../passes/pass-sales';
-import { addDays, daysLeft, passDate } from '../passes/pass-dates';
+import { daysLeft } from '../passes/pass-dates';
+import {
+  endingSoon,
+  memberStandings,
+  type MemberStanding,
+} from '../passes/member-standing';
 
 const dateText = (d: Date) => d.toISOString().slice(0, 10);
 
@@ -243,108 +248,29 @@ export class GymSubscriptionsService {
 
   /**
    * Get gym subscription statistics for tenant
-   * Counts unique gym members by their most recent subscription status
+   * Counts people, not periods bought
    */
   async getSubscriptionStats(tenantId: string) {
-    // Get all gym member subscriptions for the tenant, grouped by member
-    const subscriptionsByMember =
-      await this.prisma.gymMemberSubscription.groupBy({
-        by: ['memberId'],
-        where: {
-          tenantId,
-          // Only include gym members
-          member: {
-            role: 'CLIENT',
-          },
-        },
-        _max: {
-          createdAt: true,
-        },
-      });
-
-    // For each gym member, get their most recent subscription
-    const memberStatuses = await Promise.all(
-      subscriptionsByMember.map(async (group) => {
-        if (!group._max.createdAt) {
-          return { status: null, endDate: null }; // Skip if no createdAt found
-        }
-
-        const mostRecent = await this.prisma.gymMemberSubscription.findFirst({
-          where: {
-            memberId: group.memberId,
-            tenantId,
-            createdAt: group._max.createdAt,
-            member: {
-              role: 'CLIENT',
-            },
-          },
-          select: {
-            status: true,
-            endDate: true,
-          },
-        });
-        return {
-          status: mostRecent?.status || null,
-          endDate: mostRecent?.endDate || null,
-        };
-      }),
-    );
-
-    // Count expiring subscriptions (active subscriptions ending within 7 days)
-    const now = passDate();
-    const sevenDaysFromNow = addDays(now, 7);
-
-    const expiringCount = memberStatuses.filter(({ status, endDate }) => {
-      return (
-        status === 'ACTIVE' &&
-        endDate &&
-        endDate <= sevenDaysFromNow &&
-        endDate >= now
-      );
-    }).length;
-
-    // Count gym members by their current status
-    const stats = memberStatuses.reduce(
-      (acc, { status }) => {
-        if (status) {
-          acc[status.toLowerCase()] = (acc[status.toLowerCase()] || 0) + 1;
-          acc.total += 1;
-        }
-        return acc;
-      },
-      {
-        total: 0,
-        active: 0,
-        expired: 0,
-        cancelled: 0,
-        expiring: expiringCount,
-      },
-    );
-
-    return stats;
+    const members = await memberStandings(this.prisma, tenantId);
+    const count = (standing: MemberStanding['standing']) =>
+      members.filter((m) => m.standing === standing).length;
+    return {
+      total: members.length,
+      active: count('ACTIVE'),
+      expired: count('EXPIRED'),
+      cancelled: count('CANCELLED'),
+      expiring: endingSoon(members, 7).length,
+    };
   }
 
   /**
    * Get count of expiring subscriptions
    */
   async getExpiringCount(tenantId: string, daysBefore: number = 7) {
-    const now = passDate();
-    const targetDate = addDays(now, daysBefore);
-
-    const count = await this.prisma.gymMemberSubscription.count({
-      where: {
-        tenantId,
-        status: 'ACTIVE',
-        endDate: {
-          gte: now,
-          lte: targetDate,
-        },
-        member: {
-          role: 'CLIENT',
-          deletedAt: null,
-        },
-      },
-    });
+    const count = endingSoon(
+      await memberStandings(this.prisma, tenantId),
+      daysBefore,
+    ).length;
 
     return { count };
   }
@@ -358,25 +284,16 @@ export class GymSubscriptionsService {
     page: number = 1,
     limit: number = 50,
   ) {
-    const now = passDate();
-    const targetDate = addDays(now, daysBefore);
-
+    const ending = endingSoon(
+      await memberStandings(this.prisma, tenantId),
+      daysBefore,
+    );
+    const totalCount = ending.length;
     const skip = (page - 1) * limit;
 
-    // Get expiring subscriptions with member and plan details
-    const [subscriptions, totalCount] = await Promise.all([
-      this.prisma.gymMemberSubscription.findMany({
+    const subscriptions = await this.prisma.gymMemberSubscription.findMany({
         where: {
-          tenantId,
-          status: 'ACTIVE',
-          endDate: {
-            gte: now,
-            lte: targetDate,
-          },
-          member: {
-            role: 'CLIENT',
-            deletedAt: null,
-          },
+          id: { in: ending.slice(skip, skip + limit).map((m) => m.period.id) },
         },
         include: {
           member: {
@@ -405,27 +322,8 @@ export class GymSubscriptionsService {
             },
           },
         },
-        orderBy: {
-          endDate: 'asc', // Most urgent first
-        },
-        skip,
-        take: limit,
-      }),
-      this.prisma.gymMemberSubscription.count({
-        where: {
-          tenantId,
-          status: 'ACTIVE',
-          endDate: {
-            gte: now,
-            lte: targetDate,
-          },
-          member: {
-            role: 'CLIENT',
-            deletedAt: null,
-          },
-        },
-      }),
-    ]);
+        orderBy: [{ endDate: 'asc' }, { memberId: 'asc' }], // Most urgent first
+      });
 
     // Calculate urgency and days until expiry for each subscription
     const enrichedSubscriptions = subscriptions.map((subscription) => {

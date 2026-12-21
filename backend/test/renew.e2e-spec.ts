@@ -12,7 +12,7 @@ import { PrismaService } from '../src/core/prisma/prisma.service';
 
 const DAY = 24 * 60 * 60 * 1000;
 const utcDay = (offset: number) => {
-  const d = new Date(Date.now() + offset * DAY);
+  const d = new Date(Date.now() + offset * DAY + 8 * 60 * 60 * 1000); // the Manila calendar date
   return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()));
 };
 

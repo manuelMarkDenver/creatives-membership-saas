@@ -17,6 +17,11 @@ import { Prisma, Role } from '@prisma/client';
 import { STORAGE_PROVIDER } from '../storage/storage.module';
 import { BillingService } from '../../modules/billing/billing.service';
 import { assertSameTenant, TenantCaller } from '../guard/tenant-scope';
+import {
+  lockMember,
+  NOTHING_TO_REOPEN,
+  reopenCancelledPass,
+} from '../../modules/gym/passes/pass-sales';
 
 @Injectable()
 export class UsersService {
@@ -600,38 +605,26 @@ export class UsersService {
         return restoredUser;
       }
 
-      // Handle cancelled subscriptions
-      if (isCancelled) {
-        // Activate the user account
+      // Handle cancelled subscriptions: give back the days left, up to the original end date
+      if (isCancelled && latestSubscription) {
+        const { tenantId } = latestSubscription;
+        await this.prisma.$transaction(async (tx) => {
+          await lockMember(tx, id);
+          if (!(await reopenCancelledPass(tx, tenantId, id))) {
+            throw NOTHING_TO_REOPEN();
+          }
+          await tx.gymMemberProfile.updateMany({
+            where: { userId: id, tenantId, status: 'CANCELLED' },
+            data: { status: 'ACTIVE' },
+          });
+        });
         const restoredUser = await this.prisma.user.update({
           where: { id },
-          data: {
-            updatedAt: new Date(),
-          },
+          data: { updatedAt: new Date() },
           include: {
-            tenant: {
-              select: {
-                id: true,
-                name: true,
-                category: true,
-              },
-            },
+            tenant: { select: { id: true, name: true, category: true } },
           },
         });
-
-        // Reactivate the cancelled subscription
-        if (latestSubscription) {
-          await this.prisma.gymMemberSubscription.update({
-            where: { id: latestSubscription.id },
-            data: {
-              status: 'ACTIVE',
-              cancelledAt: null,
-              cancellationReason: null,
-              cancellationNotes: null,
-              updatedAt: new Date(),
-            },
-          });
-        }
 
         // Note: Audit logging for member operations is handled by GymMembersService
 
