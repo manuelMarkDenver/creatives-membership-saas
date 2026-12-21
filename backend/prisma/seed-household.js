@@ -9,8 +9,13 @@
  *
  * Contents: the place and branch named in household.json, the owner login, a free
  * one-year "Family pass" for each person, a terminal with a pairing code for
- * the home tablet, and (optionally) the real cards as AVAILABLE stock. Cards are given to each
- * person on the tablet (Members > person > Assign card > tap), like at a real place.
+ * the home tablet, and (optionally) the real cards as AVAILABLE stock.
+ *
+ * Every run also brings the place in line with household.json, matching people by nickname:
+ *   - names are updated if they changed
+ *   - people[].cardUid is assigned to that person (the same writes as Assign card on the tablet)
+ *   - adminCardUid becomes the place's admin card (opens the staff screens, never lets anyone in)
+ *   - spareCards are added to the stock as AVAILABLE
  *
  * The owner password and tablet PIN are kept in .secrets/household-login[-live].json (git-ignored).
  */
@@ -91,11 +96,87 @@ async function addCards(branchId) {
   if (cardsArg.length) console.log(`   ${added} card(s) added to the stock`);
 }
 
+// Puts a card in this branch's stock (if it isn't there yet) and returns false if it belongs elsewhere.
+async function stock(tx, uid, branchId) {
+  const inv = await tx.inventoryCard.findUnique({ where: { uid } });
+  if (inv && inv.allocatedGymId !== branchId) {
+    console.log(`   card ${uid}: in ANOTHER place's stock, skipped`);
+    return null;
+  }
+  return inv || tx.inventoryCard.create({ data: { uid, allocatedGymId: branchId, status: 'AVAILABLE' } });
+}
+
+async function syncWithFile(tenantId, branchId) {
+  const profiles = await prisma.gymMemberProfile.findMany({ where: { tenantId }, include: { user: true } });
+  const byNickname = new Map(profiles.map((p) => [p.profileMetadata?.nickname, p]));
+  for (const person of FAMILY) {
+    const profile = byNickname.get(person.nickname);
+    if (!profile) {
+      console.log(`   ${person.nickname}: not found here, skipped (this script doesn't add people later; use the web)`);
+      continue;
+    }
+    if (profile.user.firstName !== person.firstName || profile.user.lastName !== person.lastName) {
+      await prisma.user.update({ where: { id: profile.userId }, data: { firstName: person.firstName, lastName: person.lastName } });
+      console.log(`   ${person.nickname}: name updated`);
+    }
+    const uid = person.cardUid;
+    if (!uid || profile.cardUid === uid) continue;
+    await prisma.$transaction(async (tx) => {
+      const inv = await stock(tx, uid, branchId);
+      if (!inv) return;
+      const card = await tx.card.findUnique({ where: { uid } });
+      if (inv.status !== 'AVAILABLE' && card?.memberId !== profile.userId) {
+        console.log(`   card ${uid}: already ${inv.status.toLowerCase()} to someone else, skipped`);
+        return;
+      }
+      // Same writes as assigning a card on the tablet (sync-push cardAssigned). The person's old card, if any, is left alone.
+      await tx.card.upsert({
+        where: { uid },
+        create: { uid, gymId: branchId, memberId: profile.userId, type: 'MONTHLY', active: true },
+        update: { gymId: branchId, memberId: profile.userId, type: 'MONTHLY', active: true, isReclaimPending: false },
+      });
+      await tx.inventoryCard.update({ where: { uid }, data: { status: 'ASSIGNED' } });
+      await tx.gymMemberProfile.update({
+        where: { id: profile.id },
+        data: { cardStatus: 'ACTIVE', cardUid: uid, cardAssignedAt: new Date() },
+      });
+      console.log(`   ${person.nickname}: card ${uid} assigned`);
+    });
+  }
+  if (HOUSEHOLD.adminCardUid) {
+    const uid = HOUSEHOLD.adminCardUid;
+    await prisma.$transaction(async (tx) => {
+      const inv = await stock(tx, uid, branchId);
+      if (!inv) return;
+      const card = await tx.card.findUnique({ where: { uid } });
+      if (card?.type === 'SUPER_ADMIN' && card.gymId === branchId) return;
+      if (inv.status !== 'AVAILABLE') {
+        console.log(`   admin card ${uid}: already ${inv.status.toLowerCase()}, skipped`);
+        return;
+      }
+      await tx.card.upsert({
+        where: { uid },
+        create: { uid, gymId: branchId, type: 'SUPER_ADMIN', active: true },
+        update: { gymId: branchId, memberId: null, type: 'SUPER_ADMIN', active: true },
+      });
+      await tx.inventoryCard.update({ where: { uid }, data: { status: 'ASSIGNED' } });
+      console.log(`   admin card ${uid} set`);
+    });
+  }
+  for (const uid of HOUSEHOLD.spareCards || []) {
+    if (!cardsArg.includes(uid)) cardsArg.push(uid);
+  }
+  await addCards(branchId);
+}
+
 async function main() {
+  for (const uid of [...FAMILY.map((p) => p.cardUid), HOUSEHOLD.adminCardUid, ...(HOUSEHOLD.spareCards || [])].filter(Boolean)) {
+    if (!/^\d{6,20}$/.test(uid)) throw new Error(`"${uid}" in household.json doesn't look like a card number. Nothing done.`);
+  }
   const existing = await prisma.tenant.findUnique({ where: { slug: SLUG }, include: { branches: true } });
   if (existing) {
-    console.log(`"${existing.name}" already exists ${PRODUCTION ? '(LIVE)' : '(local)'}; nothing recreated.`);
-    await addCards(existing.branches.find((b) => b.isMainBranch)?.id || existing.branches[0].id);
+    console.log(`"${existing.name}" already exists ${PRODUCTION ? '(LIVE)' : '(local)'}; nothing recreated, bringing it in line with household.json.`);
+    await syncWithFile(existing.id, existing.branches.find((b) => b.isMainBranch)?.id || existing.branches[0].id);
     return;
   }
   if (await prisma.user.findUnique({ where: { email: OWNER.email } })) {
@@ -164,7 +245,7 @@ async function main() {
   await prisma.terminalPairingCode.create({
     data: { codeHash: crypto.createHash('sha256').update(code).digest('hex'), terminalId: terminal.id, expiresAt: new Date(Date.now() + 7 * DAY) },
   });
-  await addCards(branch.id);
+  await syncWithFile(tenant.id, branch.id);
 
   const pairing = `${code.slice(0, 4)}-${code.slice(4)}`;
   fs.writeFileSync(loginFile, JSON.stringify({ email: OWNER.email, password, tabletPin: pin, pairingCode: pairing, server: API_URL }, null, 2), { mode: 0o600 });
