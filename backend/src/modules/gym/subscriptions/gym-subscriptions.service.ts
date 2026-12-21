@@ -10,6 +10,17 @@ import {
   TransactionStatus,
 } from '@prisma/client';
 
+import {
+  cancelPasses,
+  currentPass,
+  lockMember,
+  planOnSale,
+  sellPass,
+} from '../passes/pass-sales';
+import { addDays, daysLeft, passDate } from '../passes/pass-dates';
+
+const dateText = (d: Date) => d.toISOString().slice(0, 10);
+
 @Injectable()
 export class GymSubscriptionsService {
   constructor(private prisma: PrismaService) {}
@@ -68,7 +79,7 @@ export class GymSubscriptionsService {
   }
 
   /**
-   * Renew gym membership for a member
+   * Renew a member with a plan. The days are added to what they have left.
    */
   async renewMembership(
     memberId: string,
@@ -77,200 +88,22 @@ export class GymSubscriptionsService {
     processedBy: string,
     paymentMethod: string = 'cash',
   ) {
-    // Check for duplicate active subscriptions to prevent conflicts
-    // Allow renewals for expired subscriptions or short-term memberships
-    const existingActiveSubscription =
-      await this.prisma.gymMemberSubscription.findFirst({
-        where: {
-          memberId: memberId,
-          tenantId,
-          status: GymMemberSubscriptionStatus.ACTIVE,
-          endDate: {
-            gt: new Date(), // Still valid in the future
-          },
-        },
-        include: {
-          gymMembershipPlan: true,
-        },
-      });
-
-    // Only prevent renewal if there's an active subscription with significant time remaining
-    // Allow renewal for day passes or subscriptions ending within 24 hours
-    if (existingActiveSubscription) {
-      const now = new Date();
-      const timeRemaining =
-        existingActiveSubscription.endDate.getTime() - now.getTime();
-      const hoursRemaining = timeRemaining / (1000 * 60 * 60);
-
-      // Allow renewal if:
-      // 1. Less than 24 hours remaining on current subscription
-      // 2. Current plan is a day pass (duration <= 1 day)
-      // 3. It's the same plan (renewal/extension)
-      const isDayPass =
-        existingActiveSubscription.gymMembershipPlan.duration <= 1;
-      const isSamePlan =
-        existingActiveSubscription.gymMembershipPlanId === gymMembershipPlanId;
-      const isExpiringSoon = hoursRemaining <= 24;
-
-      if (!isDayPass && !isExpiringSoon && !isSamePlan) {
-        const remainingDays = Math.ceil(hoursRemaining / 24);
-        throw new BadRequestException(
-          `Member still has an active subscription with ${remainingDays} day(s) remaining. Cannot create overlapping subscriptions.`,
-        );
-      }
-    }
-
-    // Get the membership plan
-    const membershipPlan = await this.prisma.gymMembershipPlan.findFirst({
-      where: {
-        id: gymMembershipPlanId,
-        tenantId,
-        isActive: true,
-      },
+    const subscription = await this.sellPlan(memberId, tenantId, {
+      planId: gymMembershipPlanId,
+      processedBy,
+      paymentMethod,
+      describe: (plan) => `Gym membership renewal: ${plan}`,
     });
-
-    if (!membershipPlan) {
-      throw new NotFoundException('Membership plan not found or inactive');
-    }
-
-    // Get member details with their primary branch
-    const member = await this.prisma.user.findFirst({
-      where: {
-        id: memberId,
-        tenantId,
-        role: 'CLIENT',
-      },
-      include: {
-        gymMemberProfile: {
-          select: {
-            primaryBranchId: true,
-          },
-        },
-      },
-    });
-
-    if (!member) {
-      throw new NotFoundException('Gym member not found');
-    }
-
-    // Get primary branch ID
-    const branchId = member.gymMemberProfile?.primaryBranchId || null;
-
-    // Check for existing active subscription
-    const existingSubscription = await this.getCurrentSubscription(
-      memberId,
-      tenantId,
-    );
-
-    // If there's an active subscription, expire it first
-    if (
-      existingSubscription &&
-      existingSubscription.status === GymMemberSubscriptionStatus.ACTIVE
-    ) {
-      await this.prisma.gymMemberSubscription.update({
-        where: { id: existingSubscription.id },
-        data: {
-          status: GymMemberSubscriptionStatus.EXPIRED,
-          cancelledAt: new Date(),
-          cancellationReason: 'renewed',
-          cancellationNotes: 'Expired due to membership renewal',
-        },
-      });
-    }
-
-    // Calculate dates
-    const startDate = new Date();
-    const endDate = new Date();
-    endDate.setDate(endDate.getDate() + membershipPlan.duration);
-
-    // Create new subscription
-    const subscription = await this.prisma.gymMemberSubscription.create({
-      data: {
-        memberId: memberId,
-        tenantId,
-        branchId, // Add member's primary branch
-        gymMembershipPlanId,
-        status: GymMemberSubscriptionStatus.ACTIVE,
-        startDate,
-        endDate,
-        price: membershipPlan.price,
-        currency: 'PHP',
-        autoRenew: true,
-      },
-      include: {
-        gymMembershipPlan: true,
-        member: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-
-            email: true,
-          },
-        },
-      },
-    });
-
-    // Validate processedBy user exists if provided
-    let validProcessedBy: string | null = null;
-    if (processedBy) {
-      const processor = await this.prisma.user.findUnique({
-        where: { id: processedBy },
-      });
-      if (processor) {
-        validProcessedBy = processedBy;
-      }
-    }
-
-    // Create transaction record linked to subscription
-    await this.prisma.customerTransaction.create({
-      data: {
-        tenantId,
-        customerId: memberId,
-        gymMemberSubscriptionId: subscription.id, // Link to subscription for branch filtering
-        businessType: 'gym',
-        transactionCategory: 'membership',
-        amount: membershipPlan.price,
-        netAmount: membershipPlan.price,
-        paymentMethod,
-        transactionType: TransactionType.PAYMENT,
-        status: TransactionStatus.COMPLETED,
-        relatedEntityType: 'membership_plan',
-        relatedEntityId: membershipPlan.id,
-        relatedEntityName: membershipPlan.name,
-        description: `Gym membership renewal: ${membershipPlan.name}`,
-        processedBy: validProcessedBy,
-      },
-    });
-
-    // Update user's businessData to remove payment history only
-    // (keep other business-specific data but use new transaction system)
-    const currentUser = await this.prisma.user.findUnique({
-      where: { id: memberId },
-    });
-    const currentBusinessData = currentUser?.businessData as any;
-
-    if (currentBusinessData) {
-      // Remove paymentHistory but keep other data
-      delete currentBusinessData.paymentHistory;
-
-      await this.prisma.user.update({
-        where: { id: memberId },
-        data: {
-          businessData: currentBusinessData,
-        },
-      });
-    }
-
     return {
       success: true,
       subscription,
-      message: `Gym membership renewed successfully. Valid until ${endDate.toLocaleDateString()}`,
+      message: `Gym membership renewed successfully. Valid until ${dateText(subscription.endDate)}`,
     };
   }
 
   /**
-   * Change gym membership plan for a member
+   * Move a member to another plan. They keep the days they have left: the new plan is added after them,
+   * as a new period, so the first sale stays as it was and tablets see the change.
    */
   async changePlan(
     memberId: string,
@@ -280,107 +113,71 @@ export class GymSubscriptionsService {
     tenantId: string,
     processedBy: string,
   ) {
-    // Get current active subscription
-    const currentSubscription =
-      await this.prisma.gymMemberSubscription.findFirst({
-        where: {
-          memberId: memberId,
-          tenantId,
-          status: GymMemberSubscriptionStatus.ACTIVE,
-        },
-        include: {
-          gymMembershipPlan: true,
-        },
-      });
-
-    if (!currentSubscription) {
+    const current = await currentPass(this.prisma, tenantId, memberId);
+    if (!current) {
       throw new NotFoundException(
         'No active subscription found for this gym member',
       );
     }
-
-    // Get the new membership plan
-    const newPlan = await this.prisma.gymMembershipPlan.findFirst({
-      where: {
-        id: gymMembershipPlanId,
-        tenantId,
-        isActive: true,
-      },
-    });
-
-    if (!newPlan) {
-      throw new NotFoundException('New membership plan not found or inactive');
-    }
-
-    // Prevent changing to the same plan
-    if (currentSubscription.gymMembershipPlanId === gymMembershipPlanId) {
+    if (current.gymMembershipPlanId === gymMembershipPlanId) {
       throw new BadRequestException('Member is already on this plan');
     }
-
-    // Calculate new end date from today
-    const changeDate = new Date();
-    const newEndDate = new Date(changeDate);
-    newEndDate.setDate(newEndDate.getDate() + newPlan.duration);
-
-    // Update the subscription with new plan
-    const updatedSubscription = await this.prisma.gymMemberSubscription.update({
-      where: { id: currentSubscription.id },
-      data: {
-        gymMembershipPlanId,
-        price: newPlan.price,
-        endDate: newEndDate,
-        updatedAt: new Date(),
-      },
-      include: {
-        gymMembershipPlan: true,
-        member: {
-          select: {
-            id: true,
-            firstName: true,
-            lastName: true,
-            email: true,
-          },
-        },
-      },
+    const subscription = await this.sellPlan(memberId, tenantId, {
+      planId: gymMembershipPlanId,
+      processedBy,
+      paymentMethod,
+      amount: paymentAmount,
+      describe: (plan) => `Plan changed to ${plan}`,
     });
-
-    // Validate processedBy user exists if provided
-    let validProcessedBy: string | null = null;
-    if (processedBy) {
-      const processor = await this.prisma.user.findUnique({
-        where: { id: processedBy },
-      });
-      if (processor) {
-        validProcessedBy = processedBy;
-      }
-    }
-
-    // Create transaction record for the plan change
-    await this.prisma.customerTransaction.create({
-      data: {
-        tenantId,
-        customerId: memberId,
-        gymMemberSubscriptionId: updatedSubscription.id,
-        businessType: 'gym',
-        transactionCategory: 'membership',
-        amount: paymentAmount,
-        netAmount: paymentAmount,
-        paymentMethod,
-        transactionType: TransactionType.PAYMENT,
-        status: TransactionStatus.COMPLETED,
-        relatedEntityType: 'membership_plan_change',
-        relatedEntityId: updatedSubscription.id,
-        relatedEntityName: newPlan.name,
-        description: `Plan changed from ${currentSubscription.gymMembershipPlan.name} to ${newPlan.name}`,
-        processedBy: validProcessedBy,
-      },
-    });
-
     return {
       success: true,
-      subscription: updatedSubscription,
-      message: `Membership plan changed successfully. New plan: ${newPlan.name}, valid until ${newEndDate.toLocaleDateString()}`,
+      subscription,
+      message: `Membership plan changed successfully. New plan: ${subscription.gymMembershipPlan.name}, valid until ${dateText(subscription.endDate)}`,
     };
+  }
+
+  private async sellPlan(
+    memberId: string,
+    tenantId: string,
+    sale: {
+      planId: string;
+      processedBy: string;
+      paymentMethod: string;
+      amount?: number;
+      describe: (planName: string) => string;
+    },
+  ) {
+    const member = await this.prisma.user.findFirst({
+      where: { id: memberId, tenantId, role: 'CLIENT' },
+      include: { gymMemberProfile: { select: { primaryBranchId: true } } },
+    });
+    if (!member) {
+      throw new NotFoundException('Gym member not found');
+    }
+    return this.prisma.$transaction(async (tx) => {
+      await lockMember(tx, memberId);
+      const plan = await planOnSale(tx, tenantId, sale.planId);
+      const { id } = await sellPass(tx, {
+        tenantId,
+        memberId,
+        branchId: member.gymMemberProfile?.primaryBranchId ?? null,
+        planId: plan.id,
+        days: plan.duration,
+        amount: sale.amount ?? plan.price,
+        description: sale.describe(plan.name),
+        processedBy: sale.processedBy,
+        paymentMethod: sale.paymentMethod,
+      });
+      return tx.gymMemberSubscription.findUniqueOrThrow({
+        where: { id },
+        include: {
+          gymMembershipPlan: true,
+          member: {
+            select: { id: true, firstName: true, lastName: true, email: true },
+          },
+        },
+      });
+    });
   }
 
   /**
@@ -393,69 +190,28 @@ export class GymSubscriptionsService {
     cancellationReason?: string,
     cancellationNotes?: string,
   ) {
-    // Get current subscription
-    const subscription = await this.getCurrentSubscription(memberId, tenantId);
-
-    if (!subscription) {
-      throw new NotFoundException('No subscription found for this gym member');
-    }
-
-    // Check if already cancelled or expired
-    if (subscription.status !== GymMemberSubscriptionStatus.ACTIVE) {
-      throw new BadRequestException(
-        'Subscription is already cancelled or expired',
+    const subscription = await this.prisma.$transaction(async (tx) => {
+      await lockMember(tx, memberId);
+      if (!(await currentPass(tx, tenantId, memberId))) {
+        throw new BadRequestException(
+          'Subscription is already cancelled or expired',
+        );
+      }
+      const last = await cancelPasses(
+        tx,
+        tenantId,
+        memberId,
+        cancellationReason || 'manual_cancellation',
+        cancellationNotes,
       );
-    }
-
-    // Cancel the subscription
-    const cancelledSubscription =
-      await this.prisma.gymMemberSubscription.update({
-        where: { id: subscription.id },
-        data: {
-          status: GymMemberSubscriptionStatus.CANCELLED,
-          cancelledAt: new Date(),
-          cancellationReason: cancellationReason || 'manual_cancellation',
-          cancellationNotes,
-          autoRenew: false,
-        },
-        include: {
-          gymMembershipPlan: true,
-          member: {
-            select: {
-              id: true,
-              firstName: true,
-              lastName: true,
-              email: true,
-              phoneNumber: true,
-              photoUrl: true,
-            },
-          },
-          tenant: true,
-        },
+      return tx.gymMemberSubscription.findUniqueOrThrow({
+        where: { id: last!.id },
+        include: { gymMembershipPlan: true },
       });
-
-    // Update user's businessData to remove payment history only
-    // (keep other business-specific data but use new transaction system)
-    const currentUser = await this.prisma.user.findUnique({
-      where: { id: memberId },
     });
-    const currentBusinessData = currentUser?.businessData as any;
-
-    if (currentBusinessData) {
-      // Remove paymentHistory but keep other data
-      delete currentBusinessData.paymentHistory;
-
-      await this.prisma.user.update({
-        where: { id: memberId },
-        data: {
-          businessData: currentBusinessData,
-        },
-      });
-    }
-
     return {
       success: true,
-      subscription: cancelledSubscription,
+      subscription,
       message: 'Gym membership cancelled successfully',
     };
   }
@@ -535,9 +291,8 @@ export class GymSubscriptionsService {
     );
 
     // Count expiring subscriptions (active subscriptions ending within 7 days)
-    const now = new Date();
-    const sevenDaysFromNow = new Date();
-    sevenDaysFromNow.setDate(now.getDate() + 7);
+    const now = passDate();
+    const sevenDaysFromNow = addDays(now, 7);
 
     const expiringCount = memberStatuses.filter(({ status, endDate }) => {
       return (
@@ -573,9 +328,8 @@ export class GymSubscriptionsService {
    * Get count of expiring subscriptions
    */
   async getExpiringCount(tenantId: string, daysBefore: number = 7) {
-    const now = new Date();
-    const targetDate = new Date();
-    targetDate.setDate(now.getDate() + daysBefore);
+    const now = passDate();
+    const targetDate = addDays(now, daysBefore);
 
     const count = await this.prisma.gymMemberSubscription.count({
       where: {
@@ -604,9 +358,8 @@ export class GymSubscriptionsService {
     page: number = 1,
     limit: number = 50,
   ) {
-    const now = new Date();
-    const targetDate = new Date();
-    targetDate.setDate(now.getDate() + daysBefore);
+    const now = passDate();
+    const targetDate = addDays(now, daysBefore);
 
     const skip = (page - 1) * limit;
 
@@ -676,10 +429,7 @@ export class GymSubscriptionsService {
 
     // Calculate urgency and days until expiry for each subscription
     const enrichedSubscriptions = subscriptions.map((subscription) => {
-      const daysUntilExpiry = Math.ceil(
-        (subscription.endDate.getTime() - now.getTime()) /
-          (1000 * 60 * 60 * 24),
-      );
+      const daysUntilExpiry = daysLeft(subscription.endDate);
 
       let urgency: 'critical' | 'high' | 'medium';
       if (daysUntilExpiry <= 1) {
@@ -702,7 +452,7 @@ export class GymSubscriptionsService {
         daysUntilExpiry,
         memberName:
           `${subscription.member.firstName} ${subscription.member.lastName}`.trim(),
-        isExpired: daysUntilExpiry <= 0,
+        isExpired: daysUntilExpiry < 0,
         urgency,
         customer: {
           id: subscription.member.id,

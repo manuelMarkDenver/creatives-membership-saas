@@ -13,6 +13,17 @@ import { EmailService } from '../../../core/email/email.service';
 import { EventsService } from '../../access/events.service';
 import { BillingService } from '../../billing/billing.service';
 import {
+  NOTHING_TO_REOPEN,
+  bookkeepingPlan,
+  cancelPasses,
+  lockMember,
+  planForDays,
+  planOnSale,
+  reopenCancelledPass,
+  sellPass,
+} from '../passes/pass-sales';
+import { addDays, isPassCurrent, passDate } from '../passes/pass-dates';
+import {
   assertSameTenant,
   TenantCaller,
 } from '../../../core/guard/tenant-scope';
@@ -232,7 +243,11 @@ export class GymMembersService {
   // Gym Member Creation - Creates User + GymMemberProfile automatically
   // ========================================
 
-  async createGymMember(data: any, tenantId: string) {
+  async createGymMember(
+    data: any,
+    tenantId: string,
+    performedBy: string | null = null,
+  ) {
     try {
       // Validate required fields - support both name field (v1) and firstName/lastName (legacy)
       const name = data.name?.trim();
@@ -356,68 +371,29 @@ export class GymMembersService {
           throw new BadRequestException('paymentAmount must be greater than 0');
         }
 
-        // Find or create a "Custom Membership" plan
-        let customPlan = await tx.gymMembershipPlan.findFirst({
-          where: {
-            tenantId: tenantId,
-            name: 'Custom Membership',
+        const customPlan = await bookkeepingPlan(
+          tx,
+          tenantId,
+          'Custom Membership',
+          {
+            description: 'Flexible membership with custom duration and pricing',
+            price: 0, // Custom pricing handled per subscription
+            duration: 30, // Default duration, but overridden by days parameter
+            type: 'MONTHLY',
             isActive: true,
           },
+        );
+
+        const subscription = await sellPass(tx, {
+          tenantId,
+          memberId: user.id,
+          branchId: branch.id,
+          planId: customPlan.id,
+          days,
+          amount: paymentAmount,
+          description: `Initial payment for ${days}-day custom membership`,
+          processedBy: performedBy,
         });
-
-        if (!customPlan) {
-          // Create the custom plan if it doesn't exist
-          customPlan = await tx.gymMembershipPlan.create({
-            data: {
-              tenantId: tenantId,
-              name: 'Custom Membership',
-              description:
-                'Flexible membership with custom duration and pricing',
-              price: 0, // Custom pricing handled per subscription
-              duration: 30, // Default duration, but overridden by days parameter
-              type: 'MONTHLY',
-              isActive: true,
-            },
-          });
-        }
-
-        // Create the subscription
-        const subscription = await tx.gymMemberSubscription.create({
-          data: {
-            tenantId: tenantId,
-            memberId: user.id,
-            gymMembershipPlanId: customPlan.id,
-            branchId: branch.id,
-            status: 'ACTIVE',
-            startDate: new Date(),
-            endDate: new Date(Date.now() + days * 24 * 60 * 60 * 1000),
-            price: paymentAmount,
-            currency: 'PHP',
-            autoRenew: false,
-          },
-        });
-
-        // 5. Create payment transaction for the subscription (ALWAYS create for v1 - CASH only)
-        if (subscription) {
-          await tx.customerTransaction.create({
-            data: {
-              tenantId: tenantId,
-              customerId: user.id,
-              gymMemberSubscriptionId: subscription.id, // Link to subscription for revenue tracking
-              businessType: 'gym',
-              transactionCategory: 'membership',
-              amount: data.paymentAmount,
-              currency: 'PHP',
-              netAmount: data.paymentAmount,
-              paymentMethod: 'cash', // v1: Only CASH payments
-              transactionType: 'PAYMENT',
-              status: 'COMPLETED',
-              description: `Initial payment for ${days}-day custom membership`,
-              processedBy: user.id, // Self-processed for new member signup
-              createdAt: new Date(), // Use current date for transaction
-            },
-          });
-        }
 
         return {
           userId: user.id,
@@ -492,10 +468,10 @@ export class GymMembersService {
       return 'CANCELLED';
     }
 
-    // Check if subscription is expired
-    const now = new Date();
-    const endDate = new Date(activeSubscription.endDate);
-    if (endDate < now || activeSubscription.status === 'EXPIRED') {
+    if (
+      activeSubscription.status === 'EXPIRED' ||
+      !isPassCurrent(new Date(activeSubscription.endDate))
+    ) {
       return 'EXPIRED';
     }
 
@@ -573,38 +549,29 @@ export class GymMembersService {
     const member = await this.getMemberById(memberId);
     const currentState = await this.getMemberState(member);
 
-    // Validate current state - can only activate cancelled, expired, or no subscription members
-    if (
-      currentState !== 'CANCELLED' &&
-      currentState !== 'EXPIRED' &&
-      currentState !== 'NO_SUBSCRIPTION'
-    ) {
+    if (currentState !== 'CANCELLED') {
       throw new BadRequestException(
-        `Cannot activate member in ${currentState} state. Member must be cancelled, expired, or have no subscription.`,
+        currentState === 'ACTIVE'
+          ? 'This member is already active.'
+          : 'Only a cancelled member can be reactivated. Renew them instead.',
       );
     }
 
-    // Update member timestamp
+    const tenantId = member.tenantId!;
+    const reopened = await this.prisma.$transaction(async (tx) => {
+      await lockMember(tx, memberId);
+      const pass = await reopenCancelledPass(tx, tenantId, memberId);
+      if (!pass) throw NOTHING_TO_REOPEN();
+      await tx.gymMemberProfile.updateMany({
+        where: { userId: memberId, tenantId, status: 'CANCELLED' },
+        data: { status: 'ACTIVE' },
+      });
+      return pass;
+    });
     const updatedMember = await this.prisma.user.update({
       where: { id: memberId },
-      data: {
-        updatedAt: new Date(),
-      },
+      data: { updatedAt: new Date() },
     });
-
-    // If there's a cancelled subscription, reactivate it
-    const cancelledSubscription = member.gymMemberSubscriptions?.[0];
-    if (cancelledSubscription && cancelledSubscription.status === 'CANCELLED') {
-      await this.prisma.gymMemberSubscription.update({
-        where: { id: cancelledSubscription.id },
-        data: {
-          status: 'ACTIVE',
-          cancelledAt: null,
-          cancellationReason: null,
-          cancellationNotes: null,
-        },
-      });
-    }
 
     // Re-enable disabled card if member had one
     if (
@@ -629,8 +596,8 @@ export class GymMembersService {
       newState: 'ACTIVE',
       performedBy,
       metadata: {
-        subscriptionId: cancelledSubscription?.id,
-        subscriptionStatus: cancelledSubscription?.status,
+        subscriptionId: reopened.id,
+        endDate: reopened.endDate.toISOString(),
       },
     });
 
@@ -687,21 +654,13 @@ export class GymMembersService {
       // clear it to prevent a stale kiosk tap from doing anything later.
       await tx.pendingMemberAssignment.deleteMany({ where: { memberId } });
 
-      const latestSubscription = await tx.gymMemberSubscription.findFirst({
-        where: { memberId },
-        orderBy: { endDate: 'desc' },
-      });
-
-      if (latestSubscription) {
-        await tx.gymMemberSubscription.update({
-          where: { id: latestSubscription.id },
-          data: {
-            status: 'CANCELLED',
-            cancelledAt: new Date(),
-            cancellationReason: request.reason ?? 'Admin cancellation',
-          },
-        });
-      }
+      await lockMember(tx, memberId);
+      await cancelPasses(
+        tx,
+        member.tenantId!,
+        memberId,
+        request.reason ?? 'Admin cancellation',
+      );
 
       const lastAssignedCard = await tx.card.findFirst({
         where: {
@@ -1200,16 +1159,6 @@ export class GymMembersService {
       );
     }
 
-    // Get the membership plan
-    const membershipPlan = await this.prisma.gymMembershipPlan.findUnique({
-      where: { id: planId },
-    });
-
-    // The plan must belong to the member's own gym
-    if (!membershipPlan || membershipPlan.tenantId !== member.tenantId) {
-      throw new NotFoundException('Membership plan not found');
-    }
-
     // Get the member's primary branch
     const primaryBranchId = member.gymMemberProfile?.primaryBranchId;
     if (!primaryBranchId) {
@@ -1218,47 +1167,22 @@ export class GymMembersService {
       );
     }
 
-    // Create subscription in a transaction
+    const membershipPlan = await planOnSale(
+      this.prisma,
+      member.tenantId!,
+      planId,
+    );
     const result = await this.prisma.$transaction(async (tx) => {
-      // Use provided start date or default to current date
-      const startDate = new Date();
-      const endDate = new Date(startDate);
-      endDate.setDate(endDate.getDate() + membershipPlan.duration);
-
-      // Create the subscription
-      const subscription = await tx.gymMemberSubscription.create({
-        data: {
-          tenantId: member.tenantId!,
-          memberId: memberId,
-          gymMembershipPlanId: planId,
-          branchId: primaryBranchId,
-          status: 'ACTIVE',
-          startDate: startDate,
-          endDate: endDate,
-          price: membershipPlan.price,
-          currency: 'PHP',
-          autoRenew: false,
-        },
-      });
-
-      // Create payment transaction
-      await tx.customerTransaction.create({
-        data: {
-          tenantId: member.tenantId!,
-          customerId: memberId,
-          gymMemberSubscriptionId: subscription.id,
-          businessType: 'gym',
-          transactionCategory: 'membership',
-          amount: membershipPlan.price,
-          currency: 'PHP',
-          netAmount: membershipPlan.price,
-          paymentMethod: 'cash', // Default for manual assignment
-          transactionType: 'PAYMENT',
-          status: 'COMPLETED',
-          description: `Plan assignment: ${membershipPlan.name}`,
-          processedBy: performedBy,
-          createdAt: new Date(),
-        },
+      await lockMember(tx, memberId);
+      const subscription = await sellPass(tx, {
+        tenantId: member.tenantId!,
+        memberId,
+        branchId: primaryBranchId,
+        planId,
+        days: membershipPlan.duration,
+        amount: membershipPlan.price,
+        description: `Plan assignment: ${membershipPlan.name}`,
+        processedBy: performedBy,
       });
 
       // Create audit log
@@ -1294,123 +1218,24 @@ export class GymMembersService {
     const member = await this.getMemberById(memberId);
     const currentState = await this.getMemberState(member);
 
-    // Check for duplicate active subscriptions to prevent conflicts
-    // Allow renewals for expired subscriptions or short-term memberships
-    const existingActiveSubscription =
-      await this.prisma.gymMemberSubscription.findFirst({
-        where: {
-          memberId: memberId,
-          tenantId: member.tenantId!,
-          status: 'ACTIVE',
-          endDate: {
-            gt: new Date(), // Still valid in the future
-          },
-        },
-        include: {
-          gymMembershipPlan: true,
-        },
+    const tenantId = member.tenantId!;
+    const { newSubscription, membershipPlan } =
+      await this.prisma.$transaction(async (tx) => {
+        await lockMember(tx, memberId);
+        const membershipPlan = await planOnSale(tx, tenantId, planId);
+        const newSubscription = await sellPass(tx, {
+          tenantId,
+          memberId,
+          branchId: member.gymMemberProfile?.primaryBranchId ?? null,
+          planId,
+          days: membershipPlan.duration,
+          amount: membershipPlan.price,
+          description: `Renewal payment for ${membershipPlan.name} membership`,
+          processedBy: performedBy,
+        });
+        return { newSubscription, membershipPlan };
       });
-
-    // Only prevent renewal if there's an active subscription with significant time remaining
-    // Allow renewal for day passes or subscriptions ending within 24 hours
-    if (existingActiveSubscription) {
-      const now = new Date();
-      const timeRemaining =
-        existingActiveSubscription.endDate.getTime() - now.getTime();
-      const hoursRemaining = timeRemaining / (1000 * 60 * 60);
-
-      // Allow renewal if:
-      // 1. Less than 24 hours remaining on current subscription
-      // 2. Current plan is a day pass (duration <= 1 day)
-      // 3. It's the same plan (renewal/extension)
-      const isDayPass =
-        existingActiveSubscription.gymMembershipPlan.duration <= 1;
-      const isSamePlan =
-        existingActiveSubscription.gymMembershipPlanId === planId;
-      const isExpiringSoon = hoursRemaining <= 24;
-
-      if (!isDayPass && !isExpiringSoon && !isSamePlan) {
-        const remainingDays = Math.ceil(hoursRemaining / 24);
-        throw new BadRequestException(
-          `Member still has an active subscription with ${remainingDays} day(s) remaining. Cannot create overlapping subscriptions.`,
-        );
-      }
-    }
-
-    // Get the membership plan
-    const membershipPlan = await this.prisma.gymMembershipPlan.findUnique({
-      where: { id: planId },
-    });
-
-    // The plan must belong to the member's own gym
-    if (!membershipPlan || membershipPlan.tenantId !== member.tenantId) {
-      throw new NotFoundException('Membership plan not found');
-    }
-
-    // Check for existing active subscription and expire it first
-    const existingSubscription =
-      await this.prisma.gymMemberSubscription.findFirst({
-        where: {
-          memberId: memberId,
-          tenantId: member.tenantId!,
-          status: 'ACTIVE',
-        },
-        orderBy: {
-          createdAt: 'desc',
-        },
-      });
-
-    // If there's an active subscription, expire it first
-    if (existingSubscription) {
-      await this.prisma.gymMemberSubscription.update({
-        where: { id: existingSubscription.id },
-        data: {
-          status: 'EXPIRED',
-          cancelledAt: new Date(),
-          cancellationReason: 'renewed',
-          cancellationNotes: 'Expired due to membership renewal',
-        },
-      });
-    }
-
-    // Calculate new dates
-    const startDate = new Date();
-    const endDate = new Date();
-    endDate.setDate(endDate.getDate() + membershipPlan.duration);
-
-    // Create new subscription
-    const newSubscription = await this.prisma.gymMemberSubscription.create({
-      data: {
-        tenantId: member.tenantId!,
-        memberId: memberId,
-        gymMembershipPlanId: planId,
-        status: 'ACTIVE',
-        startDate,
-        endDate,
-        price: membershipPlan.price,
-        autoRenew: true,
-      },
-    });
-
-    // Create payment transaction for renewal (ALWAYS create for v1)
-    await this.prisma.customerTransaction.create({
-      data: {
-        tenantId: member.tenantId!,
-        customerId: memberId,
-        gymMemberSubscriptionId: newSubscription.id,
-        businessType: 'gym',
-        transactionCategory: 'membership',
-        amount: membershipPlan.price,
-        currency: 'PHP',
-        netAmount: membershipPlan.price,
-        paymentMethod: 'cash', // v1: Only CASH payments
-        transactionType: 'PAYMENT',
-        status: 'COMPLETED',
-        description: `Renewal payment for ${membershipPlan.name} membership`,
-        processedBy: performedBy,
-        createdAt: new Date(),
-      },
-    });
+    const { startDate, endDate } = newSubscription;
 
     // Update member timestamp
     await this.prisma.user.update({
@@ -1473,80 +1298,41 @@ export class GymMembersService {
   async renewMembership(memberId: string, days: number, amount: number | undefined, performedBy: string) {
     const member = await this.getMemberById(memberId);
     const tenantId = member.tenantId!;
-    const DAY_MS = 24 * 60 * 60 * 1000;
-
-    const latest = await this.prisma.gymMemberSubscription.findFirst({
-      where: { memberId, tenantId },
-      orderBy: { endDate: 'desc' },
-      include: { gymMembershipPlan: true },
-    });
-    const currentActive = await this.prisma.gymMemberSubscription.findFirst({
-      where: { memberId, tenantId, status: 'ACTIVE' },
-      orderBy: { endDate: 'desc' },
-    });
-
-    const now = new Date();
-    const today = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()));
-    const startDate = currentActive && currentActive.endDate > today ? currentActive.endDate : today;
-    const endDate = new Date(startDate.getTime() + days * DAY_MS);
-
-    // Keep the member's plan when there is one; otherwise a bookkeeping plan for this length.
-    const plan =
-      latest?.gymMembershipPlan ??
-      (await this.prisma.gymMembershipPlan.findFirst({
-        where: { tenantId, duration: days, deletedAt: null },
-        orderBy: { isActive: 'desc' },
-      })) ??
-      (await this.prisma.gymMembershipPlan.create({
-        data: {
+    const { subscription, price, previousEndDate } =
+      await this.prisma.$transaction(async (tx) => {
+        await lockMember(tx, memberId);
+        const latest = await tx.gymMemberSubscription.findFirst({
+          where: { memberId, tenantId },
+          orderBy: { createdAt: 'desc' },
+          include: { gymMembershipPlan: true },
+        });
+        // Keep the member's plan when it is this length; otherwise file it under one that is.
+        const plan =
+          latest?.gymMembershipPlan.duration === days
+            ? latest.gymMembershipPlan
+            : await planForDays(tx, tenantId, days, amount ?? 0);
+        const price = amount ?? Number(plan.price);
+        if (amount === undefined && price <= 0) {
+          throw new BadRequestException('Enter the amount paid.');
+        }
+        const subscription = await sellPass(tx, {
           tenantId,
-          name: `Front desk renewal (${days} days)`,
-          price: amount ?? 0,
-          duration: days,
-          type: 'CUSTOM',
-          isActive: false,
-        },
-      }));
-    const price = amount ?? Number(plan.price);
-
-    const subscription = await this.prisma.$transaction(async (tx) => {
-      const sub = await tx.gymMemberSubscription.create({
-        data: {
-          tenantId,
-          branchId: latest?.branchId ?? member.gymMemberProfile?.primaryBranchId ?? null,
           memberId,
-          gymMembershipPlanId: plan.id,
-          status: 'ACTIVE',
-          startDate,
-          endDate,
-          price,
-          currency: 'PHP',
-          autoRenew: false,
-        },
-      });
-      await tx.customerTransaction.create({
-        data: {
-          tenantId,
-          customerId: memberId,
-          gymMemberSubscriptionId: sub.id,
-          businessType: 'gym',
-          transactionCategory: 'membership',
+          branchId:
+            member.gymMemberProfile?.primaryBranchId ?? latest?.branchId ?? null,
+          planId: plan.id,
+          days,
           amount: price,
-          netAmount: price,
-          currency: 'PHP',
-          paymentMethod: 'cash',
-          transactionType: 'PAYMENT',
-          status: 'COMPLETED',
           description: `Renewal: ${days} days`,
           processedBy: performedBy,
-        },
+        });
+        return {
+          subscription,
+          price,
+          previousEndDate: latest?.endDate ?? null,
+        };
       });
-      await tx.gymMemberProfile.updateMany({
-        where: { userId: memberId, tenantId, status: { in: ['EXPIRED', 'INACTIVE', 'NO_SUBSCRIPTION'] } },
-        data: { status: 'ACTIVE' },
-      });
-      return sub;
-    });
+    const { startDate, endDate } = subscription;
 
     await this.createAuditLog({
       memberId,
@@ -1555,7 +1341,7 @@ export class GymMembersService {
       performedBy,
       metadata: {
         subscriptionId: subscription.id,
-        previousEndDate: currentActive?.endDate?.toISOString() ?? null,
+        previousEndDate: previousEndDate?.toISOString() ?? null,
         newStartDate: startDate.toISOString(),
         newEndDate: endDate.toISOString(),
         amount: price,

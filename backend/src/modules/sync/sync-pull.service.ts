@@ -13,6 +13,7 @@ import {
   SyncPayment,
   SyncStaff,
 } from './sync.types';
+import { endOfPassDate } from '../gym/passes/pass-dates';
 import { resolvePlaceConfig } from '../place-types/place-types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -228,11 +229,21 @@ export class SyncPullService {
     if (subs.length) {
       const linked = await this.prisma.memberPayment.findMany({
         where: { subscriptionId: { in: subs.map((s) => s.id) } },
-        select: { subscriptionId: true },
+        select: { id: true, subscriptionId: true },
       });
-      const deviceMade = new Set(linked.map((l) => l.subscriptionId));
+      const deviceMade = new Map(linked.map((l) => [l.subscriptionId, l.id]));
+      const voided = new Set(
+        (
+          await this.prisma.memberPayment.findMany({
+            where: { tenantId, kind: 'VOID', voidsPaymentId: { in: linked.map((l) => l.id) } },
+            select: { voidsPaymentId: true },
+          })
+        ).map((v) => v.voidsPaymentId),
+      );
       for (const s of subs) {
-        if (deviceMade.has(s.id)) continue;
+        const paymentId = deviceMade.get(s.id);
+        // Sold on a tablet: its payment is in the ledger. Only a cancel made on the web is missing there.
+        if (paymentId && (s.status !== 'CANCELLED' || voided.has(paymentId))) continue;
         const base = {
           tenantId,
           memberId: s.memberId,
@@ -240,13 +251,14 @@ export class SyncPullService {
           deviceId: null,
           createdBy: null,
         };
-        out.push({
+        if (!paymentId) out.push({
           ...base,
           id: s.id,
           kind: 'RENEWAL',
           durationDays: Math.max(0, Math.round((ms(s.endDate) - ms(s.startDate)) / DAY_MS)),
           amountCents: Math.round(Number(s.price) * 100),
-          paidAt: ms(s.startDate),
+          // Tablets add the days to this moment, so the pass runs to the end of its end date in Manila.
+          paidAt: ms(endOfPassDate(s.startDate)),
           voidsPaymentId: null,
         });
         if (s.status === 'CANCELLED') {
@@ -257,7 +269,7 @@ export class SyncPullService {
             durationDays: 0,
             amountCents: 0,
             paidAt: ms(s.cancelledAt ?? s.updatedAt),
-            voidsPaymentId: s.id,
+            voidsPaymentId: paymentId ?? s.id,
           });
         }
       }

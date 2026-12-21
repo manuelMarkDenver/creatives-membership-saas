@@ -5,6 +5,8 @@ import { EventsService } from './events.service';
 import { CardAssignmentService } from './card-assignment.service';
 import { TapCooldownService } from './tap-cooldown.service';
 import { DailyRepository } from '../daily/repositories/daily.repository';
+import { currentPass } from '../gym/passes/pass-sales';
+import { endOfPassDate, isPassCurrent } from '../gym/passes/pass-dates';
 import { ignoresExpiry } from '../place-types/place-types';
 
 @Injectable()
@@ -418,13 +420,19 @@ export class AccessService {
       operationalCard.active &&
       operationalCard.member
     ) {
-      // Get the latest subscription (regardless of status) to check expiry
-      const subscription = await this.prisma.gymMemberSubscription.findFirst({
-        where: {
-          memberId: operationalCard.memberId!,
-        },
-        orderBy: { endDate: 'desc' },
-      });
+      // The pass that is good now, else the last one they had (for its end date).
+      const subscription =
+        (operationalCard.gym?.tenantId
+          ? await currentPass(
+              this.prisma,
+              operationalCard.gym.tenantId,
+              operationalCard.memberId!,
+            )
+          : null) ??
+        (await this.prisma.gymMemberSubscription.findFirst({
+          where: { memberId: operationalCard.memberId! },
+          orderBy: { endDate: 'desc' },
+        }));
 
       // Places with no money (office, home...): people never expire, so no pass is needed.
       const tenantId = operationalCard.gym?.tenantId;
@@ -441,7 +449,7 @@ export class AccessService {
         noExpiry ||
         (subscription &&
           subscription.status === 'ACTIVE' &&
-          new Date(subscription.endDate) >= new Date())
+          isPassCurrent(subscription.endDate))
       ) {
         await this.eventsService.logEvent({
           gymId,
@@ -453,7 +461,9 @@ export class AccessService {
         return {
           result: 'ALLOW',
           memberName: `${operationalCard.member.firstName} ${operationalCard.member.lastName}`,
-          expiresAt: noExpiry ? undefined : subscription?.endDate.toISOString(),
+          expiresAt: noExpiry ? undefined : subscription
+                ? endOfPassDate(subscription.endDate).toISOString()
+                : undefined,
         };
       } else {
         await this.eventsService.logEvent({
@@ -466,7 +476,9 @@ export class AccessService {
         return {
           result: 'DENY_EXPIRED',
           memberName: `${operationalCard.member.firstName} ${operationalCard.member.lastName}`,
-          expiresAt: subscription?.endDate?.toISOString(),
+          expiresAt: subscription
+            ? endOfPassDate(subscription.endDate).toISOString()
+            : undefined,
           message: 'Membership expired',
         };
       }
@@ -717,7 +729,9 @@ export class AccessService {
     return {
       result: 'ASSIGNED',
       memberName: `${pending.member.firstName} ${pending.member.lastName}`,
-      expiresAt: subscription?.endDate?.toISOString(),
+      expiresAt: subscription
+            ? endOfPassDate(subscription.endDate).toISOString()
+            : undefined,
     };
   }
 }

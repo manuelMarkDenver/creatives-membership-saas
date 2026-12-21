@@ -14,6 +14,28 @@ import {
 } from './dto/branch.dto';
 import { assertSameTenant, TenantCaller } from '../../core/guard/tenant-scope';
 
+/** A member's card works at the branch that holds it, so it moves with them. */
+async function moveMemberCards(
+  tx: Prisma.TransactionClient,
+  memberIds: string[],
+  fromBranchId: string,
+  toBranchId: string,
+): Promise<void> {
+  const cards = await tx.card.findMany({
+    where: { memberId: { in: memberIds }, gymId: fromBranchId },
+    select: { uid: true },
+  });
+  const uids = cards.map((c) => c.uid);
+  await tx.card.updateMany({
+    where: { uid: { in: uids } },
+    data: { gymId: toBranchId },
+  });
+  await tx.inventoryCard.updateMany({
+    where: { uid: { in: uids } },
+    data: { allocatedGymId: toBranchId },
+  });
+}
+
 @Injectable()
 export class BranchesService {
   constructor(private prisma: PrismaService) {}
@@ -772,6 +794,7 @@ export class BranchesService {
             primaryBranchId: toBranchId,
           },
         });
+        await moveMemberCards(tx, allMemberUserIds, fromBranchId, toBranchId);
         // Add members that were only in primaryBranch (not in gymUserBranch)
         reassignedCount += membersWithPrimaryBranch.length;
       }
@@ -891,6 +914,14 @@ export class BranchesService {
           where: { primaryBranchId: branchId },
           data: { primaryBranchId: fallbackBranch?.id || null },
         });
+        if (fallbackBranch) {
+          await moveMemberCards(
+            tx,
+            membersToReassign.map((m) => m.userId),
+            branchId,
+            fallbackBranch.id,
+          );
+        }
       }
 
       // Remove all user assignments

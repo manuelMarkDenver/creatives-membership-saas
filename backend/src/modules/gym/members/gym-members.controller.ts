@@ -83,7 +83,11 @@ export class GymMembersController {
       throw new Error('Tenant ID is required');
     }
 
-    return this.gymMembersService.createGymMember(data, tenantId);
+    return this.gymMembersService.createGymMember(
+      data,
+      tenantId,
+      req.user?.id ?? null,
+    );
   }
 
   // ========================================
