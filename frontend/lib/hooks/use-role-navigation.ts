@@ -12,7 +12,8 @@ import {
   Shield,
   CalendarDays,
   Upload,
-  Monitor
+  Monitor,
+  Clock
 } from 'lucide-react'
 import { Role } from '@/types'
 
@@ -87,6 +88,13 @@ const NAVIGATION_ITEMS: NavigationItem[] = [
     icon: CalendarDays,
     roles: ['OWNER' as Role, 'MANAGER' as Role, 'STAFF' as Role],
     description: 'Daily walk-in entries and reports'
+  },
+  {
+    name: 'Hours',
+    href: '/hours',
+    icon: Clock,
+    roles: ['OWNER' as Role, 'MANAGER' as Role],
+    description: 'First in and last out per person per day'
   },
 
   // Member-specific

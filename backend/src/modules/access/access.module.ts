@@ -15,6 +15,8 @@ import { InventoryCardsService } from './inventory-cards.service';
 import { AccessRateLimitGuard } from './guards/access-rate-limit.guard';
 import { PairingClaimRateLimitGuard } from './guards/pairing-claim-rate-limit.guard';
 import { TerminalPairingService } from './terminal-pairing.service';
+import { HoursController } from './hours.controller';
+import { HoursService } from './hours.service';
 
 @Module({
   imports: [PrismaModule, forwardRef(() => DailyModule)],
@@ -23,6 +25,7 @@ import { TerminalPairingService } from './terminal-pairing.service';
     InventoryCardsController,
     TerminalsAdminController,
     InventoryOwnerController,
+    HoursController,
   ],
   providers: [
     AccessService,
@@ -35,6 +38,7 @@ import { TerminalPairingService } from './terminal-pairing.service';
     AccessRateLimitGuard,
     PairingClaimRateLimitGuard,
     TerminalPairingService,
+    HoursService,
   ],
   exports: [TerminalsService, EventsService, CardAssignmentService, TerminalPairingService],
 })
