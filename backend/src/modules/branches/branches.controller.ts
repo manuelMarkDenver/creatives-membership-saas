@@ -110,10 +110,7 @@ export class BranchesController {
   @Delete(':branchId')
   @RequiredRoles(Role.SUPER_ADMIN, Role.OWNER)
   @RequiredAccessLevel(AccessLevel.MANAGER_ACCESS)
-  async deleteBranch(
-    @Param('branchId') branchId: string,
-    @Request() req: any,
-  ) {
+  async deleteBranch(@Param('branchId') branchId: string, @Request() req: any) {
     await this.branchesService.assertBranchInTenant(branchId, req.user);
     return this.branchesService.deleteBranch(branchId);
   }

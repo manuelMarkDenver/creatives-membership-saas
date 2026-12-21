@@ -8,12 +8,16 @@ import {
   Param,
   Query,
   UseGuards,
+  ForbiddenException,
+  NotFoundException,
 } from '@nestjs/common';
+import type { User } from '@prisma/client';
 import { EmailService } from './email.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthGuard } from '../auth/auth.guard';
 import { RoleGuard } from '../auth/guards/role.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
+import { GetUser } from '../auth/decorators/get-user.decorator';
 
 @Controller('email')
 @UseGuards(AuthGuard, RoleGuard)
@@ -23,14 +27,38 @@ export class EmailController {
     private readonly prisma: PrismaService,
   ) {}
 
+  /** A super admin picks the tenant (or none); everyone else always gets their own. */
+  private tenantFor(user: User, requested?: string): string | undefined {
+    if (user.role === 'SUPER_ADMIN') return requested;
+    if (!user.tenantId) {
+      throw new ForbiddenException(
+        'Access denied: this account is not linked to a tenant',
+      );
+    }
+    return user.tenantId;
+  }
+
+  /** Global templates (no tenant) and other tenants' templates are the super admin's to change. */
+  private async assertTemplateAccess(id: string, user: User) {
+    if (user.role === 'SUPER_ADMIN') return;
+    const template = await this.prisma.emailTemplate.findFirst({
+      where: { id, tenantId: this.tenantFor(user) },
+      select: { id: true },
+    });
+    if (!template) throw new NotFoundException('Email template not found');
+  }
+
   // Template Management
   @Get('templates')
   @Roles('OWNER', 'MANAGER', 'SUPER_ADMIN')
-  async getTemplates(@Query('tenantId') tenantId?: string) {
+  async getTemplates(
+    @GetUser() user: User,
+    @Query('tenantId') tenantId?: string,
+  ) {
     return this.prisma.emailTemplate.findMany({
       where: {
         OR: [
-          { tenantId: tenantId },
+          { tenantId: this.tenantFor(user, tenantId) },
           { tenantId: null }, // Global templates
         ],
       },
@@ -51,10 +79,12 @@ export class EmailController {
       textContent?: string;
       variables?: any;
     },
+    @GetUser() user: User,
   ) {
     return this.prisma.emailTemplate.create({
       data: {
         ...data,
+        tenantId: this.tenantFor(user, data.tenantId),
         isActive: true,
       },
     });
@@ -73,16 +103,21 @@ export class EmailController {
       variables: any;
       isActive: boolean;
     }>,
+    @GetUser() user: User,
   ) {
+    await this.assertTemplateAccess(id, user);
+    const { name, subject, htmlContent, textContent, variables, isActive } =
+      data;
     return this.prisma.emailTemplate.update({
       where: { id },
-      data,
+      data: { name, subject, htmlContent, textContent, variables, isActive },
     });
   }
 
   @Delete('templates/:id')
   @Roles('OWNER', 'SUPER_ADMIN')
-  async deleteTemplate(@Param('id') id: string) {
+  async deleteTemplate(@Param('id') id: string, @GetUser() user: User) {
+    await this.assertTemplateAccess(id, user);
     return this.prisma.emailTemplate.update({
       where: { id },
       data: { isActive: false },
@@ -93,13 +128,14 @@ export class EmailController {
   @Get('logs')
   @Roles('OWNER', 'SUPER_ADMIN')
   async getEmailLogs(
+    @GetUser() user: User,
     @Query('tenantId') tenantId?: string,
     @Query('status') status?: string,
     @Query('limit') limit = 50,
   ) {
     return this.prisma.emailLog.findMany({
       where: {
-        tenantId,
+        tenantId: this.tenantFor(user, tenantId),
         ...(status && { status }),
       },
       include: {
@@ -124,13 +160,12 @@ export class EmailController {
       startDate?: string;
       endDate?: string;
     },
+    @GetUser() user: User,
   ) {
-    console.log('🎯 CONTROLLER: Welcome email API received:', data);
-
     await this.emailService.sendWelcomeEmail(
       data.email,
       data.name,
-      data.tenantId,
+      this.tenantFor(user, data.tenantId)!,
       data.membershipPlanName,
       data.registrationDate,
       data.startDate,

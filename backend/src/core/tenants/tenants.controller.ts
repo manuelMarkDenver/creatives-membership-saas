@@ -23,10 +23,11 @@ import {
 import { AuthGuard } from '../auth/auth.guard';
 import type { User } from '@prisma/client';
 import { Role, AccessLevel } from '@prisma/client';
+import { assertSameTenant } from '../guard/tenant-scope';
 import { GetUser } from '../auth/decorators/get-user.decorator';
 
 @Controller('tenants')
-@UseGuards(AuthGuard)
+@UseGuards(AuthGuard, RBACGuard)
 export class TenantsController {
   constructor(private readonly tenantsService: TenantsService) {}
 
@@ -48,9 +49,10 @@ export class TenantsController {
     return this.tenantsService.getPublicTenantList();
   }
 
+  /** The web reads the signed-in user's own tenant here; a super admin may read any. */
   @Get(':id')
-  @RequiredRoles(Role.SUPER_ADMIN)
-  async getTenant(@Param('id') id: string) {
+  async getTenant(@Param('id') id: string, @GetUser() user: User) {
+    assertSameTenant(user, id, 'Tenant not found');
     return this.tenantsService.getTenant(id);
   }
 
@@ -61,7 +63,6 @@ export class TenantsController {
   }
 
   @Put(':id')
-  @UseGuards(RBACGuard)
   @RequiredRoles(Role.SUPER_ADMIN)
   async update(
     @Param('id') id: string,
@@ -71,14 +72,12 @@ export class TenantsController {
   }
 
   @Delete(':id')
-  @UseGuards(RBACGuard)
   @RequiredRoles(Role.SUPER_ADMIN)
   async delete(@Param('id') id: string) {
     return this.tenantsService.deleteTenant(id);
   }
 
   @Patch(':id/free-branch-override')
-  @UseGuards(RBACGuard)
   @RequiredRoles(Role.SUPER_ADMIN)
   async updateFreeBranchOverride(
     @Param('id') id: string,
@@ -88,7 +87,6 @@ export class TenantsController {
   }
 
   @Get(':id/owner')
-  @UseGuards(RBACGuard)
   @RequiredRoles(Role.SUPER_ADMIN)
   async getTenantOwner(@Param('id') id: string) {
     return this.tenantsService.getTenantOwner(id);
@@ -118,25 +116,29 @@ export class TenantsController {
   // Onboarding endpoints - accessible by owners for their own tenant
   @Get(':id/onboarding-status')
   @RequiredRoles(Role.SUPER_ADMIN, Role.OWNER, Role.MANAGER)
-  async getOnboardingStatus(@Param('id') id: string) {
+  async getOnboardingStatus(@Param('id') id: string, @GetUser() user: User) {
+    assertSameTenant(user, id, 'Tenant not found');
     return this.tenantsService.getTenantOnboardingStatus(id);
   }
 
   @Post(':id/complete-onboarding')
   @RequiredRoles(Role.SUPER_ADMIN, Role.OWNER)
-  async completeOnboarding(@Param('id') id: string) {
+  async completeOnboarding(@Param('id') id: string, @GetUser() user: User) {
+    assertSameTenant(user, id, 'Tenant not found');
     return this.tenantsService.markOnboardingComplete(id);
   }
 
   @Post(':id/mark-password-changed')
   @RequiredRoles(Role.SUPER_ADMIN, Role.OWNER)
-  async markPasswordChanged(@Param('id') id: string) {
+  async markPasswordChanged(@Param('id') id: string, @GetUser() user: User) {
+    assertSameTenant(user, id, 'Tenant not found');
     return this.tenantsService.markOwnerPasswordChanged(id);
   }
 
   // Tenant settings endpoints - accessible by owners for their own tenant
+  // Read by the add-member form too, so managers and staff may read them; only owners change them.
   @Get('current/settings')
-  @RequiredRoles(Role.OWNER)
+  @RequiredRoles(Role.OWNER, Role.MANAGER, Role.STAFF)
   async getTenantSettings(@GetUser() user: any) {
     return this.tenantsService.getTenantSettings(user);
   }

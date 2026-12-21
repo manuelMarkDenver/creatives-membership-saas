@@ -4,6 +4,7 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ForbiddenException,
   ConflictException,
   InternalServerErrorException,
   Logger,
@@ -14,6 +15,7 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { Prisma, Role } from '@prisma/client';
 import { STORAGE_PROVIDER } from '../storage/storage.module';
+import { assertSameTenant, TenantCaller } from '../guard/tenant-scope';
 
 @Injectable()
 export class UsersService {
@@ -25,7 +27,62 @@ export class UsersService {
     @Inject(STORAGE_PROVIDER) private storageService: StorageProvider,
   ) {}
 
-  async createUser(data: CreateUserDto) {
+  /** 404 unless the user belongs to the caller's tenant. Returns the user's tenant. */
+  async assertUserInTenant(
+    id: string,
+    caller: TenantCaller,
+  ): Promise<{ tenantId: string | null }> {
+    if (!this.isValidUUID(id)) {
+      throw new BadRequestException('Invalid user ID format');
+    }
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: {
+        tenantId: true,
+        gymMemberProfile: { select: { tenantId: true } },
+      },
+    });
+    const message = `User with ID '${id}' not found`;
+    if (!user) {
+      throw new NotFoundException(message);
+    }
+    const tenantId = user.tenantId ?? user.gymMemberProfile?.tenantId ?? null;
+    assertSameTenant(caller, tenantId, message);
+    return { tenantId };
+  }
+
+  /** Nobody can hand out a role above their own. */
+  assertCanGrantRole(role: Role | undefined, caller: TenantCaller): void {
+    if (!role || caller.role === Role.SUPER_ADMIN) return;
+    if (
+      role === Role.SUPER_ADMIN ||
+      (role === Role.OWNER && caller.role !== Role.OWNER)
+    ) {
+      throw new ForbiddenException('You cannot give this role');
+    }
+  }
+
+  /** A user can't be moved to another tenant, or to another tenant's branch. */
+  async assertUpdateStaysInTenant(
+    userTenantId: string | null,
+    data: UpdateUserDto,
+    caller: TenantCaller,
+  ): Promise<void> {
+    if (data.tenantId) {
+      assertSameTenant(caller, data.tenantId, 'Tenant not found');
+    }
+    if (data.primaryBranchId) {
+      const branch = await this.prisma.branch.findUnique({
+        where: { id: data.primaryBranchId },
+        select: { tenantId: true },
+      });
+      if (!branch || branch.tenantId !== (data.tenantId ?? userTenantId)) {
+        throw new NotFoundException('Branch not found');
+      }
+    }
+  }
+
+  async createUser(data: CreateUserDto, tenantId?: string | null) {
     try {
       // Validate required fields
       if (!data.firstName?.trim()) {
@@ -56,6 +113,7 @@ export class UsersService {
       const userData: any = {
         firstName: data.firstName.trim(),
         lastName: data.lastName.trim(),
+        tenantId: tenantId || null,
         email: data.email?.trim().toLowerCase() || null,
         phoneNumber: data.phoneNumber?.trim() || null,
         notes: data.notes?.trim() || null,
