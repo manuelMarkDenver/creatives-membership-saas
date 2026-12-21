@@ -45,6 +45,8 @@ import CreateTenantForm from '@/components/forms/create-tenant-form'
 import { CreateTenantFormData } from '@/lib/schemas/tenant-schema'
 import { toast } from 'react-toastify'
 import { apiClient } from '@/lib/api/client'
+import { PlaceTypeFields } from '@/components/admin/place-type-fields'
+import type { PlaceFeatures } from '@/lib/place-types'
 
 const businessCategories = [
   { value: 'GYM', label: 'Gym & Fitness' },
@@ -71,6 +73,8 @@ export default function TenantsPage() {
     email: '',
     websiteUrl: '',
     category: '',
+    placeType: 'general',
+    featureOverrides: {} as Partial<PlaceFeatures>,
     // Branding
     logoUrl: '',
     primaryColor: '',
@@ -232,6 +236,8 @@ export default function TenantsPage() {
       email: tenant.email || '',
       websiteUrl: tenant.websiteUrl || '',
       category: tenant.category || 'GYM',
+      placeType: tenant.placeType || 'general',
+      featureOverrides: tenant.placeConfig?.overrides ?? tenant.featureOverrides ?? {},
       // Branding
       logoUrl: tenant.logoUrl || '',
       primaryColor: tenant.primaryColor || '',
@@ -266,6 +272,9 @@ export default function TenantsPage() {
         email: editFormData.email.trim() || undefined,
         websiteUrl: editFormData.websiteUrl.trim() || undefined,
         category: editFormData.category as BusinessCategory,
+        placeType: editFormData.placeType,
+        // {} = back to the type's defaults (stored as null).
+        featureOverrides: editFormData.featureOverrides,
         logoUrl: editFormData.logoUrl.trim() || undefined,
         primaryColor: editFormData.primaryColor.trim() || undefined,
         secondaryColor: editFormData.secondaryColor.trim() || undefined,
@@ -339,16 +348,13 @@ export default function TenantsPage() {
       header: 'Name',
     },
     {
-      accessorKey: 'category',
-      header: 'Category',
-      cell: ({ row }) => {
-        const category = row.getValue('category') as string
-        return (
-          <Badge variant="secondary">
-            {category.replace('_', ' ')}
-          </Badge>
-        )
-      },
+      accessorKey: 'placeType',
+      header: 'Kind of place',
+      cell: ({ row }) => (
+        <Badge variant="secondary">
+          {row.original.placeConfig?.label ?? row.original.category.replace('_', ' ')}
+        </Badge>
+      ),
     },
     {
       accessorKey: 'description',
@@ -642,6 +648,13 @@ export default function TenantsPage() {
                       </Select>
                     </div>
                   </div>
+                  <PlaceTypeFields
+                    placeType={editFormData.placeType}
+                    overrides={editFormData.featureOverrides}
+                    onChange={({ placeType, overrides }) =>
+                      setEditFormData({ ...editFormData, placeType, featureOverrides: overrides })
+                    }
+                  />
                 </div>
               </TabsContent>
 
