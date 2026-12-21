@@ -27,7 +27,7 @@ export interface HoursCorrection {
   newAt: string | null
   reason: string
   createdAt: string
-  createdBy: { id: string; name: string }
+  createdBy: { id: string | null; name: string }
 }
 
 export interface HoursCancelled {

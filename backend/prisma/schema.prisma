@@ -972,12 +972,13 @@ model EventCorrection {
   /// Time after it (null for CANCEL).
   newAt              DateTime?
   reason             String
-  createdById        String
+  /// Who made it; null if that user was later deleted (the correction stays).
+  createdById        String?
   createdAt          DateTime              @default(now())
   tenant             Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   branch             Branch                @relation(fields: [branchId], references: [id], onDelete: Cascade)
-  member             User                  @relation("EventCorrectionMember", fields: [memberId], references: [id])
-  createdBy          User                  @relation("EventCorrectionCreatedBy", fields: [createdById], references: [id])
+  member             User                  @relation("EventCorrectionMember", fields: [memberId], references: [id], onDelete: Cascade)
+  createdBy          User?                 @relation("EventCorrectionCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
   targetEvent        Event?                @relation(fields: [targetEventId], references: [id], onDelete: Cascade)
   targetCorrection   EventCorrection?      @relation("EventCorrectionTarget", fields: [targetCorrectionId], references: [id], onDelete: Cascade)
   corrections        EventCorrection[]     @relation("EventCorrectionTarget")

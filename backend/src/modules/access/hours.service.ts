@@ -49,7 +49,7 @@ export interface HoursCorrectionView {
   reason: string;
   /** When the correction was made. */
   createdAt: string;
-  createdBy: { id: string; name: string };
+  createdBy: { id: string | null; name: string };
 }
 
 /** A cancelled tap / activity event, so it can still be seen (and brought back with a CHANGE). */
@@ -329,8 +329,10 @@ export class HoursService {
         reason: c.reason,
         createdAt: c.createdAt.toISOString(),
         createdBy: {
-          id: c.createdBy.id,
-          name: `${c.createdBy.firstName ?? ''} ${c.createdBy.lastName ?? ''}`.trim() || 'Unknown',
+          id: c.createdBy?.id ?? null,
+          name: c.createdBy
+            ? `${c.createdBy.firstName ?? ''} ${c.createdBy.lastName ?? ''}`.trim() || 'Unknown'
+            : 'Deleted user',
         },
       });
       historyByDay.set(key, list);
