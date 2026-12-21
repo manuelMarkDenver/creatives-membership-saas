@@ -11,6 +11,7 @@ import { RestoreMemberModal } from '@/components/modals/restore-member-modal'
 import { ReclaimPendingModal } from '@/components/modals/reclaim-pending-modal'
 import { useProfile, useSoftDeleteUser, useActivateUser, useDeactivateUser, useRestoreUser } from '@/lib/hooks/use-gym-users'
 import { calculateMemberStatus, MemberData } from '@/lib/utils/member-status'
+import { usePlaceConfig } from '@/lib/place-types'
 import { getMemberStatusDisplay } from '@/lib/utils/member-status-display'
 import { membersApi } from '@/lib/api/gym-members'
 import { useQuery } from '@tanstack/react-query'
@@ -148,7 +149,10 @@ export function MemberCard({
   }
 
   // Use our new status calculation and display utilities
-  const memberStatus = calculateMemberStatus(member as MemberData)
+  const { config: placeConfig } = usePlaceConfig()
+  // Places where nobody expires (home, office): no plan box, no Expired / Renew / Assign Plan.
+  const noExpiry = !placeConfig.features.expiry
+  const memberStatus = calculateMemberStatus(member as MemberData, { ignoreExpiry: noExpiry })
   const memberDisplayInfo = getMemberStatusDisplay(memberStatus.displayStatus)
 
   const gymId = member.gymMemberProfile?.primaryBranchId
@@ -396,7 +400,7 @@ export function MemberCard({
       </div>
 
       {/* Subscription Information */}
-      {(subscription && typeof subscription === 'object' && subscription.id) ? (
+      {noExpiry ? null : (subscription && typeof subscription === 'object' && subscription.id) ? (
         <div className="space-y-2 bg-gray-50 dark:bg-gray-700/50 p-3 rounded-lg border border-gray-200 dark:border-gray-600">
           <div className="flex flex-wrap items-center gap-2 sm:gap-3">
             <span className="font-semibold text-sm sm:text-base text-purple-700 dark:text-purple-400">
@@ -553,6 +557,13 @@ export function MemberCard({
           {/* Status Button - Larger and More Touch-Friendly */}
           {(() => {
             const canManage = canManageMember();
+            // No Renew button where nobody expires; card actions have their own buttons above.
+            if (
+              noExpiry &&
+              memberStatus.displayStatus === 'ACTIVE' &&
+              !(pendingAssignment && pendingAssignment.memberId === member.id)
+            )
+              return null
 
              // Use action-oriented labels instead of status labels
              const getActionLabel = () => {
@@ -826,13 +837,15 @@ export function MemberCard({
                             Enable Card
                           </DropdownMenuItem>
                         )}
-                        <DropdownMenuItem
-                          className="text-orange-600"
-                          onClick={() => openMemberActionModal('cancel')}
-                        >
-                          <UserX className="mr-2 h-4 w-4" />
-                          Cancel Membership
-                        </DropdownMenuItem>
+                        {!noExpiry && (
+                          <DropdownMenuItem
+                            className="text-orange-600"
+                            onClick={() => openMemberActionModal('cancel')}
+                          >
+                            <UserX className="mr-2 h-4 w-4" />
+                            Cancel Membership
+                          </DropdownMenuItem>
+                        )}
                       </>
                     )
                 

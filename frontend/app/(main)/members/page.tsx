@@ -49,6 +49,7 @@ import { StatsOverview } from '@/components/members/stats-overview'
 import { useRenewMemberSubscription, useRenewMembership, useCancelMember } from '@/lib/hooks/use-gym-member-actions'
 import { toast } from 'react-toastify'
 import { filterMembersByStatus, calculateMemberStats, type MemberData } from '@/lib/utils/member-status'
+import { usePlaceConfig } from '@/lib/place-types'
 import { useExpiringMembersCount } from '@/lib/hooks/use-expiring-members'
 import { useGymSubscriptionStats } from '@/lib/hooks/use-gym-subscriptions'
 import { usePendingAssignments } from '@/lib/hooks/use-pending-assignments'
@@ -58,6 +59,9 @@ export default function MembersPage() {
   const { data: profile } = useProfile()
   const queryClient = useQueryClient()
   const [searchTerm, setSearchTerm] = useState('')
+  // Places where nobody expires (home, office): no expiry states, filters or counts.
+  const { config: placeConfig } = usePlaceConfig()
+  const noExpiry = !placeConfig.features.expiry
   const [memberStatusFilter, setMemberStatusFilter] = useState<'all' | 'active' | 'expired' | 'expiring' | 'cancelled' | 'deleted'>('all')
   const [branchFilter, setBranchFilter] = useState<string>('all')
   const [showDeleted, setShowDeleted] = useState(false)
@@ -307,16 +311,17 @@ export default function MembersPage() {
   const filteredMembers = filterMembersByStatus(
     branchFilteredMembers as MemberData[], 
     memberStatusFilter, 
-    showDeleted
+    showDeleted,
+    noExpiry
   )
 
   // Calculate stats - use backend subscription stats for more accurate counts when available
-  const frontendStats = calculateMemberStats(branchFilteredMembers as MemberData[])
+  const frontendStats = calculateMemberStats(branchFilteredMembers as MemberData[], noExpiry)
   
   const stats = isSuperAdmin ? {
     ...frontendStats,
     byCategory: systemMemberStats?.summary?.byCategory || []
-  } : {
+  } : noExpiry ? frontendStats : {
     // For tenant admins, use backend gym subscription stats when available for better accuracy
     // This counts unique gym members by their current subscription status with proper filtering
     total: gymSubscriptionStats?.total || frontendStats.total,
@@ -365,7 +370,7 @@ export default function MembersPage() {
        )}
 
        {/* Mobile-First Stats Overview */}
-       <StatsOverview stats={stats} isSuperAdmin={isSuperAdmin} />
+       <StatsOverview stats={stats} isSuperAdmin={isSuperAdmin} hideExpiry={noExpiry} />
 
       {/* Search and Filters - Priority Position for Mobile */}
       <Card className="border-2 shadow-lg bg-white dark:bg-gray-800 border-gray-200 dark:border-gray-700">
@@ -397,9 +402,13 @@ export default function MembersPage() {
                 <SelectContent>
                   <SelectItem value="all">All Members</SelectItem>
                   <SelectItem value="active">Active Only</SelectItem>
-                  <SelectItem value="expiring">Expiring Soon</SelectItem>
-                  <SelectItem value="expired">Expired</SelectItem>
-                  <SelectItem value="cancelled">Cancelled</SelectItem>
+                  {!noExpiry && (
+                    <>
+                      <SelectItem value="expiring">Expiring Soon</SelectItem>
+                      <SelectItem value="expired">Expired</SelectItem>
+                      <SelectItem value="cancelled">Cancelled</SelectItem>
+                    </>
+                  )}
                   <SelectItem value="deleted">Deleted</SelectItem>
                 </SelectContent>
               </Select>

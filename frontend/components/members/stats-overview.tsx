@@ -27,6 +27,8 @@ interface MemberStats {
 interface StatsOverviewProps {
   stats: MemberStats
   isSuperAdmin?: boolean
+  /** Places where nobody expires (home, office): no Expiring / Expired / Cancelled counts. */
+  hideExpiry?: boolean
   className?: string
 }
 
@@ -38,7 +40,7 @@ interface StatItem {
   description: string
 }
 
-export function StatsOverview({ stats, isSuperAdmin = false, className }: StatsOverviewProps) {
+export function StatsOverview({ stats, isSuperAdmin = false, hideExpiry = false, className }: StatsOverviewProps) {
   const [isExpanded, setIsExpanded] = useState(false)
   const [isMobile, setIsMobile] = useState(false)
 
@@ -69,27 +71,27 @@ export function StatsOverview({ stats, isSuperAdmin = false, className }: StatsO
       color: 'text-green-700 dark:text-green-400',
       description: 'Currently active'
     },
-    ...(isSuperAdmin ? [] : [{
+    ...(isSuperAdmin || hideExpiry ? [] : [{
       key: 'expiring' as keyof MemberStats,
       label: 'Expiring',
       icon: Calendar,
       color: 'text-yellow-700 dark:text-yellow-400',
       description: 'Within 7 days'
     }]),
-    {
-      key: 'expired',
+    ...(hideExpiry ? [] : [{
+      key: 'expired' as keyof MemberStats,
       label: 'Expired',
       icon: Calendar,
       color: 'text-orange-700 dark:text-orange-400',
       description: 'Expired subscriptions'
     },
     {
-      key: 'cancelled',
+      key: 'cancelled' as keyof MemberStats,
       label: 'Cancelled',
       icon: UserX,
       color: 'text-red-700 dark:text-red-400',
       description: 'Subscription cancelled'
-    },
+    }]),
     {
       key: isSuperAdmin ? 'byCategory' : 'deleted',
       label: isSuperAdmin ? 'Categories' : 'Deleted',
@@ -114,7 +116,7 @@ export function StatsOverview({ stats, isSuperAdmin = false, className }: StatsO
           <span className="text-green-600 dark:text-green-400">
             <span className="font-semibold">{stats.active}</span> Active
           </span>
-          {!isSuperAdmin && (
+          {!isSuperAdmin && !hideExpiry && (
             <span className="text-yellow-600 dark:text-yellow-400">
               <span className="font-semibold">{stats.expiring ?? 0}</span> Expiring
             </span>

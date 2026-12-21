@@ -56,7 +56,32 @@ export interface MemberData {
 /**
  * Calculate a member's effective status from both user account and subscription data
  */
-export function calculateMemberStatus(member: MemberData): MemberEffectiveStatus {
+export function calculateMemberStatus(
+  member: MemberData,
+  opts: { ignoreExpiry?: boolean } = {},
+): MemberEffectiveStatus {
+  const status = calculateMemberStatusFromPass(member)
+  // Places where nobody expires (home, dorm, office): no pass needed, so expired / expiring / no plan
+  // all read as active. Cancelled, deleted and card states stay as they are.
+  if (
+    opts.ignoreExpiry &&
+    (status.displayStatus === 'EXPIRED' ||
+      status.displayStatus === 'EXPIRING' ||
+      status.displayStatus === 'NO_SUBSCRIPTION')
+  ) {
+    const hasCard = member.gymMemberProfile?.cardStatus === 'ACTIVE'
+    return {
+      canAccessFacilities: hasCard,
+      displayStatus: 'ACTIVE',
+      primaryIssue: hasCard ? undefined : 'Card required',
+      statusColor: hasCard ? 'green' : 'orange',
+      statusIcon: hasCard ? 'check' : 'alert',
+    }
+  }
+  return status
+}
+
+function calculateMemberStatusFromPass(member: MemberData): MemberEffectiveStatus {
 
   // Check if gym member is deleted at gym level (gym-specific soft delete)
   const isGymDeleted = Boolean(member.gymMemberProfile?.deletedAt)
@@ -296,10 +321,11 @@ export function getAvailableMemberActions(member: MemberData) {
 export function filterMembersByStatus(
   members: MemberData[], 
   filterStatus: 'all' | 'active' | 'expired' | 'expiring' | 'cancelled' | 'deleted' | 'no_subscription',
-  showDeleted: boolean = false
+  showDeleted: boolean = false,
+  ignoreExpiry: boolean = false
 ): MemberData[] {
   return members.filter(member => {
-    const status = calculateMemberStatus(member)
+    const status = calculateMemberStatus(member, { ignoreExpiry })
     
     switch (filterStatus) {
       case 'all':
@@ -386,14 +412,14 @@ export function getExpiringMembersCount(members: MemberData[], daysBefore: numbe
  * Calculate member statistics from a list of members
  * UNIFIED LOGIC - Uses the same filtering logic as the filter functions
  */
-export function calculateMemberStats(members: MemberData[]) {
+export function calculateMemberStats(members: MemberData[], ignoreExpiry: boolean = false) {
   // Use the same filtering logic to ensure consistency
-  const activeMembers = filterMembersByStatus(members, 'active')
-  const expiredMembers = filterMembersByStatus(members, 'expired')
-  const expiringMembers = filterMembersByStatus(members, 'expiring')
-  const cancelledMembers = filterMembersByStatus(members, 'cancelled')
-  const deletedMembers = filterMembersByStatus(members, 'deleted')
-  const noSubscriptionMembers = filterMembersByStatus(members, 'no_subscription')
+  const activeMembers = filterMembersByStatus(members, 'active', false, ignoreExpiry)
+  const expiredMembers = filterMembersByStatus(members, 'expired', false, ignoreExpiry)
+  const expiringMembers = filterMembersByStatus(members, 'expiring', false, ignoreExpiry)
+  const cancelledMembers = filterMembersByStatus(members, 'cancelled', false, ignoreExpiry)
+  const deletedMembers = filterMembersByStatus(members, 'deleted', false, ignoreExpiry)
+  const noSubscriptionMembers = filterMembersByStatus(members, 'no_subscription', false, ignoreExpiry)
   
   return {
     total: members.length,
