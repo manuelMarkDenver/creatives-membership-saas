@@ -1,24 +1,58 @@
 'use client'
 
-import { useState, useEffect, useRef } from 'react'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
+import { useState } from 'react'
+import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'react-toastify'
+import { Download } from 'lucide-react'
+import { PageHeader } from '@/components/layout/page-header'
+import { branchList } from '@/components/staff/branch-picker'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Filter, Download, Check, X } from 'lucide-react'
-import { Badge } from '@/components/ui/badge'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
+import { Pager } from '@/components/ui/pager'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
-import { Textarea } from '@/components/ui/textarea'
-import { toast } from 'react-toastify'
-import apiClient from '@/lib/api/client'
+import { apiClient } from '@/lib/api/client'
 import { useBranchesByTenant } from '@/lib/hooks/use-branches'
-import { useProfile } from '@/lib/hooks/use-gym-users'
+import { apiError } from '@/lib/hooks/use-staff'
+import { usePlaceConfig } from '@/lib/place-types'
 import { addDays, manilaDate, manilaDay, manilaTime, manilaTime24 } from '@/lib/utils/manila-day'
+import { peso } from '@/lib/utils/peso'
 
 const PAGE_SIZE = 50
 const EXPORT_PAGE_SIZE = 500
+
+interface WalkIn {
+  id: string
+  cardUid: string
+  occurredAt: string
+  amount: number
+  status: 'RECORDED' | 'VOIDED'
+  voidReason?: string
+  gym?: { id: string; name: string }
+}
+
+interface WalkInPage {
+  entries: WalkIn[]
+  summary: { recordedCount: number; recordedAmountTotal: number; voidedCount: number; voidedAmountTotal: number }
+  pagination: { total: number; totalPages: number }
+}
+
+type Range = { from?: string; to?: string }
+const PERIODS: { value: string; label: string; range: () => Range }[] = [
+  { value: 'today', label: 'Today', range: () => ({ from: manilaDay(), to: manilaDay() }) },
+  {
+    value: 'week',
+    label: 'This week',
+    range: () => {
+      const today = manilaDay()
+      return { from: addDays(today, -new Date(`${today}T00:00:00Z`).getUTCDay()), to: today }
+    },
+  },
+  { value: 'month', label: 'This month', range: () => ({ from: `${manilaDay().slice(0, 7)}-01`, to: manilaDay() }) },
+  { value: 'year', label: 'This year', range: () => ({ from: `${manilaDay().slice(0, 4)}-01-01`, to: manilaDay() }) },
+  { value: 'all', label: 'All time', range: () => ({}) },
+]
 
 const csvCell = (value: unknown) => {
   let text = String(value ?? '')
@@ -26,581 +60,272 @@ const csvCell = (value: unknown) => {
   return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text
 }
 
-const errorText = (error: any, fallback: string) => {
-  const message = error?.response?.data?.message
-  return typeof message === 'string' && message ? message : fallback
-}
+const load = async (params: Record<string, string | number | undefined>): Promise<WalkInPage> =>
+  (await apiClient.get('/admin/daily-entries', { params })).data
 
-interface DailyEntry {
-  id: string
-  cardUid: string
-  occurredAt: string
-  amount: number
-  status: 'RECORDED' | 'VOIDED'
-  voidedAt?: string
-  voidReason?: string
-  gym: {
-    id: string
-    name: string
-  }
-  terminal?: {
-    id: string
-    name: string
-  }
-}
+export default function WalkInsPage() {
+  const queryClient = useQueryClient()
+  const { tenantId } = usePlaceConfig()
+  const { data: branchData } = useBranchesByTenant(tenantId ?? '', { includeDeleted: false })
+  const branches = branchList(branchData)
 
-interface DailySummary {
-  recordedCount: number
-  recordedAmountTotal: number
-  voidedCount: number
-  voidedAmountTotal: number
-}
-
-export default function DailyPage() {
-  const { data: profile } = useProfile()
-  const { data: branchesData, isLoading: isLoadingBranches } = useBranchesByTenant(
-    profile?.tenantId || '',
-    { includeDeleted: false }
-  )
-  const branches = branchesData || []
-  
-  const [dateRange, setDateRange] = useState<{ from?: string; to?: string }>({})
-  const [branchFilter, setBranchFilter] = useState<string>('all')
-  const [statusFilter, setStatusFilter] = useState<string>('all')
-  const [entries, setEntries] = useState<DailyEntry[]>([])
-  const [summary, setSummary] = useState<DailySummary>({
-    recordedCount: 0,
-    recordedAmountTotal: 0,
-    voidedCount: 0,
-    voidedAmountTotal: 0
-  })
-  const [loading, setLoading] = useState(true)
-  const [loadFailed, setLoadFailed] = useState(false)
+  const [period, setPeriod] = useState('today')
+  const [dates, setDates] = useState<Range>({})
+  const [branch, setBranch] = useState('all')
+  const [status, setStatus] = useState('all')
   const [page, setPage] = useState(1)
-  const [total, setTotal] = useState(0)
-  const [totalPages, setTotalPages] = useState(0)
-  const [exporting, setExporting] = useState(false)
-  const [saving, setSaving] = useState(false)
-  const latestRequest = useRef(0)
-  const [selectedEntry, setSelectedEntry] = useState<DailyEntry | null>(null)
-  const [voidReason, setVoidReason] = useState('')
-  const [showVoidDialog, setShowVoidDialog] = useState(false)
-  const [showUnvoidDialog, setShowUnvoidDialog] = useState(false)
+  const [changing, setChanging] = useState<WalkIn | null>(null)
+  const [reason, setReason] = useState('')
 
-  const filterParams = () => {
-    const params: Record<string, string> = {}
-    if (dateRange.from) params.startDate = dateRange.from
-    if (dateRange.to) params.endDate = dateRange.to
-    if (branchFilter !== 'all') params.branchId = branchFilter
-    if (statusFilter !== 'all') params.status = statusFilter
-    return params
+  const range = PERIODS.find((p) => p.value === period)?.range() ?? dates
+  const filters = {
+    startDate: range.from,
+    endDate: range.to,
+    branchId: branch === 'all' ? undefined : branch,
+    status: status === 'all' ? undefined : status,
   }
+  const { data, isError, isLoading, refetch } = useQuery({
+    queryKey: ['daily-entries', tenantId, filters, page],
+    queryFn: () => load({ ...filters, page, limit: PAGE_SIZE }),
+    placeholderData: keepPreviousData,
+    staleTime: 0,
+  })
 
-  const fetchEntries = async () => {
-    const request = ++latestRequest.current
-    try {
-      setLoading(true)
-      const { data } = await apiClient.get('/admin/daily-entries', {
-        params: { ...filterParams(), page, limit: PAGE_SIZE },
-      })
-      if (request !== latestRequest.current) return
-      const pages = data.pagination?.totalPages ?? 0
-      setEntries(data.entries || [])
-      setSummary(data.summary)
-      setTotal(data.pagination?.total ?? 0)
-      setTotalPages(pages)
-      setLoadFailed(false)
-      // The last row of the last page can go away (voided while showing only recorded ones).
-      if (page > 1 && page > pages) setPage(Math.max(1, pages))
-    } catch (error) {
-      if (request !== latestRequest.current) return
-      console.error('Error fetching daily entries:', error)
-      setEntries([])
-      setLoadFailed(true)
-      toast.error('Failed to load daily entries')
-    } finally {
-      if (request === latestRequest.current) setLoading(false)
-    }
-  }
-
-  useEffect(() => {
-    fetchEntries()
-  }, [dateRange, branchFilter, statusFilter, page])
-
-  // A new filter starts again from the first page.
-  const changeRange = (range: { from?: string; to?: string }) => {
-    setDateRange(range)
+  const change = <T,>(set: (v: T) => void) => (v: T) => {
+    set(v)
     setPage(1)
   }
 
-  const handleVoid = async () => {
-    const reason = voidReason.trim()
-    if (!selectedEntry || !reason) return
-
-    try {
-      setSaving(true)
-      await apiClient.post(`/admin/daily-entries/${selectedEntry.id}/void`, { reason })
-      toast.success('Entry voided successfully')
-      setShowVoidDialog(false)
-      fetchEntries()
-    } catch (error) {
-      console.error('Error voiding entry:', error)
-      toast.error(errorText(error, 'Failed to void entry'))
-    } finally {
-      setSaving(false)
-    }
+  const save = useMutation({
+    mutationFn: (entry: WalkIn) =>
+      apiClient.post(`/admin/daily-entries/${entry.id}/${entry.status === 'RECORDED' ? 'void' : 'unvoid'}`, {
+        reason: reason.trim() || undefined,
+      }),
+    onSuccess: (_, entry) => {
+      toast.success(entry.status === 'RECORDED' ? 'Voided. It no longer counts.' : 'It counts again')
+      // The last row of the last page can go away.
+      if (status !== 'all' && data?.entries.length === 1 && page > 1) setPage(page - 1)
+      close()
+    },
+    onError: (error) => toast.error(apiError(error, 'That did not work. Try again.')),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ['daily-entries'] })
+      queryClient.invalidateQueries({ queryKey: ['analytics'] })
+    },
+  })
+  const close = () => {
+    setChanging(null)
+    setReason('')
   }
 
-  const handleUnvoid = async () => {
-    if (!selectedEntry) return
-
-    try {
-      setSaving(true)
-      await apiClient.post(`/admin/daily-entries/${selectedEntry.id}/unvoid`, {
-        reason: voidReason.trim() || undefined,
-      })
-      toast.success('Entry unvoided successfully')
-      setShowUnvoidDialog(false)
-      fetchEntries()
-    } catch (error) {
-      console.error('Error unvoiding entry:', error)
-      toast.error(errorText(error, 'Failed to unvoid entry'))
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  // Every entry that matches the filters, not only the page on screen.
-  const handleExport = async () => {
-    try {
-      setExporting(true)
-      const params = filterParams()
-      const all = new Map<string, DailyEntry>() // by id: a walk-in arriving meanwhile shifts the pages
+  // Every walk-in that matches, not only the page on screen.
+  const download = useMutation({
+    mutationFn: async () => {
+      const all = new Map<string, WalkIn>() // by id: a walk-in arriving meanwhile shifts the pages
       let pages = 1
       for (let current = 1; current <= pages; current++) {
-        const { data } = await apiClient.get('/admin/daily-entries', {
-          params: { ...params, page: current, limit: EXPORT_PAGE_SIZE },
-        })
-        for (const entry of data.entries as DailyEntry[]) all.set(entry.id, entry)
-        pages = data.pagination.totalPages
+        const part = await load({ ...filters, page: current, limit: EXPORT_PAGE_SIZE })
+        for (const entry of part.entries) all.set(entry.id, entry)
+        pages = part.pagination.totalPages
       }
-
       const rows = [
         ['Date', 'Time', 'Card UID', 'Amount', 'Status', 'Void Reason'],
-        ...[...all.values()].map((entry) => [
-          manilaDay(entry.occurredAt),
-          manilaTime24(entry.occurredAt),
-          entry.cardUid,
-          entry.amount,
-          entry.status,
-          entry.voidReason || '',
+        ...[...all.values()].map((e) => [
+          manilaDay(e.occurredAt),
+          manilaTime24(e.occurredAt),
+          e.cardUid,
+          e.amount,
+          e.status,
+          e.voidReason || '',
         ]),
       ]
       const csv = rows.map((row) => row.map(csvCell).join(',')).join('\n')
-
       const url = window.URL.createObjectURL(new Blob([csv], { type: 'text/csv' }))
       const a = document.createElement('a')
       a.href = url
-      a.download = `daily-entries-${manilaDay()}.csv`
+      a.download = `walk-ins-${manilaDay()}.csv`
       a.click()
       window.URL.revokeObjectURL(url)
-    } catch (error) {
-      console.error('Error exporting daily entries:', error)
-      toast.error('Export failed. Please try again.')
-    } finally {
-      setExporting(false)
-    }
-  }
-
-  const presetRanges = {
-    today: () => ({ from: manilaDay(), to: manilaDay() }),
-    thisWeek: () => {
-      const today = manilaDay()
-      const weekday = new Date(`${today}T00:00:00Z`).getUTCDay()
-      return { from: addDays(today, -weekday), to: today }
     },
-    thisMonth: () => ({ from: `${manilaDay().slice(0, 7)}-01`, to: manilaDay() }),
-    thisYear: () => ({ from: `${manilaDay().slice(0, 4)}-01-01`, to: manilaDay() }),
-  }
+    onError: () => toast.error('Could not make the file. Try again.'),
+  })
+
+  const summary = isError ? undefined : data?.summary
+  const voiding = changing?.status === 'RECORDED'
 
   return (
-    <div className="space-y-6">
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-3xl font-bold tracking-tight">Daily Walk-ins</h1>
-          <p className="text-muted-foreground">
-            Track and manage daily walk-in entries
-          </p>
+    <div className="max-w-3xl space-y-6">
+      <PageHeader
+        title="Walk-ins"
+        about="People who paid for one day at the tablet."
+        action={
+          <Button variant="outline" disabled={download.isPending} onClick={() => download.mutate()}>
+            <Download />
+            {download.isPending ? 'Making the file...' : 'Download CSV'}
+          </Button>
+        }
+      />
+
+      <div className="flex flex-wrap items-center gap-2">
+        <Select value={period} onValueChange={change(setPeriod)}>
+          <SelectTrigger aria-label="Period" className="max-sm:flex-1">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            {PERIODS.map((p) => (
+              <SelectItem key={p.value} value={p.value}>
+                {p.label}
+              </SelectItem>
+            ))}
+            <SelectItem value="dates">Pick dates</SelectItem>
+          </SelectContent>
+        </Select>
+        {branches.length > 1 && (
+          <Select value={branch} onValueChange={change(setBranch)}>
+            <SelectTrigger aria-label="Branch" className="max-sm:flex-1">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All branches</SelectItem>
+              {branches.map((b) => (
+                <SelectItem key={b.id} value={b.id}>
+                  {b.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+        <Select value={status} onValueChange={change(setStatus)}>
+          <SelectTrigger aria-label="Show" className="max-sm:flex-1">
+            <SelectValue />
+          </SelectTrigger>
+          <SelectContent>
+            <SelectItem value="all">All walk-ins</SelectItem>
+            <SelectItem value="RECORDED">Counted</SelectItem>
+            <SelectItem value="VOIDED">Voided</SelectItem>
+          </SelectContent>
+        </Select>
+        {period === 'dates' && (
+          <div className="flex w-full items-center gap-2">
+            <Input
+              type="date"
+              aria-label="From"
+              className="sm:w-44"
+              value={dates.from ?? ''}
+              max={dates.to}
+              onChange={(e) => change(setDates)({ ...dates, from: e.target.value || undefined })}
+            />
+            <span className="text-sm text-muted-foreground">to</span>
+            <Input
+              type="date"
+              aria-label="To"
+              className="sm:w-44"
+              value={dates.to ?? ''}
+              min={dates.from}
+              onChange={(e) => change(setDates)({ ...dates, to: e.target.value || undefined })}
+            />
+          </div>
+        )}
+      </div>
+
+      <dl className="grid grid-cols-2 gap-3">
+        <Figure
+          label="Walk-ins"
+          value={summary ? summary.recordedCount.toLocaleString() : '—'}
+          note={summary?.voidedCount ? `${summary.voidedCount} voided` : undefined}
+        />
+        <Figure
+          label="Paid"
+          value={summary ? peso(summary.recordedAmountTotal) : '—'}
+          note={summary?.voidedCount ? `${peso(summary.voidedAmountTotal)} voided` : undefined}
+        />
+      </dl>
+
+      {isLoading ? (
+        <p className="text-muted-foreground">Loading...</p>
+      ) : isError ? (
+        <div className="space-y-3">
+          <p className="text-destructive">Could not load the walk-ins.</p>
+          <Button variant="outline" onClick={() => refetch()}>
+            Try again
+          </Button>
         </div>
-        <Button onClick={handleExport} disabled={exporting}>
-          <Download className="mr-2 h-4 w-4" />
-          {exporting ? 'Exporting...' : 'Export CSV'}
-        </Button>
-      </div>
-
-      {/* Filters */}
-      <Card>
-        <CardHeader>
-          <CardTitle className="text-lg">Filters</CardTitle>
-        </CardHeader>
-        <CardContent>
-           <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-             <div className="space-y-2">
-               <Label>Branch</Label>
-               <Select value={branchFilter} onValueChange={(value) => { setBranchFilter(value); setPage(1) }} disabled={isLoadingBranches}>
-                 <SelectTrigger>
-                   <SelectValue placeholder={isLoadingBranches ? "Loading branches..." : "Select branch"} />
-                 </SelectTrigger>
-                 <SelectContent>
-                   <SelectItem value="all">All Branches</SelectItem>
-                   {branches.map((branch: any) => (
-                     <SelectItem key={branch.id} value={branch.id}>
-                       {branch.name}
-                     </SelectItem>
-                   ))}
-                 </SelectContent>
-               </Select>
-             </div>
-
-             <div className="space-y-2">
-               <Label>Date Range</Label>
-               <div className="grid grid-cols-2 gap-2">
-                 <div>
-                   <Label htmlFor="date-from" className="text-sm">From</Label>
-                   <Input
-                     id="date-from"
-                     type="date"
-                     value={dateRange.from || ''}
-                     onChange={(e) => changeRange({ ...dateRange, from: e.target.value || undefined })}
-                   />
-                 </div>
-                 <div>
-                   <Label htmlFor="date-to" className="text-sm">To</Label>
-                   <Input
-                     id="date-to"
-                     type="date"
-                     value={dateRange.to || ''}
-                     onChange={(e) => changeRange({ ...dateRange, to: e.target.value || undefined })}
-                   />
-                 </div>
-               </div>
-               <div className="flex flex-wrap gap-2 mt-2">
-                 <Button variant="outline" size="sm" onClick={() => changeRange(presetRanges.today())}>
-                   Today
-                 </Button>
-                 <Button variant="outline" size="sm" onClick={() => changeRange(presetRanges.thisWeek())}>
-                   This Week
-                 </Button>
-                 <Button variant="outline" size="sm" onClick={() => changeRange(presetRanges.thisMonth())}>
-                   This Month
-                 </Button>
-                 <Button variant="outline" size="sm" onClick={() => changeRange(presetRanges.thisYear())}>
-                   This Year
-                 </Button>
-                 <Button variant="outline" size="sm" onClick={() => changeRange({})}>
-                   Clear
-                 </Button>
-               </div>
-             </div>
-
-            <div className="space-y-2">
-              <Label>Status</Label>
-              <Select value={statusFilter} onValueChange={(value) => { setStatusFilter(value); setPage(1) }}>
-                <SelectTrigger>
-                  <SelectValue placeholder="All statuses" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="all">All</SelectItem>
-                  <SelectItem value="RECORDED">Recorded</SelectItem>
-                  <SelectItem value="VOIDED">Voided</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="flex items-end">
-              <Button onClick={fetchEntries} className="w-full">
-                <Filter className="mr-2 h-4 w-4" />
-                Apply Filters
-              </Button>
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
-      {/* Summary Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Walk-ins
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{loadFailed ? '—' : summary.recordedCount}</div>
-            <p className="text-xs text-muted-foreground">
-              Recorded entries
-            </p>
-          </CardContent>
-        </Card>
-        
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Revenue
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{loadFailed ? '—' : `₱${summary.recordedAmountTotal.toLocaleString()}`}</div>
-            <p className="text-xs text-muted-foreground">
-              Total recorded amount
-            </p>
-          </CardContent>
-        </Card>
-        
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Voided
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{loadFailed ? '—' : summary.voidedCount}</div>
-            <p className="text-xs text-muted-foreground">
-              Voided entries
-            </p>
-          </CardContent>
-        </Card>
-        
-        <Card>
-          <CardHeader className="pb-2">
-            <CardTitle className="text-sm font-medium text-muted-foreground">
-              Voided Amount
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <div className="text-2xl font-bold">{loadFailed ? '—' : `₱${summary.voidedAmountTotal.toLocaleString()}`}</div>
-            <p className="text-xs text-muted-foreground">
-              Total voided amount
-            </p>
-          </CardContent>
-        </Card>
-      </div>
-
-      {/* Entries Table */}
-      <Card>
-        <CardHeader>
-          <CardTitle>Daily Entries</CardTitle>
-          <CardDescription>
-            {loadFailed ? 'Not loaded' : `${total.toLocaleString()} entries found`}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {loading ? (
-            <div className="flex items-center justify-center h-64">
-              <div className="animate-spin rounded-full h-8 w-8 border-b-2 border-gray-900"></div>
-            </div>
-          ) : loadFailed ? (
-            <div className="text-center py-12 space-y-3">
-              <p className="text-muted-foreground">Couldn&apos;t load the walk-ins.</p>
-              <Button variant="outline" onClick={fetchEntries}>Try again</Button>
-            </div>
-          ) : entries.length === 0 ? (
-            <div className="text-center py-12">
-              <p className="text-muted-foreground">No entries found for the selected filters</p>
-            </div>
-          ) : (
-            <div className="rounded-md border">
-              <Table>
-                <TableHeader>
-                  <TableRow>
-                    <TableHead>Date & Time</TableHead>
-                    <TableHead>Card UID</TableHead>
-                    <TableHead>Amount</TableHead>
-                    <TableHead>Status</TableHead>
-                    <TableHead>Actions</TableHead>
-                  </TableRow>
-                </TableHeader>
-                <TableBody>
-                  {entries.map((entry) => (
-                    <TableRow key={entry.id}>
-                      <TableCell>
-                        <div className="font-medium">{manilaDate(entry.occurredAt)}</div>
-                        <div className="text-sm text-muted-foreground">
-                          {manilaTime(entry.occurredAt)}
-                        </div>
-                      </TableCell>
-                      <TableCell className="font-mono">{entry.cardUid}</TableCell>
-                      <TableCell>₱{entry.amount.toLocaleString()}</TableCell>
-                      <TableCell>
-                        <Badge variant={entry.status === 'RECORDED' ? 'default' : 'destructive'}>
-                          {entry.status === 'RECORDED' ? (
-                            <>
-                              <Check className="mr-1 h-3 w-3" />
-                              Recorded
-                            </>
-                          ) : (
-                            <>
-                              <X className="mr-1 h-3 w-3" />
-                              Voided
-                            </>
-                          )}
-                        </Badge>
-                        {entry.voidReason && (
-                          <div className="text-xs text-muted-foreground mt-1">
-                            {entry.voidReason}
-                          </div>
-                        )}
-                      </TableCell>
-                      <TableCell>
-                        {entry.status === 'RECORDED' ? (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setSelectedEntry(entry)
-                              setVoidReason('')
-                              setShowVoidDialog(true)
-                            }}
-                          >
-                            Void
-                          </Button>
-                        ) : (
-                          <Button
-                            variant="outline"
-                            size="sm"
-                            onClick={() => {
-                              setSelectedEntry(entry)
-                              setVoidReason('')
-                              setShowUnvoidDialog(true)
-                            }}
-                          >
-                            Unvoid
-                          </Button>
-                        )}
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </div>
-          )}
-          {!loading && !loadFailed && totalPages > 1 && (
-            <div className="flex items-center justify-between pt-4">
-              <Button variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage(page - 1)}>
-                Previous
-              </Button>
-              <span className="text-sm text-muted-foreground">Page {page} of {totalPages}</span>
-              <Button variant="outline" size="sm" disabled={page >= totalPages} onClick={() => setPage(page + 1)}>
-                Next
-              </Button>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      {/* Void Dialog */}
-      <Dialog open={showVoidDialog} onOpenChange={setShowVoidDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Void Entry</DialogTitle>
-            <DialogDescription>
-              It will no longer count as a sale.
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            {selectedEntry && (
-              <div className="space-y-2">
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <Label className="text-sm">Date</Label>
-                    <div className="text-sm">{manilaDate(selectedEntry.occurredAt)} {manilaTime(selectedEntry.occurredAt)}</div>
-                  </div>
-                  <div>
-                    <Label className="text-sm">Amount</Label>
-                    <div className="text-sm">₱{selectedEntry.amount.toLocaleString()}</div>
-                  </div>
-                  <div>
-                    <Label className="text-sm">Card UID</Label>
-                    <div className="text-sm font-mono">{selectedEntry.cardUid}</div>
-                  </div>
-                </div>
+      ) : !data?.entries.length ? (
+        <p className="text-muted-foreground">No walk-ins here.</p>
+      ) : (
+        <ul className="divide-y rounded-xl border bg-card">
+          {data.entries.map((e) => (
+            <li key={e.id} className="flex items-center gap-3 px-4 py-2">
+              <div className="min-w-0 flex-1">
+                <p className="font-semibold">
+                  {manilaTime(e.occurredAt)}{' '}
+                  <span className="font-normal text-muted-foreground">{manilaDate(e.occurredAt)}</span>
+                </p>
+                <p className="break-words text-sm text-muted-foreground">
+                  Card {e.cardUid}
+                  {branches.length > 1 && e.gym?.name ? ` · ${e.gym.name}` : ''}
+                </p>
+                {e.status === 'VOIDED' && (
+                  <p className="break-words text-sm text-destructive">Voided{e.voidReason ? `: ${e.voidReason}` : ''}</p>
+                )}
               </div>
-            )}
-            <div className="space-y-2">
-              <Label htmlFor="reason">Reason</Label>
-              <Textarea
-                id="reason"
-                placeholder="Why is it being voided?"
-                value={voidReason}
-                onChange={(e) => setVoidReason(e.target.value)}
-              />
+              <p className={`font-semibold tabular-nums ${e.status === 'VOIDED' ? 'text-muted-foreground line-through' : ''}`}>
+                {peso(e.amount)}
+              </p>
+              <Button variant="ghost" onClick={() => setChanging(e)}>
+                {e.status === 'RECORDED' ? 'Void' : 'Undo void'}
+              </Button>
+            </li>
+          ))}
+        </ul>
+      )}
+      <Pager page={page} pageSize={PAGE_SIZE} total={data?.pagination.total ?? 0} onChange={setPage} />
+
+      <Dialog open={!!changing} onOpenChange={(open) => !open && close()}>
+        <DialogContent>
+          <form
+            className="space-y-4"
+            onSubmit={(e) => {
+              e.preventDefault()
+              if (changing && (!voiding || reason.trim())) save.mutate(changing)
+            }}
+          >
+            <DialogHeader>
+              <DialogTitle>{voiding ? 'Void this walk-in?' : 'Count this walk-in again?'}</DialogTitle>
+              <DialogDescription>
+                {changing && `${peso(changing.amount)}, ${manilaDate(changing.occurredAt)} at ${manilaTime(changing.occurredAt)}. `}
+                {voiding ? 'It will no longer count as a sale.' : 'It will count as a sale again.'}
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-1.5">
+              <Label htmlFor="void-reason">{voiding ? 'Why?' : 'Why? (optional)'}</Label>
+              <Input id="void-reason" value={reason} onChange={(e) => setReason(e.target.value)} />
             </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowVoidDialog(false)}>
-              Cancel
-            </Button>
-            <Button variant="destructive" onClick={handleVoid} disabled={saving || !voidReason.trim()}>
-              Void Entry
-            </Button>
-          </DialogFooter>
+            <DialogFooter>
+              <Button type="button" variant="ghost" onClick={close}>
+                Go back
+              </Button>
+              <Button
+                type="submit"
+                variant={voiding ? 'destructive' : 'default'}
+                disabled={save.isPending || (voiding && !reason.trim())}
+              >
+                {voiding ? 'Void' : 'Count again'}
+              </Button>
+            </DialogFooter>
+          </form>
         </DialogContent>
       </Dialog>
+    </div>
+  )
+}
 
-      {/* Unvoid Dialog */}
-      <Dialog open={showUnvoidDialog} onOpenChange={setShowUnvoidDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Unvoid Entry</DialogTitle>
-            <DialogDescription>
-              Are you sure you want to restore this entry?
-            </DialogDescription>
-          </DialogHeader>
-          <div className="space-y-4">
-            {selectedEntry && (
-              <div className="space-y-2">
-                <div className="grid grid-cols-2 gap-2">
-                  <div>
-                    <Label className="text-sm">Date</Label>
-                    <div className="text-sm">{manilaDate(selectedEntry.occurredAt)} {manilaTime(selectedEntry.occurredAt)}</div>
-                  </div>
-                  <div>
-                    <Label className="text-sm">Amount</Label>
-                    <div className="text-sm">₱{selectedEntry.amount.toLocaleString()}</div>
-                  </div>
-                  <div>
-                    <Label className="text-sm">Card UID</Label>
-                    <div className="text-sm font-mono">{selectedEntry.cardUid}</div>
-                  </div>
-                  {selectedEntry.voidReason && (
-                    <div className="col-span-2">
-                      <Label className="text-sm">Void Reason</Label>
-                      <div className="text-sm text-muted-foreground">{selectedEntry.voidReason}</div>
-                    </div>
-                  )}
-                </div>
-              </div>
-            )}
-            <div className="space-y-2">
-              <Label htmlFor="unvoid-reason">Reason (optional)</Label>
-              <Textarea
-                id="unvoid-reason"
-                placeholder="Enter reason for unvoiding..."
-                value={voidReason}
-                onChange={(e) => setVoidReason(e.target.value)}
-              />
-            </div>
-          </div>
-          <DialogFooter>
-            <Button variant="outline" onClick={() => setShowUnvoidDialog(false)}>
-              Cancel
-            </Button>
-            <Button onClick={handleUnvoid} disabled={saving}>
-              Unvoid Entry
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
+function Figure({ label, value, note }: { label: string; value: string; note?: string }) {
+  return (
+    <div className="rounded-xl border bg-card p-4">
+      <dt className="text-sm text-muted-foreground">{label}</dt>
+      <dd className="text-2xl font-bold tabular-nums">{value}</dd>
+      {note && <dd className="text-sm text-muted-foreground">{note}</dd>}
     </div>
   )
 }

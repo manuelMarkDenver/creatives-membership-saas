@@ -2,9 +2,7 @@
 
 import Link from 'next/link'
 import { useQuery } from '@tanstack/react-query'
-import { AlertTriangle, CalendarRange, Clock, DoorOpen } from 'lucide-react'
 import { apiClient } from '@/lib/api/client'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import type { PlaceConfig } from '@/lib/place-types'
 
@@ -56,63 +54,54 @@ const nameOf = (p: Person) => (p.nickname ? `${p.name} (${p.nickname})` : p.name
 interface WidgetProps {
   data: PresenceDashboard | undefined
   isLoading: boolean
+  isError: boolean
   place: PlaceConfig
 }
 
-function Shell({
-  icon: Icon,
-  title,
-  description,
-  children,
-  isLoading,
-  empty,
-}: {
-  icon: React.ComponentType<{ className?: string }>
+function Shell(props: {
   title: string
   description?: React.ReactNode
   children: React.ReactNode
   isLoading: boolean
+  isError: boolean
   empty: string | null
 }) {
   return (
-    <Card className="border-2 shadow-md">
-      <CardHeader className="pb-3">
-        <CardTitle className="flex items-center gap-2 text-lg">
-          <Icon className="h-5 w-5 text-blue-500" />
-          {title}
-        </CardTitle>
-        {description && <CardDescription>{description}</CardDescription>}
-      </CardHeader>
-      <CardContent>
-        {isLoading ? (
-          <div className="h-16 animate-pulse rounded bg-gray-100 dark:bg-gray-800" />
-        ) : empty ? (
-          <p className="text-sm text-muted-foreground">{empty}</p>
-        ) : (
-          children
-        )}
-      </CardContent>
-    </Card>
+    <section className="space-y-3">
+      <div>
+        <h2 className="text-lg font-semibold">{props.title}</h2>
+        {props.description && <p className="text-sm text-muted-foreground">{props.description}</p>}
+      </div>
+      {props.isLoading ? (
+        <p className="text-muted-foreground">Loading...</p>
+      ) : props.isError ? (
+        <p className="text-destructive">Could not load this. Refresh the page to try again.</p>
+      ) : props.empty ? (
+        <p className="text-muted-foreground">{props.empty}</p>
+      ) : (
+        <div className="overflow-x-auto rounded-xl border bg-card px-4 py-1">{props.children}</div>
+      )}
+    </section>
   )
 }
 
 /** Who is in right now, and what they are doing (their open activity). */
-export function InNowWidget({ data, isLoading, place }: WidgetProps) {
+export function InNowWidget({ data, isLoading, isError, place }: WidgetProps) {
   const rows = data?.inNow ?? []
   const inWord = data?.labels.in ?? place.words.in
   return (
     <Shell
-      icon={DoorOpen}
       title={`${inWord} now`}
-      description={`${rows.length} ${rows.length === 1 ? place.words.person.toLowerCase() : place.words.people.toLowerCase()}`}
+      description={isLoading || isError ? undefined : `${rows.length} ${rows.length === 1 ? place.words.person.toLowerCase() : place.words.people.toLowerCase()}`}
       isLoading={isLoading}
+      isError={isError}
       empty={rows.length ? null : `Nobody is ${inWord.toLowerCase()} right now.`}
     >
       <ul className="divide-y">
         {rows.map((p) => (
-          <li key={p.memberId} className="flex items-center justify-between py-2 text-sm">
+          <li key={p.memberId} className="flex items-center justify-between gap-3 py-2.5">
             <span className="font-medium">{nameOf(p)}</span>
-            <span className="flex items-center gap-2 text-muted-foreground">
+            <span className="flex flex-wrap items-center justify-end gap-2 text-sm text-muted-foreground">
               {p.activity && (
                 <Badge variant="secondary">
                   {p.activity.name} since {time(p.activity.since)}
@@ -128,16 +117,16 @@ export function InNowWidget({ data, isLoading, place }: WidgetProps) {
 }
 
 /** Today's first in and last out per person. */
-export function TodayWidget({ data, isLoading, place }: WidgetProps) {
+export function TodayWidget({ data, isLoading, isError, place }: WidgetProps) {
   const rows = data?.today ?? []
   const inWord = data?.labels.in ?? place.words.in
   const outWord = data?.labels.out ?? place.words.out
   return (
     <Shell
-      icon={Clock}
       title="Today"
       description={data ? day(data.date) : undefined}
       isLoading={isLoading}
+      isError={isError}
       empty={rows.length ? null : 'No taps yet today.'}
     >
       <table className="w-full text-sm">
@@ -152,10 +141,10 @@ export function TodayWidget({ data, isLoading, place }: WidgetProps) {
         <tbody>
           {rows.map((p) => (
             <tr key={p.memberId} className="border-t">
-              <td className="py-1.5">{nameOf(p)}</td>
-              <td className="py-1.5">{time(p.firstIn)}</td>
-              <td className="py-1.5">{p.isIn ? <Badge variant="outline">{inWord}</Badge> : time(p.lastOut)}</td>
-              <td className="py-1.5 text-right">{duration(p.totalSeconds)}</td>
+              <td className="py-2.5 pr-3">{nameOf(p)}</td>
+              <td className="py-2.5 pr-3">{time(p.firstIn)}</td>
+              <td className="py-2.5 pr-3">{p.isIn ? <Badge variant="outline">{inWord}</Badge> : time(p.lastOut)}</td>
+              <td className="py-2.5 pr-3 text-right">{duration(p.totalSeconds)}</td>
             </tr>
           ))}
         </tbody>
@@ -165,21 +154,21 @@ export function TodayWidget({ data, isLoading, place }: WidgetProps) {
 }
 
 /** Hours per person this week (Monday to today, closed stints only). */
-export function WeekHoursWidget({ data, isLoading }: WidgetProps) {
+export function WeekHoursWidget({ data, isLoading, isError }: WidgetProps) {
   const rows = data?.week ?? []
   return (
     <Shell
-      icon={CalendarRange}
       title="This week's hours"
       description={data ? `${day(data.weekFrom)} to today` : undefined}
       isLoading={isLoading}
+      isError={isError}
       empty={rows.length ? null : 'No hours this week yet.'}
     >
       <ul className="divide-y">
         {rows.map((p) => (
-          <li key={p.memberId} className="flex items-center justify-between py-2 text-sm">
+          <li key={p.memberId} className="flex items-center justify-between gap-3 py-2.5">
             <span className="font-medium">{nameOf(p)}</span>
-            <span className="text-muted-foreground">
+            <span className="shrink-0 text-sm text-muted-foreground">
               {duration(p.totalSeconds)} · {p.days} {p.days === 1 ? 'day' : 'days'}
             </span>
           </li>
@@ -190,26 +179,26 @@ export function WeekHoursWidget({ data, isLoading }: WidgetProps) {
 }
 
 /** Earlier days that end on an IN, with a link to fix them on the Hours page. */
-export function MissingTapOutsWidget({ data, isLoading, place }: WidgetProps) {
+export function MissingTapOutsWidget({ data, isLoading, isError, place }: WidgetProps) {
   const rows = data?.missingTapOuts ?? []
   const outWord = (data?.labels.out ?? place.words.out).toLowerCase()
   return (
     <Shell
-      icon={AlertTriangle}
       title={`Missing tap ${outWord}s`}
       description="Last 7 days, not counting today"
       isLoading={isLoading}
+      isError={isError}
       empty={rows.length ? null : `Every day has its tap ${outWord}.`}
     >
       <ul className="divide-y">
         {rows.map((p) => (
-          <li key={`${p.memberId}|${p.date}`} className="flex items-center justify-between py-2 text-sm">
+          <li key={`${p.memberId}|${p.date}`} className="flex items-center justify-between gap-3 py-2.5">
             <span className="font-medium">{nameOf(p)}</span>
-            <span className="text-muted-foreground">{day(p.date)}</span>
+            <span className="shrink-0 text-sm text-muted-foreground">{day(p.date)}</span>
           </li>
         ))}
       </ul>
-      <Link href="/hours" className="mt-3 inline-block text-sm text-blue-600 underline hover:text-blue-800">
+      <Link href="/hours" className="inline-flex min-h-11 items-center font-semibold text-primary underline">
         Fix them on the Hours page
       </Link>
     </Shell>
