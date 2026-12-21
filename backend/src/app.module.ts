@@ -21,6 +21,7 @@ import { AccessModule } from './modules/access/access.module';
 import { SyncModule } from './modules/sync/sync.module';
 import { DailyModule } from './modules/daily/daily.module';
 import { ActivitiesModule } from './modules/activities/activities.module';
+import { DemoModule } from './modules/demo/demo.module';
 
 @Module({
   imports: [
@@ -45,6 +46,7 @@ import { ActivitiesModule } from './modules/activities/activities.module';
     SyncModule,
     DailyModule,
     ActivitiesModule,
+    DemoModule,
   ],
   controllers: [AppController],
   providers: [AppService],
