@@ -7,6 +7,8 @@ import { RBACGuard, RequiredRoles } from '../../core/guard/rbac.guard';
 import { CreateHoursCorrectionsDto, GetHoursQueryDto } from './dto/hours.dto';
 import { HoursCorrectionsService } from './hours-corrections.service';
 import { HoursService } from './hours.service';
+import { localDateOf } from './hours-report';
+import { buildPresenceDashboard, presenceRange } from './presence-dashboard';
 
 /**
  * Hours per person per day, built from successful card taps (ACCESS_ALLOW).
@@ -31,10 +33,32 @@ export class HoursController {
     );
   }
 
+  /**
+   * Dashboard for places that track who is in (office, home...): in now with their activity,
+   * today's first in / last out, this week's hours and missing tap outs. Same data and
+   * corrections as the Hours page; managers see only their branches.
+   */
+  @Get('dashboard')
+  @RequiredRoles(Role.OWNER, Role.MANAGER)
+  async getDashboard(
+    @Query('branchId') branchId: string | undefined,
+    @GetUser() user: User,
+  ) {
+    const today = localDateOf(new Date());
+    const report = await this.hoursService.getHours(
+      { id: user.id, role: user.role, tenantId: user.tenantId },
+      { ...presenceRange(today), branchId },
+    );
+    return buildPresenceDashboard(report, today);
+  }
+
   /** Saves 1-4 corrections for one person's day, with one required reason. All or nothing. */
   @Post('corrections')
   @RequiredRoles(Role.OWNER, Role.MANAGER)
-  async createCorrections(@Body() body: CreateHoursCorrectionsDto, @GetUser() user: User) {
+  async createCorrections(
+    @Body() body: CreateHoursCorrectionsDto,
+    @GetUser() user: User,
+  ) {
     return {
       corrections: await this.corrections.create(
         { id: user.id, role: user.role, tenantId: user.tenantId },
