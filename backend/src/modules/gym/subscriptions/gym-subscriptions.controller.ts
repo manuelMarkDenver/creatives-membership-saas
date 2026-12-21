@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Controller,
   Get,
   Post,
@@ -25,6 +26,13 @@ interface RequestWithUser extends Request {
     lastName?: string;
   };
   headers: Request['headers'];
+}
+
+/** A text the user must fill in. */
+function requiredReason(reason: unknown): string {
+  const text = typeof reason === 'string' ? reason.trim().slice(0, 200) : '';
+  if (!text) throw new BadRequestException('Give a reason.');
+  return text;
 }
 
 @Controller('gym/subscriptions')
@@ -232,5 +240,83 @@ export class GymSubscriptionsController {
       cancelDto.cancellationReason,
       cancelDto.cancellationNotes,
     );
+  }
+
+  @Post(':memberId/payments/:paymentId/void')
+  @RequiredRoles(Role.OWNER, Role.MANAGER)
+  voidPayment(
+    @Param('memberId') memberId: string,
+    @Param('paymentId') paymentId: string,
+    @Body() body: { reason?: string },
+    @Req() req: RequestWithUser,
+  ) {
+    const { tenantId, userId } = this.who(req);
+    return this.gymSubscriptionsService.voidPayment(
+      memberId,
+      tenantId,
+      paymentId,
+      requiredReason(body?.reason),
+      userId,
+    );
+  }
+
+  @Post(':memberId/payments/:paymentId/correct')
+  @RequiredRoles(Role.OWNER, Role.MANAGER)
+  correctPayment(
+    @Param('memberId') memberId: string,
+    @Param('paymentId') paymentId: string,
+    @Body() body: { amount?: number; reason?: string },
+    @Req() req: RequestWithUser,
+  ) {
+    const { tenantId, userId } = this.who(req);
+    const amount = body?.amount;
+    if (
+      typeof amount !== 'number' ||
+      !Number.isFinite(amount) ||
+      amount < 0 ||
+      amount > 1_000_000
+    ) {
+      throw new BadRequestException('amount must be between 0 and 1,000,000');
+    }
+    return this.gymSubscriptionsService.correctPayment(
+      memberId,
+      tenantId,
+      paymentId,
+      Math.round(amount * 100) / 100,
+      requiredReason(body.reason),
+      userId,
+    );
+  }
+
+  @Post(':memberId/freeze')
+  @RequiredRoles(Role.OWNER, Role.MANAGER)
+  freeze(
+    @Param('memberId') memberId: string,
+    @Body() body: { reason?: string },
+    @Req() req: RequestWithUser,
+  ) {
+    const { tenantId, userId } = this.who(req);
+    const notes =
+      typeof body?.reason === 'string'
+        ? body.reason.trim().slice(0, 200) || undefined
+        : undefined;
+    return this.gymSubscriptionsService.freeze(memberId, tenantId, userId, notes);
+  }
+
+  @Post(':memberId/unfreeze')
+  @RequiredRoles(Role.OWNER, Role.MANAGER)
+  unfreeze(@Param('memberId') memberId: string, @Req() req: RequestWithUser) {
+    const { tenantId, userId } = this.who(req);
+    return this.gymSubscriptionsService.unfreeze(memberId, tenantId, userId);
+  }
+
+  private who(req: RequestWithUser) {
+    const tenantId =
+      req.user?.tenantId || (req.headers['x-tenant-id'] as string);
+    const userId = req.user?.id;
+    if (!tenantId || !userId) {
+      throw new BadRequestException('Pick a place first.');
+    }
+    return { tenantId, userId };
   }
 }

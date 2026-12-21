@@ -8,6 +8,8 @@ import { Test } from '@nestjs/testing';
 import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
+import { TapCooldownService } from '../src/modules/access/tap-cooldown.service';
+import { AccessService } from '../src/modules/access/access.service';
 import { PrismaService } from '../src/core/prisma/prisma.service';
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -54,10 +56,22 @@ describe('Gym sales (e2e)', () => {
         data: { tenantId, name: 'Monthly', price: 1200, duration: 30, type: 'MONTHLY' },
       })
     ).id;
-    const call = (method: 'get' | 'post' | 'patch', path: string) =>
+    const as = (who: string) => (method: 'get' | 'post' | 'patch' | 'put', path: string) =>
       request(app.getHttpServer())
         [method](`/api/v1${path}`)
-        .set({ 'x-bypass-auth': 'true', 'x-bypass-user': email, 'x-tenant-id': tenantId });
+        .set({ 'x-bypass-auth': 'true', 'x-bypass-user': who, 'x-tenant-id': tenantId });
+    const call = as(email);
+    /** Someone else who works here. */
+    async function worker(role: 'MANAGER' | 'STAFF') {
+      const workerEmail = `${role.toLowerCase()}-${randomUUID()}@example.test`;
+      const user = await prisma.user.create({
+        data: { firstName: 'W', lastName: 'K', email: workerEmail, role, tenantId },
+      });
+      await prisma.gymUserBranch.create({
+        data: { userId: user.id, branchId: main, tenantId, accessLevel: 'FULL_ACCESS', isPrimary: true },
+      });
+      return as(workerEmail);
+    }
     async function member(endOffset: number, branchId = main) {
       const { id } = await prisma.user.create({
         data: { firstName: 'Mem', lastName: 'Ber', role: 'CLIENT', tenantId },
@@ -86,7 +100,7 @@ describe('Gym sales (e2e)', () => {
     };
     const walkIn = (branchId: string, amount: number, occurredAt: Date) =>
       prisma.dailyEntry.create({ data: { gymId: branchId, cardUid: randomUUID(), amount, occurredAt } });
-    return { tenantId, main, north, planId, call, member, pass, pay, walkIn };
+    return { tenantId, main, north, planId, call, worker, member, pass, pay, walkIn };
   }
 
   it('counts each member once at a branch, and not once removed', async () => {
@@ -137,7 +151,8 @@ describe('Gym sales (e2e)', () => {
       await p.call('post', `${base}/${id}/${path}`).send({ reason: 'Came back' }).expect(201);
       const rows = await prisma.gymMemberSubscription.findMany({ where: { memberId: id }, orderBy: { createdAt: 'asc' } });
       expect(rows).toHaveLength(2);
-      expect(rows[0]).toEqual(cancelled);
+      // Only a note of where its days went: what tablets have a copy of stays.
+      expect(rows[0]).toEqual({ ...cancelled, usageData: { next: rows[1].id }, updatedAt: expect.any(Date) });
       expect(rows[1]).toMatchObject({ status: 'ACTIVE', startDate: day(0), endDate: day(12) });
       expect(Number(rows[1].price)).toBe(0);
     });
@@ -194,7 +209,165 @@ describe('Gym sales (e2e)', () => {
     expect(JSON.stringify(soon.body)).not.toContain(renewed);
   });
 
+  describe('changing what was sold', () => {
+    const sell = async (p: any, id: string, sale: object) => {
+      await p.call('post', `/gym/members/${id}/renew-membership`).send(sale).expect(201);
+      return prisma.customerTransaction.findFirstOrThrow({
+        where: { customerId: id },
+        orderBy: { createdAt: 'desc' },
+      });
+    };
+    const goodUntil = async (id: string) =>
+      (
+        await prisma.gymMemberSubscription.findFirst({
+          where: { memberId: id, status: 'ACTIVE' },
+          orderBy: { endDate: 'desc' },
+        })
+      )?.endDate;
+    const payment = (id: string, t: { id: string }, what: string) => `/gym/subscriptions/${id}/payments/${t.id}/${what}`;
+    const actions = async (id: string) =>
+      (await prisma.memberAuditLog.findMany({ where: { memberId: id }, orderBy: { createdAt: 'asc' } })).map((a) => a.action);
+
+    it('sells a plan for its price, or for the amount given', async () => {
+      const p = await place();
+      const id = await p.member(5);
+      expect(Number((await sell(p, id, { planId: p.planId })).amount)).toBe(1200);
+      expect(Number((await sell(p, id, { planId: p.planId, amount: 1000 })).amount)).toBe(1000);
+      expect(await goodUntil(id)).toEqual(day(65));
+      const list = (await p.call('get', `/gym/subscriptions/${id}/transactions`).expect(200)).body;
+      expect(list.map((t: any) => t.gymMemberSubscription.gymMembershipPlan.name)).toEqual(['Monthly', 'Monthly']);
+    });
+
+    it('voids the first of two sales: the second moves up, and only its money counts', async () => {
+      const p = await place();
+      const id = await p.member(5);
+      const first = await sell(p, id, { planId: p.planId });
+      await sell(p, id, { days: 10, amount: 500 });
+      expect(await goodUntil(id)).toEqual(day(45));
+
+      await p.call('post', payment(id, first, 'void')).send({}).expect(400);
+      await p.call('post', payment(id, first, 'void')).send({ reason: 'Wrong person' }).expect(201);
+      expect(await goodUntil(id)).toEqual(day(15));
+      await p.call('post', payment(id, first, 'void')).send({ reason: 'Again' }).expect(409);
+      const list = (await p.call('get', `/gym/subscriptions/${id}/transactions`).expect(200)).body;
+      expect(list.map((t: any) => [Number(t.amount), t.status, t.notes])).toEqual([
+        [500, 'COMPLETED', null],
+        [1200, 'CANCELLED', 'Wrong person'],
+      ]);
+      const money = await p.call('get', '/gym/analytics/revenue-metrics?period=today').expect(200);
+      expect(money.body.totalRevenue).toBe(500);
+      expect(await actions(id)).toContain('PAYMENT_REFUNDED');
+    });
+
+    it('voids both sales, in either order, and leaves the pass as it was', async () => {
+      for (const order of [[0, 1], [1, 0]]) {
+        const p = await place();
+        const id = await p.member(5);
+        const sales = [await sell(p, id, { planId: p.planId }), await sell(p, id, { days: 10, amount: 500 })];
+        for (const i of order) await p.call('post', payment(id, sales[i], 'void')).send({ reason: 'Mistake' }).expect(201);
+        expect(await goodUntil(id)).toEqual(day(5));
+      }
+    });
+
+    it('corrects an amount and keeps the days', async () => {
+      const p = await place();
+      const id = await p.member(5);
+      const t = await sell(p, id, { planId: p.planId });
+      const correct = (body: object) => p.call('post', payment(id, t, 'correct')).send(body);
+      await correct({ amount: 1000 }).expect(400);
+      await correct({ amount: -1, reason: 'Typo' }).expect(400);
+      await correct({ amount: '1000', reason: 'Typo' }).expect(400);
+      await correct({ amount: 1200, reason: 'Typo' }).expect(400);
+      await correct({ amount: 1000, reason: 'Typo' }).expect(201);
+      expect(await goodUntil(id)).toEqual(day(35));
+      const money = await p.call('get', '/gym/analytics/revenue-metrics?period=today').expect(200);
+      expect(money.body.totalRevenue).toBe(1000);
+      const row = await prisma.customerTransaction.findUniqueOrThrow({ where: { id: t.id } });
+      expect((row.metadata as any).corrections).toMatchObject([{ from: 1200, to: 1000, reason: 'Typo' }]);
+    });
+
+    it('freezes a pass, keeps its days, and gives them back', async () => {
+      const p = await place();
+      const id = await p.member(12);
+      const act = (what: string) => p.call('post', `/gym/subscriptions/${id}/${what}`).send({});
+      await act('unfreeze').expect(400);
+      expect((await act('freeze').expect(201)).body.days).toBe(12);
+      await act('freeze').expect(400);
+      expect(await goodUntil(id)).toBeUndefined();
+      const now = (await p.call('get', `/gym/subscriptions/${id}`).expect(200)).body;
+      expect(now).toMatchObject({ status: 'CANCELLED', frozenDays: 12 });
+
+      // Ten days go by.
+      const ago = (offset: number) => new Date(at(offset, 12));
+      await prisma.gymMemberSubscription.updateMany({
+        where: { memberId: id },
+        data: { cancelledAt: ago(-10), endDate: day(2) },
+      });
+      await act('unfreeze').expect(201);
+      expect(await goodUntil(id)).toEqual(day(12));
+      expect(await actions(id)).toEqual(['SUBSCRIPTION_SUSPENDED', 'SUBSCRIPTION_RESUMED']);
+    });
+
+    it('starts a frozen pass again when days are sold, and refuses to reactivate it', async () => {
+      const p = await place();
+      const id = await p.member(12);
+      await p.call('post', `/gym/subscriptions/${id}/freeze`).send({}).expect(201);
+      await p.call('post', `/gym/members/${id}/activate`).send({ reason: 'Back' }).expect(400);
+      const t = await sell(p, id, { planId: p.planId });
+      expect(await goodUntil(id)).toEqual(day(42));
+      await p.call('post', payment(id, t, 'void')).send({ reason: 'Mistake' }).expect(201);
+      expect(await goodUntil(id)).toEqual(day(12));
+    });
+
+    it('is for the owner and managers of this place only', async () => {
+      const p = await place();
+      const id = await p.member(12);
+      const t = await sell(p, id, { planId: p.planId });
+      const staff = await p.worker('STAFF');
+      const other = await place();
+      const paths: [string, object][] = [
+        [payment(id, t, 'void'), { reason: 'x' }],
+        [payment(id, t, 'correct'), { reason: 'x', amount: 1 }],
+        [`/gym/subscriptions/${id}/freeze`, {}],
+        [`/gym/subscriptions/${id}/unfreeze`, {}],
+      ];
+      for (const [path, body] of paths) {
+        await staff('post', path).send(body).expect(403);
+        await other.call('post', path).send(body).expect(404);
+      }
+      const elsewhere = await p.member(5); // a payment of someone else
+      await p.call('post', payment(elsewhere, t, 'void')).send({ reason: 'x' }).expect(404);
+      const manager = await p.worker('MANAGER');
+      await manager('post', payment(id, t, 'void')).send({ reason: 'Mistake' }).expect(201);
+    });
+  });
+
   describe('walk-ins', () => {
+    it('pays in, taps out free, and pays again on the next way in', async () => {
+      const p = await place();
+      await p.call('put', `/branches/${p.main}`).send({ dailyWalkInAmount: 80 }).expect(200);
+      const uid = randomUUID();
+      await prisma.card.create({ data: { uid, gymId: p.main, type: 'DAILY', active: true } });
+      const terminal = await prisma.terminal.create({
+        data: { gymId: p.main, name: 'Door', secretHash: 'x' },
+      });
+      // Straight to the rule: the tap cooldown (seconds) is not what is tested here.
+      const tap = async () => {
+        jest.spyOn(app.get(TapCooldownService, { strict: false }), 'isDuplicateAndRecordTap')
+          .mockResolvedValueOnce({ isDuplicate: false, cooldownMs: 0 });
+        return app.get(AccessService, { strict: false }).checkAccess(terminal.id, uid);
+      };
+      const minutesPass = () =>
+        prisma.dailyEntry.updateMany({ where: { cardUid: uid }, data: { occurredAt: new Date(Date.now() - 61_000) } });
+      expect(await tap()).toEqual({ result: 'DAILY_OK' });
+      expect(await tap()).toEqual({ result: 'IGNORED_DUPLICATE_TAP' });
+      await minutesPass();
+      expect(await tap()).toEqual({ result: 'DAILY_OK', walkOut: true });
+      expect(await tap()).toEqual({ result: 'DAILY_OK' });
+      const entries = await prisma.dailyEntry.findMany({ where: { cardUid: uid } });
+      expect(entries.map((e) => e.amount)).toEqual([80, 80]);
+    });
+
     it('filters by the Manila day they happened, not the day they were sent', async () => {
       const p = await place();
       await p.walkIn(p.main, 100, at(-3, 23.5));

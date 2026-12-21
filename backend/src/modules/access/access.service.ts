@@ -7,7 +7,12 @@ import { TapCooldownService } from './tap-cooldown.service';
 import { DailyRepository } from '../daily/repositories/daily.repository';
 import { currentPass } from '../gym/passes/pass-sales';
 import { endOfPassDate, isPassCurrent } from '../gym/passes/pass-dates';
+import { localDateOf, localDayStart } from './hours-report';
 import { ignoresExpiry } from '../place-types/place-types';
+
+/** A walk-in card tapped again this soon after paying is a double tap, not the way out. */
+const WALK_OUT_AFTER_MS = 60_000;
+const manilaDayStart = () => localDayStart(localDateOf(new Date()));
 
 @Injectable()
 export class AccessService {
@@ -384,13 +389,48 @@ export class AccessService {
         return { result: 'DENY_DISABLED' };
       }
 
+      // Paid in today and not out yet: this tap is the way out, free.
+      const paidIn = await this.prisma.dailyEntry.findFirst({
+        where: {
+          gymId,
+          cardUid,
+          status: 'RECORDED',
+          occurredAt: { gte: manilaDayStart() },
+        },
+        orderBy: { occurredAt: 'desc' },
+        select: { occurredAt: true },
+      });
+      const wentOut =
+        paidIn &&
+        (await this.prisma.event.findFirst({
+          where: {
+            gymId,
+            cardUid,
+            type: 'DAILY_WALK_OUT',
+            createdAt: { gte: paidIn.occurredAt },
+          },
+          select: { id: true },
+        }));
+      if (paidIn && !wentOut) {
+        if (Date.now() - paidIn.occurredAt.getTime() < WALK_OUT_AFTER_MS) {
+          return { result: 'IGNORED_DUPLICATE_TAP' };
+        }
+        await this.eventsService.logEvent({
+          gymId,
+          terminalId,
+          type: 'DAILY_WALK_OUT',
+          cardUid,
+        });
+        return { result: 'DAILY_OK', walkOut: true };
+      }
+
       // Get daily walk-in amount from branch
       const branch = await this.prisma.branch.findUnique({
         where: { id: gymId },
         select: { dailyWalkInAmount: true },
       });
 
-      const amount = branch?.dailyWalkInAmount || 100;
+      const amount = branch?.dailyWalkInAmount ?? 100;
 
       // Create DailyEntry
       await this.dailyRepository.create({

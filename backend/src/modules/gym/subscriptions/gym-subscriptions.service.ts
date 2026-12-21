@@ -2,13 +2,10 @@ import {
   Injectable,
   NotFoundException,
   BadRequestException,
+  ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../core/prisma/prisma.service';
-import {
-  GymMemberSubscriptionStatus,
-  TransactionType,
-  TransactionStatus,
-} from '@prisma/client';
+import type { MemberAuditAction, Prisma } from '@prisma/client';
 
 import {
   cancelPasses,
@@ -17,6 +14,16 @@ import {
   planOnSale,
   sellPass,
 } from '../passes/pass-sales';
+import {
+  FROZEN,
+  freezePass,
+  frozenDays,
+  frozenPass,
+  NOT_HIDDEN,
+  unfreezePass,
+  voidSale,
+  voidTransaction,
+} from '../passes/pass-changes';
 import { daysLeft } from '../passes/pass-dates';
 import {
   endingSoon,
@@ -34,10 +41,11 @@ export class GymSubscriptionsService {
    * Get gym member's current subscription (most recent)
    */
   async getCurrentSubscription(memberId: string, tenantId: string) {
-    return this.prisma.gymMemberSubscription.findFirst({
+    const pass = await this.prisma.gymMemberSubscription.findFirst({
       where: {
         memberId: memberId,
         tenantId,
+        AND: NOT_HIDDEN,
       },
       include: {
         gymMembershipPlan: true,
@@ -55,6 +63,10 @@ export class GymSubscriptionsService {
         createdAt: 'desc',
       },
     });
+    if (!pass) return null;
+    // Days waiting in a frozen pass, else null.
+    const frozen = pass.cancellationReason === FROZEN;
+    return { ...pass, frozenDays: frozen ? frozenDays(pass) : null };
   }
 
   /**
@@ -65,6 +77,7 @@ export class GymSubscriptionsService {
       where: {
         memberId: memberId,
         tenantId,
+        AND: NOT_HIDDEN,
       },
       include: {
         gymMembershipPlan: {
@@ -221,6 +234,148 @@ export class GymSubscriptionsService {
     };
   }
 
+  /** Takes a payment back, with the days it paid for. It stays on record as voided. */
+  async voidPayment(
+    memberId: string,
+    tenantId: string,
+    paymentId: string,
+    reason: string,
+    by: string,
+  ) {
+    await this.changeMember(memberId, tenantId, async (tx) => {
+      const payment = await this.completedPayment(tx, tenantId, memberId, paymentId);
+      if (payment.gymMemberSubscriptionId) {
+        await voidSale(tx, payment.gymMemberSubscriptionId, { reason, by });
+      } else {
+        await voidTransaction(tx, payment, { reason, by });
+      }
+      await this.log(tx, memberId, 'PAYMENT_REFUNDED', by, reason, {
+        paymentId,
+        amount: Number(payment.amount),
+      });
+    });
+    return { success: true, message: 'Payment voided' };
+  }
+
+  /** Corrects the amount of a payment. The days it paid for stay the same. */
+  async correctPayment(
+    memberId: string,
+    tenantId: string,
+    paymentId: string,
+    amount: number,
+    reason: string,
+    by: string,
+  ) {
+    await this.changeMember(memberId, tenantId, async (tx) => {
+      const payment = await this.completedPayment(tx, tenantId, memberId, paymentId);
+      const from = Number(payment.amount);
+      if (from === amount) {
+        throw new BadRequestException('That is already the amount.');
+      }
+      const meta = (payment.metadata as Prisma.JsonObject | null) ?? {};
+      const corrections = (meta.corrections as Prisma.JsonArray | undefined) ?? [];
+      const correction = { from, to: amount, reason, by, at: new Date().toISOString() };
+      await tx.customerTransaction.update({
+        where: { id: paymentId },
+        data: {
+          amount,
+          netAmount: amount,
+          metadata: { ...meta, corrections: [...corrections, correction] },
+        },
+      });
+      if (payment.gymMemberSubscriptionId) {
+        await tx.gymMemberSubscription.update({
+          where: { id: payment.gymMemberSubscriptionId },
+          data: { price: amount },
+        });
+      }
+      await this.log(tx, memberId, 'PROFILE_UPDATED', by, `Payment corrected: ${reason}`, {
+        paymentId,
+        from,
+        to: amount,
+      });
+    });
+    return { success: true, message: 'Amount corrected' };
+  }
+
+  /** Stops the pass and keeps the days left. */
+  async freeze(memberId: string, tenantId: string, by: string, notes?: string) {
+    const days = await this.changeMember(memberId, tenantId, async (tx) => {
+      const kept = await freezePass(tx, tenantId, memberId, notes);
+      await this.log(tx, memberId, 'SUBSCRIPTION_SUSPENDED', by, notes ?? 'Pass frozen', { days: kept });
+      return kept;
+    });
+    return { success: true, days, message: 'Pass frozen' };
+  }
+
+  /** Starts a frozen pass again today with the days it kept. */
+  async unfreeze(memberId: string, tenantId: string, by: string) {
+    const endDate = await this.changeMember(memberId, tenantId, async (tx) => {
+      if (!(await frozenPass(tx, tenantId, memberId))) {
+        throw new BadRequestException('Their pass is not frozen.');
+      }
+      const pass = await unfreezePass(tx, tenantId, memberId);
+      if (!pass) throw new BadRequestException('No days are left in this pass.');
+      await this.log(tx, memberId, 'SUBSCRIPTION_RESUMED', by, 'Pass unfrozen', {
+        endDate: dateText(pass.endDate),
+      });
+      return pass.endDate;
+    });
+    return { success: true, endDate, message: 'Pass unfrozen' };
+  }
+
+  /** Runs one change to a member of this place, alone. */
+  private async changeMember<T>(
+    memberId: string,
+    tenantId: string,
+    change: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    const member = await this.prisma.user.findFirst({
+      where: {
+        id: memberId,
+        tenantId,
+        role: 'CLIENT',
+        deletedAt: null,
+        gymMemberProfile: { deletedAt: null },
+      },
+      select: { id: true },
+    });
+    if (!member) throw new NotFoundException('Gym member not found');
+    return this.prisma.$transaction(async (tx) => {
+      await lockMember(tx, memberId);
+      return change(tx);
+    });
+  }
+
+  private async completedPayment(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    memberId: string,
+    id: string,
+  ) {
+    const payment = await tx.customerTransaction.findFirst({
+      where: { id, tenantId, customerId: memberId, businessType: 'gym' },
+    });
+    if (!payment) throw new NotFoundException('Payment not found');
+    if (payment.status !== 'COMPLETED') {
+      throw new ConflictException('This payment is already voided');
+    }
+    return payment;
+  }
+
+  private async log(
+    tx: Prisma.TransactionClient,
+    memberId: string,
+    action: MemberAuditAction,
+    performedBy: string,
+    reason: string,
+    metadata: Prisma.InputJsonObject,
+  ) {
+    await tx.memberAuditLog.create({
+      data: { memberId, action, performedBy, reason, metadata },
+    });
+  }
+
   /**
    * Get gym member transactions
    */
@@ -241,6 +396,9 @@ export class GymSubscriptionsService {
             firstName: true,
             lastName: true,
           },
+        },
+        gymMemberSubscription: {
+          select: { gymMembershipPlan: { select: { name: true } } },
         },
       },
     });
