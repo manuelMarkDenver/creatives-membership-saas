@@ -53,6 +53,7 @@ model Tenant {
   terminals                       Terminal[]
   users                           User[]
   activities                      Activity[]
+  eventCorrections                EventCorrection[]
 }
 
 model Branch {
@@ -77,6 +78,7 @@ model Branch {
   cards                  Card[]
   dailyEntries           DailyEntry[]
   events                 Event[]
+  eventCorrections       EventCorrection[]
   primaryMemberProfiles  GymMemberProfile[]       @relation("PrimaryBranchProfiles")
   gymMemberSubscriptions GymMemberSubscription[]
   gymUserBranches        GymUserBranch[]
@@ -217,6 +219,8 @@ model User {
   deletedUsers              User[]                    @relation("UserDeletions")
   tenant                    Tenant?                   @relation(fields: [tenantId], references: [id])
   createdActivities         Activity[]                @relation("ActivityCreatedBy")
+  correctionsAbout          EventCorrection[]         @relation("EventCorrectionMember")
+  correctionsMade           EventCorrection[]         @relation("EventCorrectionCreatedBy")
 }
 
 model GymUserBranch {
@@ -611,7 +615,7 @@ model PendingMemberAssignment {
 }
 
 model Event {
-  id          String    @id @default(uuid())
+  id          String            @id @default(uuid())
   gymId       String
   terminalId  String?
   type        String
@@ -619,11 +623,12 @@ model Event {
   memberId    String?
   actorUserId String?
   meta        Json?
-  createdAt   DateTime  @default(now())
-  actor       User?     @relation("EventActors", fields: [actorUserId], references: [id])
-  gym         Branch    @relation(fields: [gymId], references: [id], onDelete: Cascade)
-  member      User?     @relation(fields: [memberId], references: [id])
-  terminal    Terminal? @relation(fields: [terminalId], references: [id])
+  createdAt   DateTime          @default(now())
+  actor       User?             @relation("EventActors", fields: [actorUserId], references: [id])
+  gym         Branch            @relation(fields: [gymId], references: [id], onDelete: Cascade)
+  member      User?             @relation(fields: [memberId], references: [id])
+  terminal    Terminal?         @relation(fields: [terminalId], references: [id])
+  corrections EventCorrection[]
 
   @@index([gymId, createdAt])
   @@index([type])
@@ -941,4 +946,55 @@ model Activity {
 enum ActivityKind {
   DEFAULT
   CUSTOM
+}
+
+/// A correction to a tap or activity event, made on the web (Hours page) by an owner or manager.
+/// The original Event is never changed: Hours applies these on top. Rows are never edited or deleted;
+/// the latest CHANGE / CANCEL on a target wins (a CHANGE after a CANCEL brings it back).
+/// A target is an original Event (targetEventId) or an event added by an ADD correction (targetCorrectionId).
+model EventCorrection {
+  id                 String                @id @default(uuid())
+  tenantId           String
+  /// Branch of the event (the target's, or where an ADD puts it).
+  branchId           String
+  /// The person whose hours these are.
+  memberId           String
+  /// Local day (YYYY-MM-DD, Asia/Manila) of the event. A correction never moves an event to another day.
+  date               String
+  action             EventCorrectionAction
+  kind               EventCorrectionKind
+  targetEventId      String?
+  targetCorrectionId String?
+  /// ADD of an activity start / end: which activity.
+  activityId         String?
+  /// Time before this correction (null for ADD, or when the target was cancelled).
+  oldAt              DateTime?
+  /// Time after it (null for CANCEL).
+  newAt              DateTime?
+  reason             String
+  createdById        String
+  createdAt          DateTime              @default(now())
+  tenant             Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  branch             Branch                @relation(fields: [branchId], references: [id], onDelete: Cascade)
+  member             User                  @relation("EventCorrectionMember", fields: [memberId], references: [id])
+  createdBy          User                  @relation("EventCorrectionCreatedBy", fields: [createdById], references: [id])
+  targetEvent        Event?                @relation(fields: [targetEventId], references: [id], onDelete: Cascade)
+  targetCorrection   EventCorrection?      @relation("EventCorrectionTarget", fields: [targetCorrectionId], references: [id], onDelete: Cascade)
+  corrections        EventCorrection[]     @relation("EventCorrectionTarget")
+
+  @@index([tenantId, date])
+  @@index([targetEventId])
+  @@index([targetCorrectionId])
+}
+
+enum EventCorrectionAction {
+  ADD
+  CHANGE
+  CANCEL
+}
+
+enum EventCorrectionKind {
+  TAP
+  ACTIVITY_START
+  ACTIVITY_END
 }
