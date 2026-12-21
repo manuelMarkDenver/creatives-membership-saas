@@ -20,6 +20,7 @@ import { EmailModule } from './core/email/email.module';
 import { AccessModule } from './modules/access/access.module';
 import { SyncModule } from './modules/sync/sync.module';
 import { DailyModule } from './modules/daily/daily.module';
+import { ActivitiesModule } from './modules/activities/activities.module';
 
 @Module({
   imports: [
@@ -43,6 +44,7 @@ import { DailyModule } from './modules/daily/daily.module';
     AccessModule,
     SyncModule,
     DailyModule,
+    ActivitiesModule,
   ],
   controllers: [AppController],
   providers: [AppService],

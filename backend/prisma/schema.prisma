@@ -52,6 +52,7 @@ model Tenant {
   platformRevenues                PlatformRevenue[]
   terminals                       Terminal[]
   users                           User[]
+  activities                      Activity[]
 }
 
 model Branch {
@@ -906,4 +907,20 @@ model TerminalPairingCode {
   createdAt  DateTime  @default(now())
 
   @@index([terminalId])
+}
+
+/// Something a person who is IN can switch to on the tablet (e.g. "Sleep", "Meeting").
+/// One list per tenant, shared by all its branches. Never deleted: archived ones stop showing
+/// on the tablet but keep their past time on the Hours page.
+model Activity {
+  id         String    @id @default(uuid())
+  tenantId   String
+  name       String
+  sortOrder  Int       @default(0)
+  archivedAt DateTime?
+  createdAt  DateTime  @default(now())
+  updatedAt  DateTime  @updatedAt
+  tenant     Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, sortOrder])
 }
