@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { Role } from '@prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
+import { defaultLabels } from '../activities/activity-defaults';
 import {
   buildHoursDays,
   HOURS_MAX_RANGE_DAYS,
@@ -32,8 +33,13 @@ export interface HoursReport {
   maxRangeDays: number;
   branches: { id: string; name: string }[];
   people: HoursPerson[];
-  /** Activities with time (or an open period) in these rows, in the place's order. Empty = no activity columns. */
-  activities: { id: string; name: string; archived: boolean }[];
+  /**
+   * Activities with time (or an open period) in these rows, in the place's order. Empty = no activity
+   * columns. Keyed by id; `code` is the stable slug. Removed ones still show (archived).
+   */
+  activities: { id: string; code: string | null; name: string; archived: boolean }[];
+  /** What the place calls a tap in / tap out (Settings → Activities → Defaults). "IN" / "OUT" by default. */
+  labels: { in: string; out: string };
   rows: HoursRow[];
 }
 
@@ -140,18 +146,24 @@ export class HoursService {
           orderBy: { createdAt: 'asc' },
         })
       : [];
+    // Removed ones included: their past time keeps showing under their (current) name.
     const catalog = activityRows.length
       ? await this.prisma.activity.findMany({
-          where: { tenantId },
+          where: { tenantId, kind: 'CUSTOM' },
           orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-          select: { id: true, name: true, archivedAt: true },
+          select: { id: true, code: true, name: true, archivedAt: true },
         })
       : [];
     const currentName = new Map(catalog.map((a) => [a.id, a.name]));
+    const idByCode = new Map(catalog.map((a) => [a.code, a.id]));
     const activityEvents: HoursActivityInput[] = [];
     for (const e of activityRows) {
       const meta = (e.meta ?? {}) as Record<string, unknown>;
-      const activityId = typeof meta.activityId === 'string' ? meta.activityId : null;
+      // Keyed by id, never by name. The code is the fallback (stable across renames).
+      const activityId =
+        (typeof meta.activityId === 'string' && currentName.has(meta.activityId) ? meta.activityId : null) ??
+        (typeof meta.activityCode === 'string' ? idByCode.get(meta.activityCode) : undefined) ??
+        (typeof meta.activityId === 'string' ? meta.activityId : null);
       if (!activityId) continue;
       activityEvents.push({
         memberId: e.memberId as string,
@@ -177,16 +189,22 @@ export class HoursService {
     const usedActivityIds = new Set(
       days.flatMap((d) => d.activityPeriods.map((p) => p.activityId)),
     );
-    const reportActivities = catalog
+    const reportActivities: HoursReport['activities'] = catalog
       .filter((a) => usedActivityIds.has(a.id))
-      .map((a) => ({ id: a.id, name: a.name, archived: !!a.archivedAt }));
+      .map((a) => ({
+        id: a.id,
+        code: a.code,
+        name: a.name,
+        archived: !!a.archivedAt,
+      }));
     for (const d of days) {
       for (const p of d.activityPeriods) {
         if (!reportActivities.some((a) => a.id === p.activityId)) {
-          reportActivities.push({ id: p.activityId, name: p.name, archived: true });
+          reportActivities.push({ id: p.activityId, code: null, name: p.name, archived: true });
         }
       }
     }
+    const labels = await defaultLabels(this.prisma, tenantId);
 
     // Tapped people who are no longer active members still get a row.
     const missing = days
@@ -231,6 +249,7 @@ export class HoursService {
         .map((p) => people.get(p.userId) as HoursPerson)
         .sort((a, b) => a.name.localeCompare(b.name)),
       activities: reportActivities,
+      labels,
       rows,
     };
   }
