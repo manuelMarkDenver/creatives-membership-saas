@@ -192,6 +192,17 @@ const NAVIGATION_ITEMS: NavigationItem[] = [
 ]
 
 /**
+ * The feature a page needs, from its address (the page itself or anything under it), or null when
+ * every place has it. The menu hides these pages; this also covers someone typing the address.
+ */
+export function featureForPath(pathname: string): FeatureKey | null {
+  for (const item of NAVIGATION_ITEMS) {
+    if (item.feature && (pathname === item.href || pathname.startsWith(item.href + '/'))) return item.feature
+  }
+  return null
+}
+
+/**
  * Menu for a role. With a place config, items whose feature the place doesn't have are hidden and
  * "Members" uses the place's word for its people.
  */

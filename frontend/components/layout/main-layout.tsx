@@ -1,7 +1,7 @@
 'use client'
 
 import { useState, useEffect } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, usePathname } from 'next/navigation'
 import { Button } from '@/components/ui/button'
 import { Avatar, AvatarFallback, AvatarImage } from '@/components/ui/avatar'
 import {
@@ -20,7 +20,7 @@ import Link from 'next/link'
 import { useProfile } from '@/lib/hooks/use-gym-users'
 import { useTenantContext } from '@/lib/providers/tenant-context'
 import { setTenantContext } from '@/lib/api'
-import { useRoleNavigation } from '@/lib/hooks/use-role-navigation'
+import { useRoleNavigation, featureForPath } from '@/lib/hooks/use-role-navigation'
 import { useSubscriptionStatus } from '@/lib/hooks/use-subscription'
 import { authManager } from '@/lib/auth/auth-utils'
 import { useTenantValidation } from '@/lib/hooks/use-auth-validation'
@@ -68,6 +68,10 @@ export default function MainLayout({ children }: MainLayoutProps) {
   // The place's type with its own switches: hides what it doesn't use, names its people.
   const { config: place, isLoaded: placeLoaded } = usePlaceConfig()
   const { navigation } = useRoleNavigation(profile?.role, placeLoaded ? place : undefined)
+  // A page this place doesn't have (e.g. plans at a home), reached by typing its address.
+  const pathname = usePathname()
+  const pageFeature = featureForPath(pathname ?? '')
+  const pageUnavailable = placeLoaded && pageFeature !== null && !place.features[pageFeature]
 
   // Get subscription status for owners only (must be called before early returns)
   // Temporarily disabled due to backend tenant context issue
@@ -292,7 +296,19 @@ export default function MainLayout({ children }: MainLayoutProps) {
         {/* Page content */}
         <main className="py-8">
           <div className="px-4 sm:px-6 lg:px-8 max-w-full overflow-x-hidden">
-            {children}
+            {pageUnavailable ? (
+              <div className="mx-auto max-w-md py-16 text-center">
+                <h2 className="text-lg font-semibold text-gray-900 dark:text-white">Not used at this place</h2>
+                <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">
+                  This page isn&apos;t part of a {place.label.toLowerCase()}.
+                </p>
+                <Link href="/dashboard" className="mt-4 inline-block text-sm font-medium text-blue-600 underline">
+                  Back to the dashboard
+                </Link>
+              </div>
+            ) : (
+              children
+            )}
           </div>
         </main>
       </div>
