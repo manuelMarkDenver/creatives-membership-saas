@@ -8,6 +8,21 @@ export interface HoursTap {
   branchId: string
 }
 
+export interface HoursActivityTotal {
+  activityId: string
+  name: string
+  seconds: number
+}
+
+export interface HoursActivityPeriod {
+  activityId: string
+  name: string
+  start: string
+  /** null = still open at the end of the day (adds no time). */
+  end: string | null
+  seconds: number
+}
+
 export interface HoursRow {
   memberId: string
   name: string
@@ -20,6 +35,10 @@ export interface HoursRow {
   tapCount: number
   missingTapOut: boolean
   taps: HoursTap[]
+  /** Time per activity this day; it is part of totalSeconds, not extra. */
+  activities?: HoursActivityTotal[]
+  activityPeriods?: HoursActivityPeriod[]
+  openActivity?: boolean
 }
 
 export interface HoursReport {
@@ -29,6 +48,8 @@ export interface HoursReport {
   maxRangeDays: number
   branches: { id: string; name: string }[]
   people: { id: string; name: string; nickname: string | null }[]
+  /** Activities used in these rows, one column each. Empty for places without activities. */
+  activities?: { id: string; name: string; archived: boolean }[]
   rows: HoursRow[]
 }
 

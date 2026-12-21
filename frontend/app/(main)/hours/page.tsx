@@ -52,6 +52,11 @@ function displayName(row: { name: string; nickname: string | null }): string {
   return row.nickname ? `${row.name} (${row.nickname})` : row.name
 }
 
+/** Seconds this row spent in one activity (0 when none). */
+function activitySeconds(row: HoursRow, activityId: string): number {
+  return row.activities?.find((a) => a.activityId === activityId)?.seconds ?? 0
+}
+
 function csvCell(value: string | number): string {
   const s = String(value)
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
@@ -81,6 +86,7 @@ export default function HoursPage() {
   const people = data?.people ?? []
   const branches = useMemo(() => data?.branches ?? [], [data?.branches])
   const branchName = useMemo(() => new Map(branches.map((b) => [b.id, b.name])), [branches])
+  const activities = useMemo(() => data?.activities ?? [], [data?.activities])
 
   const rowKey = (row: HoursRow) => `${row.memberId}|${row.date}`
   const toggle = (key: string) =>
@@ -96,7 +102,20 @@ export default function HoursPage() {
     'Failed to load hours'
 
   const handleExport = () => {
-    const headers = ['Name', 'Nickname', 'Date', 'First in', 'Last out', 'Total hours', 'Missing tap out', 'Taps']
+    // One column per activity (hours, part of the total). No activities = the same CSV as before.
+    const headers = [
+      'Name',
+      'Nickname',
+      'Date',
+      'First in',
+      'Last out',
+      'Total hours',
+      ...activities.map((a) => `${a.name} hours`),
+      'Missing tap out',
+      ...(activities.length ? ['Activity still open'] : []),
+      'Taps',
+      ...(activities.length ? ['Activities'] : []),
+    ]
     const lines = rows.map((row) =>
       [
         row.name,
@@ -105,8 +124,17 @@ export default function HoursPage() {
         formatTime(row.firstIn, timeZone),
         row.lastOut ? formatTime(row.lastOut, timeZone) : '',
         (row.totalSeconds / 3600).toFixed(2),
+        ...activities.map((a) => (activitySeconds(row, a.id) / 3600).toFixed(2)),
         row.missingTapOut ? 'yes' : 'no',
+        ...(activities.length ? [row.openActivity ? 'yes' : 'no'] : []),
         row.taps.map((t) => `${t.direction} ${formatTime(t.at, timeZone)}`).join('; '),
+        ...(activities.length
+          ? [
+              (row.activityPeriods ?? [])
+                .map((p) => `${p.name} ${formatTime(p.start, timeZone)}-${p.end ? formatTime(p.end, timeZone) : 'open'}`)
+                .join('; '),
+            ]
+          : []),
       ]
         .map(csvCell)
         .join(','),
@@ -224,6 +252,7 @@ export default function HoursPage() {
           <CardTitle>Days</CardTitle>
           <CardDescription>
             {rows.length} {rows.length === 1 ? 'day' : 'days'} with taps. Taps alternate IN, OUT starting with IN.
+            {activities.length > 0 && ' Activity time is part of the total, not extra.'}
           </CardDescription>
         </CardHeader>
         <CardContent>
@@ -254,6 +283,11 @@ export default function HoursPage() {
                     <TableHead>First in</TableHead>
                     <TableHead>Last out</TableHead>
                     <TableHead>Total</TableHead>
+                    {activities.map((a) => (
+                      <TableHead key={a.id} className="text-muted-foreground">
+                        {a.name}
+                      </TableHead>
+                    ))}
                     <TableHead></TableHead>
                   </TableRow>
                 </TableHeader>
@@ -272,14 +306,25 @@ export default function HoursPage() {
                           <TableCell>{formatTime(row.firstIn, timeZone)}</TableCell>
                           <TableCell>{formatTime(row.lastOut, timeZone)}</TableCell>
                           <TableCell>{formatDuration(row.totalSeconds)}</TableCell>
+                          {activities.map((a) => {
+                            const seconds = activitySeconds(row, a.id)
+                            return (
+                              <TableCell key={a.id} className="text-muted-foreground">
+                                {seconds > 0 ? formatDuration(seconds) : '—'}
+                              </TableCell>
+                            )
+                          })}
                           <TableCell>
-                            {row.missingTapOut && <Badge variant="destructive">Missing tap out</Badge>}
+                            <div className="flex flex-wrap gap-1">
+                              {row.missingTapOut && <Badge variant="destructive">Missing tap out</Badge>}
+                              {row.openActivity && <Badge variant="outline">Activity not ended</Badge>}
+                            </div>
                           </TableCell>
                         </TableRow>
                         {open && (
                           <TableRow className="bg-muted/40 hover:bg-muted/40">
                             <TableCell></TableCell>
-                            <TableCell colSpan={6}>
+                            <TableCell colSpan={6 + activities.length}>
                               <div className="flex flex-wrap gap-2">
                                 {row.taps.map((tap, i) => (
                                   <Badge key={`${tap.at}-${i}`} variant={tap.direction === 'IN' ? 'secondary' : 'outline'}>
@@ -288,6 +333,16 @@ export default function HoursPage() {
                                   </Badge>
                                 ))}
                               </div>
+                              {(row.activityPeriods?.length ?? 0) > 0 && (
+                                <div className="flex flex-wrap gap-2 mt-2">
+                                  {row.activityPeriods!.map((p, i) => (
+                                    <Badge key={`${p.start}-${i}`} variant="outline" className="border-dashed">
+                                      {p.name} {formatTime(p.start, timeZone)}–
+                                      {p.end ? `${formatTime(p.end, timeZone)} · ${formatDuration(p.seconds)}` : 'not ended'}
+                                    </Badge>
+                                  ))}
+                                </div>
+                              )}
                             </TableCell>
                           </TableRow>
                         )}
