@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
-import { MAX_PUSH_BATCH, OutboxEvent, PushResult, TapPayload } from './sync.types';
+import { ActivityPayload, MAX_PUSH_BATCH, OutboxEvent, PushResult, TapPayload } from './sync.types';
 
 type Tx = Prisma.TransactionClient;
 type Ctx = { tenantId: string; terminalId: string };
@@ -14,6 +14,7 @@ const EVENT_TYPES = new Set([
   'CARD_ASSIGNED',
   'CARD_DISABLED',
   'DAILY_ENTRY',
+  'ACTIVITY',
 ]);
 
 /** A business-rule refusal: recorded, returned in rejected[], never retried by the device. */
@@ -163,6 +164,8 @@ export class SyncPushService {
         return this.tap(tx, ctx, ev.payload as TapPayload);
       case 'DAILY_ENTRY':
         return this.dailyEntry(tx, ctx, ev);
+      case 'ACTIVITY':
+        return this.activity(tx, ctx, ev.payload as ActivityPayload);
       case 'MEMBER_UPSERTED':
         return this.memberUpserted(tx, ctx, ev.payload);
       case 'PAYMENT_RECORDED':
@@ -228,6 +231,47 @@ export class SyncPushService {
         },
       });
     }
+  }
+
+  /**
+   * Stored as an Event (ACTIVITY_START / ACTIVITY_END) next to the taps, never as ACCESS_ALLOW, so the
+   * IN/OUT alternation the Hours page uses is untouched. Idempotent through SyncEvent like every event.
+   * An archived activity is still accepted: the tablet may have started it offline before the archive.
+   */
+  private async activity(tx: Tx, ctx: Ctx, p: ActivityPayload) {
+    if (
+      !isStr(p.cardUid) ||
+      !isStr(p.activityId) ||
+      (p.action !== 'START' && p.action !== 'END') ||
+      !isNum(p.at)
+    ) {
+      throw new Rejection('INVALID_EVENT', 'Malformed activity tap');
+    }
+    const branchId = await this.assertBranch(tx, ctx, p.branchId);
+    const profile = await this.memberProfile(tx, ctx, p.memberId);
+    const activity = await tx.activity.findFirst({
+      where: { id: p.activityId, tenantId: ctx.tenantId },
+      select: { id: true, name: true },
+    });
+    if (!activity) throw new Rejection('INVALID_EVENT', 'Activity is not in this place');
+
+    await tx.event.create({
+      data: {
+        gymId: branchId,
+        terminalId: ctx.terminalId,
+        type: p.action === 'START' ? 'ACTIVITY_START' : 'ACTIVITY_END',
+        cardUid: p.cardUid,
+        memberId: profile.userId,
+        createdAt: new Date(p.at),
+        meta: {
+          source: 'device-sync',
+          syncEventId: isStr(p.id) ? p.id : null,
+          activityId: activity.id,
+          activityName: isStr(p.activityName) ? p.activityName.slice(0, 80) : activity.name,
+          deviceWallClockAt: isNum(p.deviceWallClockAt) ? p.deviceWallClockAt : null,
+        },
+      },
+    });
   }
 
   private async dailyEntry(tx: Tx, ctx: Ctx, ev: OutboxEvent) {

@@ -60,6 +60,16 @@ export type SyncStaff = {
   disabled: boolean;
 };
 
+/** Settings → Activities. The whole list is sent on every pull (it is tiny); archived ones as archived. */
+export type SyncActivity = {
+  id: string;
+  tenantId: string;
+  name: string;
+  sortOrder: number;
+  archived: boolean;
+  updatedAt: number;
+};
+
 export type AccessPolicy = {
   cooldownMs: number;
   maxOfflineMs: number;
@@ -80,6 +90,8 @@ export type PullResult = {
     members: SyncMember[];
     cards: SyncCard[];
     payments: SyncPayment[];
+    /** Full list every time (not only changes). Missing on servers older than activities. */
+    activities: SyncActivity[];
   };
   policy?: Partial<AccessPolicy>;
 };
@@ -97,6 +109,25 @@ export type TapPayload = {
   deviceWallClockAt: number;
 };
 
+/**
+ * A person who is IN started or ended an activity on the tablet. They stay IN either way: this is
+ * not an IN/OUT tap and never changes the IN/OUT alternation on the Hours page.
+ */
+export type ActivityPayload = {
+  id: string;
+  tenantId: string;
+  branchId: string;
+  deviceId: string;
+  cardUid: string;
+  memberId: string;
+  activityId: string;
+  /** Name at the time of the tap, kept in the event so a later rename doesn't rewrite history. */
+  activityName: string;
+  action: 'START' | 'END';
+  at: number;
+  deviceWallClockAt: number;
+};
+
 export type OutboxEvent = {
   id: string;
   type:
@@ -105,7 +136,8 @@ export type OutboxEvent = {
     | 'PAYMENT_RECORDED'
     | 'CARD_ASSIGNED'
     | 'CARD_DISABLED'
-    | 'DAILY_ENTRY';
+    | 'DAILY_ENTRY'
+    | 'ACTIVITY';
   entityId: string;
   createdAt: number;
   deviceCreatedAt: number;

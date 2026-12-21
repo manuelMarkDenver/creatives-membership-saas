@@ -6,6 +6,7 @@ import {
   CardType,
   DEFAULT_POLICY,
   PullResult,
+  SyncActivity,
   SyncCard,
   SyncMember,
   SyncPayment,
@@ -75,18 +76,19 @@ export class SyncPullService {
         dailyWalkInAmountCents: b.dailyWalkInAmount * 100,
       }));
 
-    const [members, cards, payments, staff] = await Promise.all([
+    const [members, cards, payments, staff, activities] = await Promise.all([
       this.members(tenantId, since, fallbackBranchId, crossBranchEnabled),
       this.cards(tenantId, branchIds, since),
       this.payments(tenantId, since, fallbackBranchId),
       this.staff(tenantId, since),
+      this.activities(tenantId),
     ]);
 
     return {
       serverTime,
       nextCursor: encodeCursor(serverTime),
       hasMore: false,
-      changes: { branches, staff, members, cards, payments },
+      changes: { branches, staff, members, cards, payments, activities },
       // Sent on every pull so turning the add-on on or off reaches devices on their next sync.
       policy: { ...DEFAULT_POLICY, crossBranchEnabled },
     };
@@ -248,6 +250,22 @@ export class SyncPullService {
       }
     }
     return out;
+  }
+
+  /** The whole activity list, archived ones included (so the device can hide them). Tiny, so no cursor. */
+  private async activities(tenantId: string): Promise<SyncActivity[]> {
+    const rows = await this.prisma.activity.findMany({
+      where: { tenantId },
+      orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
+    });
+    return rows.map((a) => ({
+      id: a.id,
+      tenantId,
+      name: a.name,
+      sortOrder: a.sortOrder,
+      archived: !!a.archivedAt,
+      updatedAt: ms(a.updatedAt),
+    }));
   }
 
   /** Staff who can unlock admin mode on the device: tenant users with a front-desk PIN. */
