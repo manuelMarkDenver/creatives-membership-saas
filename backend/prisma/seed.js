@@ -611,6 +611,7 @@ async function main() {
         name: tenantInfo.name,
         slug: tenantInfo.slug,
         category: tenantInfo.category,
+        placeType: tenantInfo.category === 'GYM' ? 'gym' : 'general',
         address: tenantInfo.address,
         email: tenantInfo.email,
         phoneNumber: tenantInfo.phoneNumber,

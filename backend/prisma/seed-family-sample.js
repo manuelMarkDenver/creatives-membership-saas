@@ -124,6 +124,7 @@ async function main() {
       name: NAME,
       slug: SLUG,
       category: 'GYM',
+      placeType: 'home',
       isDemo: true,
       adminEmailRecipients: [],
       onboardingCompletedAt: new Date(),

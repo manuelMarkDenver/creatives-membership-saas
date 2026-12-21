@@ -189,6 +189,7 @@ async function main() {
         name: t.name,
         slug: t.slug,
         category: 'GYM',
+        placeType: 'gym',
         email: t.owner.email,
         crossBranchAccessEnabled: t.crossBranch,
         // Seeded gyms are already set up: skip the owner's first-time setup (password/business/branch steps).

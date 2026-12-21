@@ -176,6 +176,8 @@ async function main() {
   const existing = await prisma.tenant.findUnique({ where: { slug: SLUG }, include: { branches: true } });
   if (existing) {
     console.log(`"${existing.name}" already exists ${PRODUCTION ? '(LIVE)' : '(local)'}; nothing recreated, bringing it in line with household.json.`);
+    // A home: no passes, nobody expires, home dashboard.
+    if (existing.placeType !== 'home') await prisma.tenant.update({ where: { id: existing.id }, data: { placeType: 'home' } });
     await syncWithFile(existing.id, existing.branches.find((b) => b.isMainBranch)?.id || existing.branches[0].id);
     return;
   }
@@ -193,6 +195,7 @@ async function main() {
       name: HOUSEHOLD.placeName,
       slug: SLUG,
       category: 'GYM',
+      placeType: 'home',
       email: OWNER.email,
       adminEmailRecipients: [],
       onboardingCompletedAt: new Date(),
