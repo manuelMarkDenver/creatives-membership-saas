@@ -8,6 +8,7 @@ export interface CreateBranchDto {
   phoneNumber?: string
   email?: string
   isMainBranch?: boolean
+  dailyWalkInAmount?: number
 }
 
 export interface UpdateBranchDto {
@@ -16,6 +17,7 @@ export interface UpdateBranchDto {
   phoneNumber?: string
   email?: string
   isMainBranch?: boolean
+  dailyWalkInAmount?: number
 }
 
 export interface BranchQueryParams {

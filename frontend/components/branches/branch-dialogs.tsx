@@ -32,17 +32,25 @@ export function useRefreshBranches() {
 /** Add a branch, or change one. Mount it only while open. */
 export function BranchDialog(props: { branch?: Branch; tenantId: string; extraPrice: number; onClose: () => void }) {
   const { branch } = props
+  const { walkIns } = usePlaceConfig().config.features
   const refresh = useRefreshBranches()
   const [name, setName] = useState(branch?.name ?? '')
   const [address, setAddress] = useState(branch?.address ?? '')
   const [phone, setPhone] = useState(branch?.phoneNumber ?? '')
   const [email, setEmail] = useState(branch?.email ?? '')
   const [main, setMain] = useState(!!branch?.isMainBranch)
-  const ready = !!name.trim() && !!address.trim()
+  const [walkIn, setWalkIn] = useState(String(branch?.dailyWalkInAmount ?? 100))
+  const goodPrice = walkIn !== '' && Number.isInteger(Number(walkIn)) && Number(walkIn) >= 0 && Number(walkIn) <= 100_000
+  const ready = !!name.trim() && !!address.trim() && (!walkIns || goodPrice)
 
   const save = useMutation({
     mutationFn: () => {
-      const data = { name: name.trim(), address: address.trim(), isMainBranch: main }
+      const data = {
+        name: name.trim(),
+        address: address.trim(),
+        isMainBranch: main,
+        ...(walkIns ? { dailyWalkInAmount: Number(walkIn) } : {}),
+      }
       // An emptied field is saved empty; on a new branch it is left out.
       return branch
         ? branchesApi.update(branch.id, { ...data, phoneNumber: phone.trim(), email: email.trim() })
@@ -97,6 +105,23 @@ export function BranchDialog(props: { branch?: Branch; tenantId: string; extraPr
               <Input id="branch-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} />
             </div>
           </div>
+          {walkIns && (
+            <div className="space-y-1.5">
+              <Label htmlFor="branch-walk-in">Walk-in price (₱)</Label>
+              <Input
+                id="branch-walk-in"
+                type="number"
+                inputMode="numeric"
+                min="0"
+                max="100000"
+                step="1"
+                className="max-w-40"
+                value={walkIn}
+                onChange={(e) => setWalkIn(e.target.value)}
+              />
+              <p className="text-sm text-muted-foreground">For one day. Whole pesos.</p>
+            </div>
+          )}
           <Label htmlFor="branch-main" className="flex min-h-11 cursor-pointer items-center gap-3 font-normal">
             <Checkbox id="branch-main" checked={main} onCheckedChange={(on) => setMain(on === true)} />
             <span>

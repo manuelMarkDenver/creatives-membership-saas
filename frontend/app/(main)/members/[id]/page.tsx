@@ -9,8 +9,11 @@ import { BranchAccessEditor } from '@/components/members/branch-access-editor'
 import { CardDialog, CardJob } from '@/components/members/card-dialog'
 import { EditPersonDialog, fieldsOf } from '@/components/members/edit-person-dialog'
 import MemberAvatar from '@/components/members/member-avatar'
-import { PickPlanDialog, RenewDialog } from '@/components/members/pass-dialogs'
+import { SellDialog } from '@/components/members/pass-dialogs'
+import { Payments } from '@/components/members/payments'
 import { ReasonDialog } from '@/components/members/reason-dialog'
+import { RemindMenu } from '@/components/members/remind-menu'
+import { Section } from '@/components/members/section'
 import { branchList } from '@/components/staff/branch-picker'
 import { Button } from '@/components/ui/button'
 import {
@@ -23,13 +26,14 @@ import { Pager } from '@/components/ui/pager'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { membersApi, MemberActionResponse, MemberHistoryQuery } from '@/lib/api/gym-members'
 import { useBranchesByTenant } from '@/lib/hooks/use-branches'
+import { gymSubscriptionsApi } from '@/lib/api/gym-subscriptions'
 import { useActionReasons, useMemberHistory } from '@/lib/hooks/use-gym-member-actions'
-import { useGymMemberTransactions } from '@/lib/hooks/use-gym-subscriptions'
 import {
   lastList,
   nameOf,
   passOf,
   Person,
+  soldName,
   standingOf,
   toneClass,
   usePeople,
@@ -38,8 +42,8 @@ import {
 } from '@/lib/hooks/use-people'
 import { apiError } from '@/lib/hooks/use-staff'
 import { usePlaceConfig } from '@/lib/place-types'
-import { manilaDate, manilaDaysUntil, manilaTime } from '@/lib/utils/manila-day'
-import { peso } from '@/lib/utils/peso'
+import { daysLeftText, manilaDate, manilaDaysUntil, manilaTime } from '@/lib/utils/manila-day'
+import { plain } from '@/lib/utils/plain'
 
 export default function PersonPage() {
   return (
@@ -69,13 +73,7 @@ function LoadPerson() {
   )
 }
 
-type Open = 'renew' | 'plan' | 'cancel' | 'reactivate' | 'restore' | 'delete' | 'edit' | 'card-off' | CardJob | null
-
-/** 'PAYMENT_RECEIVED' and "Payment received" both read as "Payment received". */
-const plain = (code: string) => {
-  const text = code.replace(/_/g, ' ')
-  return text.charAt(0).toUpperCase() + (/[a-z]/.test(text) ? text.slice(1) : text.slice(1).toLowerCase())
-}
+type Open = 'sell' | 'freeze' | 'cancel' | 'reactivate' | 'restore' | 'delete' | 'edit' | 'card-off' | CardJob | null
 
 const DELETE_REASONS = [
   'NON_PAYMENT',
@@ -140,6 +138,13 @@ function OnePerson({ person }: { person: Person }) {
       },
     )
 
+  const unfreeze = () =>
+    action.mutate(() => gymSubscriptionsApi.unfreeze(person.id), {
+      onSuccess: (result) =>
+        toast.success(`${name} is good until ${manilaDate((result as { endDate: string }).endDate)}`),
+      onError: (error) => toast.error(apiError(error, 'Could not unfreeze the pass')),
+    })
+
   // The one thing to do next, as the green button.
   const main: { label: string; run: () => void } | null = standing.deleted
     ? canManage
@@ -149,17 +154,19 @@ function OnePerson({ person }: { person: Person }) {
       ? null
       : standing.pass === 'cancelled' && !passOver
         ? { label: 'Reactivate', run: () => setOpen('reactivate') }
-        : sellsPasses && !pass
-          ? { label: 'Pick a plan', run: () => setOpen('plan') }
-          : sellsPasses && ['ending', 'expired', 'cancelled'].includes(standing.pass)
-            ? { label: 'Renew', run: () => setOpen('renew') }
-            : standing.card === 'none'
-              ? { label: 'Give a card', run: () => setOpen('ONBOARD') }
-              : standing.card === 'off'
-                ? { label: 'Turn card on', run: turnCardOn }
-                : sellsPasses
-                  ? { label: 'Renew', run: () => setOpen('renew') }
-                  : null
+        : standing.pass === 'frozen' && canManage
+          ? { label: 'Unfreeze', run: unfreeze }
+          : sellsPasses && !pass
+            ? { label: 'Pick a plan', run: () => setOpen('sell') }
+            : sellsPasses && ['ending', 'expired', 'cancelled', 'frozen'].includes(standing.pass)
+              ? { label: 'Renew', run: () => setOpen('sell') }
+              : standing.card === 'none'
+                ? { label: 'Give a card', run: () => setOpen('ONBOARD') }
+                : standing.card === 'off'
+                  ? { label: 'Turn card on', run: turnCardOn }
+                  : sellsPasses
+                    ? { label: 'Renew', run: () => setOpen('sell') }
+                    : null
 
   const details = fieldsOf(person)
   const rows: [string, string][] = (
@@ -226,9 +233,13 @@ function OnePerson({ person }: { person: Person }) {
         <Section title="Pass">
           {pass ? (
             <p>
-              {pass.gymMembershipPlan?.name ?? 'Pass'}
+              {soldName(pass.gymMembershipPlan?.name) ?? 'Pass'}
               <span className="block text-sm text-muted-foreground">
-                {manilaDate(pass.startDate)} to {manilaDate(pass.endDate)}
+                {standing.pass === 'frozen'
+                  ? `Frozen since ${manilaDate(pass.cancelledAt ?? pass.endDate)}. The days left are kept.`
+                  : manilaDaysUntil(pass.startDate) > 0
+                    ? `Paid ahead, until ${manilaDate(pass.endDate)}`
+                    : `${manilaDate(pass.startDate)} to ${manilaDate(pass.endDate)}`}
               </span>
             </p>
           ) : (
@@ -237,8 +248,16 @@ function OnePerson({ person }: { person: Person }) {
           {serve && pass && (
             <div className="flex flex-wrap gap-2">
               {main?.label !== 'Renew' && (
-                <Button variant="outline" onClick={() => setOpen('renew')}>
+                <Button variant="outline" onClick={() => setOpen('sell')}>
                   Renew
+                </Button>
+              )}
+              {(standing.pass === 'ending' || standing.pass === 'expired') && (
+                <RemindMenu person={person} endDate={pass.endDate} />
+              )}
+              {canManage && ['active', 'ending'].includes(standing.pass) && manilaDaysUntil(pass.endDate) > 0 && (
+                <Button variant="outline" onClick={() => setOpen('freeze')}>
+                  Freeze
                 </Button>
               )}
               {(standing.pass === 'active' || standing.pass === 'ending') && (
@@ -315,14 +334,26 @@ function OnePerson({ person }: { person: Person }) {
         )}
       </Section>
 
-      {config.features.revenue && <Payments personId={person.id} />}
+      {config.features.revenue && <Payments person={person} canChange={canManage && serve} />}
       <History personId={person.id} money={sellsPasses} label={label} />
 
-      {open === 'renew' && <RenewDialog person={person} onClose={close} />}
-      {open === 'plan' && <PickPlanDialog person={person} onClose={close} />}
+      {open === 'sell' && <SellDialog person={person} onClose={close} />}
       {open === 'edit' && <EditPersonDialog person={person} onClose={close} />}
       {(open === 'ONBOARD' || open === 'REPLACE' || open === 'RECLAIM') && (
         <CardDialog person={person} job={open} onClose={close} />
+      )}
+      {open === 'freeze' && (
+        <ReasonDialog<{ days: number }>
+          title={`Freeze ${name}'s pass?`}
+          about={`They can't get in while it is frozen. ${pass ? daysLeftText(manilaDaysUntil(pass.endDate)).replace(' left', '') : 'Their days'} will be kept.`}
+          reasons={['Travel', 'Sick or injured', 'Work or school', 'OTHER'].map((r) => ({ value: r, label: plain(r) }))}
+          confirm="Freeze"
+          done="Pass frozen"
+          run={({ reason, notes }) =>
+            gymSubscriptionsApi.freeze(person.id, [reason !== 'OTHER' && reason, notes].filter(Boolean).join('. '))
+          }
+          onClose={close}
+        />
       )}
       {open === 'cancel' && (
         <ReasonDialog<MemberActionResponse>
@@ -385,52 +416,6 @@ function OnePerson({ person }: { person: Person }) {
         />
       )}
     </div>
-  )
-}
-
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
-  return (
-    <section className="space-y-3 rounded-xl border bg-card p-4">
-      <h2 className="font-semibold">{title}</h2>
-      {children}
-    </section>
-  )
-}
-
-function Payments({ personId }: { personId: string }) {
-  const { data, isLoading, isError } = useGymMemberTransactions(personId)
-  const [all, setAll] = useState(false)
-  const rows = data ?? []
-  return (
-    <Section title="Payments">
-      {isLoading ? (
-        <p className="text-muted-foreground">Loading...</p>
-      ) : isError ? (
-        <p className="text-destructive">Could not load the payments.</p>
-      ) : rows.length === 0 ? (
-        <p className="text-muted-foreground">No payments yet.</p>
-      ) : (
-        <ul className="divide-y">
-          {(all ? rows : rows.slice(0, 5)).map((t) => (
-            <li key={t.id} className="flex items-center justify-between gap-3 py-2">
-              <span>
-                {manilaDate(t.createdAt)}
-                <span className="block text-sm text-muted-foreground">
-                  {plain(t.paymentMethod ?? '')}
-                  {t.status && t.status !== 'COMPLETED' ? `, ${plain(t.status).toLowerCase()}` : ''}
-                </span>
-              </span>
-              <span className="font-semibold tabular-nums">{peso(t.amount)}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {!all && rows.length > 5 && (
-        <Button variant="outline" onClick={() => setAll(true)}>
-          Show all {rows.length}
-        </Button>
-      )}
-    </Section>
   )
 }
 

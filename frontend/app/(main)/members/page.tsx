@@ -28,6 +28,7 @@ const FILTERS: { value: string; label: string; needs?: 'expiry' | 'passes'; fits
   { value: 'ending', label: 'Ending soon', needs: 'expiry', fits: (s) => s.pass === 'ending' },
   { value: 'expired', label: 'Expired', needs: 'expiry', fits: (s) => s.pass === 'expired' },
   { value: 'cancelled', label: 'Cancelled', needs: 'passes', fits: (s) => s.pass === 'cancelled' },
+  { value: 'frozen', label: 'Frozen', needs: 'passes', fits: (s) => s.pass === 'frozen' },
   { value: 'none', label: 'No plan', needs: 'expiry', fits: (s) => !s.deleted && s.pass === 'none' },
   { value: 'no-card', label: 'No card', fits: (s) => !s.deleted && s.card !== 'active' },
   { value: 'deleted', label: 'Deleted', fits: (s) => s.deleted },

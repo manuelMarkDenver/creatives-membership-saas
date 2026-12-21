@@ -2,12 +2,12 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useProfile, useUsersByTenant } from '@/lib/hooks/use-gym-users'
 import { usePlaceConfig } from '@/lib/place-types'
 import { calculateMemberStatus, type MemberData } from '@/lib/utils/member-status'
-import { manilaDaysUntil, daysLeftText } from '@/lib/utils/manila-day'
+import { addDays, daysLeftText, manilaDay, manilaDaysUntil } from '@/lib/utils/manila-day'
 import type { User } from '@/types'
 
 export type Person = User
 export type Pass = NonNullable<User['gymSubscriptions']>[number]
-export type PassState = 'none' | 'active' | 'ending' | 'expired' | 'cancelled'
+export type PassState = 'none' | 'active' | 'ending' | 'expired' | 'cancelled' | 'frozen'
 export type CardState = 'none' | 'active' | 'off'
 export type Tone = 'good' | 'look' | 'bad' | 'plain'
 
@@ -20,6 +20,23 @@ export function passOf(p: Person): Pass | undefined {
   return [...(p.gymSubscriptions ?? [])].sort(
     (a, b) => at(b) - at(a) || new Date(b.endDate).getTime() - new Date(a.endDate).getTime(),
   )[0]
+}
+
+/** What was sold. Sales by days sit on a bookkeeping plan, "Front desk renewal (12 days)": say "12 days". */
+export const soldName = (planName?: string | null) =>
+  planName?.replace(/^Front desk renewal \((\d+) days\)$/, (_, n) => (n === '1' ? '1 day' : `${n} days`))
+
+/** The server cancels a pass with this reason to freeze it. */
+export const isFrozen = (pass?: Pass) => pass?.status === 'CANCELLED' && pass.cancellationReason === 'Pass frozen'
+
+/** Days kept in a frozen pass. The day it was frozen counts as used. */
+export const frozenDays = (pass: Pass) => Math.max(0, manilaDaysUntil(pass.endDate, pass.cancelledAt ?? undefined))
+
+/** The Manila day their days run to now, or today. New days are added from here. */
+export function paidUntil(p: Person): string {
+  const pass = passOf(p)
+  if (pass && isFrozen(pass)) return addDays(manilaDay(), frozenDays(pass))
+  return pass?.status === 'ACTIVE' && manilaDaysUntil(pass.endDate) >= 0 ? manilaDay(pass.endDate) : manilaDay()
 }
 
 export interface Standing {
@@ -38,10 +55,16 @@ export function standingOf(p: Person, expires: boolean): Standing {
     profile?.cardStatus === 'ACTIVE' ? 'active' : profile?.cardStatus === 'DISABLED' ? 'off' : 'none'
   if (profile?.deletedAt) return { deleted: true, pass: 'none', card, text: 'Deleted', tone: 'plain' }
 
+  const newest = passOf(p)
+  if (newest && isFrozen(newest)) {
+    const kept = frozenDays(newest)
+    return { deleted: false, pass: 'frozen', card, text: `Frozen, ${kept} ${kept === 1 ? 'day' : 'days'} kept`, tone: 'look' }
+  }
+
   // Waiting for a card hides the pass in the shared helper, so ask about the pass as if they had one.
   const asked = { ...p, gymMemberProfile: { ...profile, cardStatus: 'ACTIVE' } } as unknown as MemberData
   const status = calculateMemberStatus(asked, { ignoreExpiry: !expires }).displayStatus
-  const end = passOf(p)?.endDate
+  const end = newest?.endDate
   const left = end ? daysLeftText(manilaDaysUntil(end)) : ''
 
   let pass: PassState = 'active'

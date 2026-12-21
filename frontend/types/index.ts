@@ -104,6 +104,8 @@ export interface Branch {
   email?: string
   isActive: boolean
   isMainBranch?: boolean
+  /** What a walk-in pays for a day, in whole pesos. */
+  dailyWalkInAmount?: number
   branchData?: any // JSON field for business-specific data
   createdAt: string
   updatedAt: string
@@ -142,6 +144,7 @@ export interface User {
     startDate: string
     endDate: string
     cancelledAt?: string | null
+    cancellationReason?: string | null
     branchId?: string
     createdAt?: string
     price?: number

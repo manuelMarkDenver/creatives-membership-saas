@@ -251,8 +251,8 @@ export const membersApi = {
     return response.data
   },
 
-  // Renew: extends from the current expiry (or today if lapsed) and records the amount paid
-  async renewMembership(memberId: string, data: { days: number; amount?: number }): Promise<MemberActionResponse> {
+  // Sells a plan or a number of days, added to what they have left (or from today), and records the amount paid
+  async renewMembership(memberId: string, data: { days?: number; planId?: string; amount?: number }): Promise<MemberActionResponse> {
     const response = await apiClient.post(`/gym/members/${memberId}/renew-membership`, data)
     return response.data
   },

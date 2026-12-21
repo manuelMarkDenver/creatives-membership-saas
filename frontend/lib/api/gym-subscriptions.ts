@@ -62,9 +62,13 @@ export interface GymTransaction {
   id: string
   amount: number
   type: string
+  /** CANCELLED when voided; `notes` then says why. */
   status: string
   paymentMethod: string
+  notes?: string | null
   createdAt: string
+  processor?: { id: string; firstName: string; lastName: string } | null
+  gymMemberSubscription?: { gymMembershipPlan?: { name: string } | null } | null
 }
 
 export const gymSubscriptionsApi = {
@@ -95,4 +99,18 @@ export const gymSubscriptionsApi = {
   // Change gym member plan
   changePlan: (memberId: string, data: GymMemberSubscriptionChangePlanData): Promise<GymSubscriptionResponse> =>
     apiClient.post(`/gym/subscriptions/${memberId}/change-plan`, data).then(res => res.data),
+
+  // Takes a payment and its days back. It stays on record.
+  voidPayment: (memberId: string, paymentId: string, reason: string) =>
+    apiClient.post(`/gym/subscriptions/${memberId}/payments/${paymentId}/void`, { reason }).then(res => res.data),
+
+  // Changes the amount only; the days stay.
+  correctPayment: (memberId: string, paymentId: string, data: { amount: number; reason: string }) =>
+    apiClient.post(`/gym/subscriptions/${memberId}/payments/${paymentId}/correct`, data).then(res => res.data),
+
+  freeze: (memberId: string, reason?: string): Promise<{ days: number }> =>
+    apiClient.post(`/gym/subscriptions/${memberId}/freeze`, { reason }).then(res => res.data),
+
+  unfreeze: (memberId: string): Promise<{ endDate: string }> =>
+    apiClient.post(`/gym/subscriptions/${memberId}/unfreeze`).then(res => res.data),
 }

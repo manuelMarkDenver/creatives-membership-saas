@@ -173,6 +173,7 @@ export default function BranchesPage() {
                   <p className="mt-1 text-sm">
                     {peopleIn(b)} {(peopleIn(b) === 1 ? person : people).toLowerCase()}
                     {staff > 0 && ` · ${staff} staff`}
+                    {!everyPlace && config.features.walkIns && b.dailyWalkInAmount !== undefined && ` · Walk-in ${peso(b.dailyWalkInAmount)}`}
                     {figure && figure.newMembersThisPeriod > 0 && ` · ${figure.newMembersThisPeriod} new`}
                   </p>
                 </div>
