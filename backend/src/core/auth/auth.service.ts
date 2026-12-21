@@ -14,6 +14,7 @@ import { SystemSettingsService } from '../system-settings/system-settings.servic
 import { validatePassword } from '../../common/utils/password-validator';
 import { AuthProvider } from '@prisma/client';
 import { placeTypeForCategory } from '../../modules/place-types/place-types';
+import { newBillingRecord } from '../../modules/billing/billing-records';
 
 @Injectable()
 export class AuthService {
@@ -75,6 +76,9 @@ export class AuthService {
             slug,
             category: data.category,
             placeType: placeTypeForCategory(data.category),
+            billing: {
+              create: newBillingRecord(placeTypeForCategory(data.category)),
+            },
             status: 'PENDING', // Will be activated after email verification
             adminEmailRecipients: [ownerEmail], // Default to owner's email
           },
@@ -554,6 +558,7 @@ export class AuthService {
             slug,
             category: 'GYM',
             placeType: 'gym',
+            billing: { create: newBillingRecord('gym') },
             status: 'ACTIVE', // Skip email verification, go straight to active
             adminEmailRecipients: [googleUser.email], // Default to owner's email
             ownerPasswordChanged: true, // Google OAuth users don't need password change

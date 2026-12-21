@@ -14,6 +14,7 @@ import { CreateUserDto } from './dto/create-user.dto';
 import { UpdateUserDto } from './dto/update-user.dto';
 import { Prisma, Role } from '@prisma/client';
 import { STORAGE_PROVIDER } from '../storage/storage.module';
+import { BillingService } from '../../modules/billing/billing.service';
 
 @Injectable()
 export class UsersService {
@@ -23,6 +24,7 @@ export class UsersService {
     private prisma: PrismaService,
     private notificationsService: NotificationsService,
     @Inject(STORAGE_PROVIDER) private storageService: StorageProvider,
+    private billingService: BillingService,
   ) {}
 
   async createUser(data: CreateUserDto) {
@@ -173,6 +175,8 @@ export class UsersService {
         throw new NotFoundException(`User with ID '${id}' not found`);
       }
 
+      await this.assertRoomFor(existingUser, data);
+
       // Clean and prepare update data
       const updateData: any = { ...data };
       if (updateData.firstName)
@@ -303,7 +307,8 @@ export class UsersService {
     } catch (error) {
       if (
         error instanceof BadRequestException ||
-        error instanceof NotFoundException
+        error instanceof NotFoundException ||
+        error instanceof ConflictException
       ) {
         throw error;
       }
@@ -326,6 +331,26 @@ export class UsersService {
       throw new InternalServerErrorException(
         'Failed to update user. Please try again.',
       );
+    }
+  }
+
+  /** Refuses an edit that turns someone into one more counted member (restored, or made a member). */
+  private async assertRoomFor(
+    user: { role: Role | null; tenantId: string | null; deletedAt: Date | null },
+    change: {
+      role?: Role | null;
+      tenantId?: string | null;
+      deletedAt?: string | null;
+    },
+  ) {
+    const tenantId = change.tenantId ?? user.tenantId;
+    const counts =
+      (change.role ?? user.role) === Role.CLIENT &&
+      !(change.deletedAt !== undefined ? change.deletedAt : user.deletedAt);
+    const countedHere =
+      user.role === Role.CLIENT && !user.deletedAt && user.tenantId === tenantId;
+    if (tenantId && counts && !countedHere) {
+      await this.billingService.assertCanAddPerson(tenantId);
     }
   }
 
@@ -490,6 +515,7 @@ export class UsersService {
 
       // Handle soft-deleted users (priority: deletion trumps cancellation)
       if (isDeleted) {
+        await this.assertRoomFor(existingUser, { deletedAt: null });
         const restoredUser = await this.prisma.user.update({
           where: { id },
           data: {
@@ -562,7 +588,8 @@ export class UsersService {
     } catch (error) {
       if (
         error instanceof BadRequestException ||
-        error instanceof NotFoundException
+        error instanceof NotFoundException ||
+        error instanceof ConflictException
       ) {
         throw error;
       }

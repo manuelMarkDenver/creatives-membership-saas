@@ -6,9 +6,10 @@ import { PrismaModule } from '../../../core/prisma/prisma.module';
 import { SupabaseModule } from '../../../core/supabase/supabase.module';
 import { EmailModule } from '../../../core/email/email.module';
 import { AccessModule } from '../../access/access.module';
+import { BillingModule } from '../../billing/billing.module';
 
 @Module({
-  imports: [PrismaModule, SupabaseModule, EmailModule, AccessModule],
+  imports: [PrismaModule, SupabaseModule, EmailModule, AccessModule, BillingModule],
   controllers: [GymMembersController, AdminMembersController],
   providers: [GymMembersService],
   exports: [GymMembersService],

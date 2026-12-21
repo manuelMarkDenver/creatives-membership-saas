@@ -13,7 +13,8 @@ import { UpdateTenantDto } from './dto/update-tenant.dto';
 import { BusinessCategory, Role, AccessLevel } from '@prisma/client';
 import { Prisma } from '@prisma/client';
 import slugify from 'slugify';
-import { SubscriptionsService } from '../../modules/subscriptions/subscriptions.service';
+import { BillingService } from '../../modules/billing/billing.service';
+import { newBillingRecord } from '../../modules/billing/billing-records';
 import * as bcrypt from 'bcrypt';
 import {
   cleanFeatureOverrides,
@@ -28,7 +29,7 @@ export class TenantsService {
   constructor(
     private prisma: PrismaService,
     private emailService: EmailService,
-    private subscriptionsService: SubscriptionsService,
+    private billingService: BillingService,
   ) {}
 
   async createTenant(data: CreateTenantDto) {
@@ -78,12 +79,15 @@ export class TenantsService {
           throw new BadRequestException('Owner email is required');
         }
 
+        const placeType =
+          data.placeType ?? placeTypeForCategory(data.category);
         const tenant = await tx.tenant.create({
           data: {
             name: data.name.trim(),
             slug,
             category: data.category,
-            placeType: data.placeType ?? placeTypeForCategory(data.category),
+            placeType,
+            billing: { create: newBillingRecord(placeType) },
             logoUrl: data.logoUrl,
             address: data.address,
             phoneNumber: data.phoneNumber,
@@ -114,7 +118,7 @@ export class TenantsService {
           },
         });
 
-        // 4. Create the first trial branch (Main Branch)
+        // 4. Create the first branch (Main Branch)
         const branch = await tx.branch.create({
           data: {
             tenantId: tenant.id,
@@ -137,34 +141,8 @@ export class TenantsService {
           },
         });
 
-        // 6. Create a trial subscription for the branch
-        // Get the trial plan
-        const trialPlan = await tx.plan.findUnique({
-          where: { name: 'Free Trial' },
-        });
-
-        if (!trialPlan) {
-          throw new NotFoundException(
-            'Free Trial plan not found. Please run database seeding.',
-          );
-        }
-
-        const startDate = new Date();
-        const endDate = new Date();
-        endDate.setDate(startDate.getDate() + 28); // 4 weeks trial
-
-        await tx.subscription.create({
-          data: {
-            branchId: branch.id,
-            planId: trialPlan.id,
-            startDate,
-            endDate,
-            status: 'ACTIVE',
-          },
-        });
-
         this.logger.log(
-          `Created complete tenant setup: ${tenant.name} (${tenant.id}) with owner ${owner.email} and trial branch`,
+          `Created complete tenant setup: ${tenant.name} (${tenant.id}) with owner ${owner.email}`,
         );
         this.logger.log(
           `Temporary password for ${owner.email}: ${tempPassword}`,
@@ -177,15 +155,7 @@ export class TenantsService {
             users: {
               where: { role: Role.OWNER },
             },
-            branches: {
-              include: {
-                subscriptions: {
-                  include: {
-                    plan: true,
-                  },
-                },
-              },
-            },
+            branches: true,
           },
         });
 
@@ -238,18 +208,6 @@ export class TenantsService {
         include: {
           branches: {
             include: {
-              subscriptions: {
-                where: {
-                  status: { in: ['ACTIVE', 'EXPIRED'] },
-                },
-                include: {
-                  plan: true,
-                },
-                orderBy: {
-                  createdAt: 'desc',
-                },
-                take: 1, // Get latest subscription per branch
-              },
               _count: {
                 select: {
                   gymUserBranches: {
@@ -467,6 +425,10 @@ export class TenantsService {
         where: { id },
         data: updateData,
       });
+
+      if (updatedTenant.placeType !== existingTenant.placeType) {
+        await this.billingService.followPlaceType(id);
+      }
 
       this.logger.log(
         `Updated tenant: ${updatedTenant.name} (${updatedTenant.id})`,

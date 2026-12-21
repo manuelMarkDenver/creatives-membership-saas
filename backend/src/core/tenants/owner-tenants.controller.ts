@@ -29,6 +29,11 @@ export class OwnerTenantsController {
     if (!user.tenantId) {
       throw new ForbiddenException('User has no tenant');
     }
-    return this.tenantsService.updateTenant(user.tenantId, updateTenantDto);
+    // The kind of place decides the price and who counts: only a super admin changes these.
+    const own = { ...updateTenantDto };
+    delete own.placeType;
+    delete own.featureOverrides;
+    delete own.freeBranchOverride;
+    return this.tenantsService.updateTenant(user.tenantId, own);
   }
 }

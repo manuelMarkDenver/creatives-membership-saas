@@ -12,14 +12,10 @@ import {
   AssignUserToBranchDto,
   UpdateUserBranchAccessDto,
 } from './dto/branch.dto';
-import { SubscriptionsService } from '../subscriptions/subscriptions.service';
 
 @Injectable()
 export class BranchesService {
-  constructor(
-    private prisma: PrismaService,
-    private subscriptionsService: SubscriptionsService,
-  ) {}
+  constructor(private prisma: PrismaService) {}
 
   async createBranch(createBranchDto: CreateBranchDto) {
     try {
@@ -29,25 +25,7 @@ export class BranchesService {
         );
       }
 
-      // Check if tenant can create a branch
-      let canCreateResult;
-      try {
-        canCreateResult = await this.subscriptionsService.canCreateBranch(
-          createBranchDto.tenantId,
-        );
-      } catch (subscriptionCheckError) {
-        // Log subscription check error but allow branch creation for debugging
-        console.warn(
-          'Subscription check failed:',
-          subscriptionCheckError.message,
-        );
-        canCreateResult = { canCreate: true, freeBranchesRemaining: 1 };
-      }
-
-      if (!canCreateResult.canCreate) {
-        throw new ForbiddenException(canCreateResult.reason);
-      }
-
+      // No limit on branches: each one after the first adds to the place's next bill (modules/billing).
       // Handle main branch logic
       if (createBranchDto.isMainBranch) {
         // Check if there's already a main branch
@@ -72,31 +50,7 @@ export class BranchesService {
         data: createBranchDto as any,
       });
 
-      // Auto-create trial subscription if this is a free branch
-      if (canCreateResult.freeBranchesRemaining > 0) {
-        try {
-          await this.subscriptionsService.createTrialSubscription(branch.id);
-        } catch (subscriptionError) {
-          // Log subscription creation error but don't fail branch creation
-          console.warn(
-            'Failed to create trial subscription:',
-            subscriptionError.message,
-          );
-          console.warn('Branch created successfully but without subscription');
-        }
-      }
-      // Note: For paid branches, subscription creation will be handled by payment flow
-
-      return await this.prisma.branch.findUnique({
-        where: { id: branch.id },
-        include: {
-          subscriptions: {
-            include: {
-              plan: true,
-            },
-          },
-        },
-      });
+      return branch;
     } catch (error) {
       if (error instanceof ForbiddenException) {
         throw error;
@@ -474,17 +428,6 @@ export class BranchesService {
 
     if (branch.isActive) {
       throw new ConflictException('Branch is already active');
-    }
-
-    // Check if tenant can restore (create) this branch
-    const canCreateResult = await this.subscriptionsService.canCreateBranch(
-      branch.tenantId,
-    );
-
-    if (!canCreateResult.canCreate) {
-      throw new ForbiddenException(
-        `Cannot restore branch: ${canCreateResult.reason}`,
-      );
     }
 
     // Check for main branch conflict

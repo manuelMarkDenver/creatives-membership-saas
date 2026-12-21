@@ -6,7 +6,7 @@ import { PrismaModule } from '../prisma/prisma.module';
 import { AuthModule } from '../auth/auth.module';
 import { SupabaseModule } from '../supabase/supabase.module';
 import { EmailModule } from '../email/email.module';
-import { SubscriptionsModule } from '../../modules/subscriptions/subscriptions.module';
+import { BillingModule } from '../../modules/billing/billing.module';
 
 @Global()
 @Module({
@@ -15,7 +15,7 @@ import { SubscriptionsModule } from '../../modules/subscriptions/subscriptions.m
     AuthModule,
     SupabaseModule,
     EmailModule,
-    SubscriptionsModule,
+    BillingModule,
   ],
   controllers: [OwnerTenantsController, TenantsController],
   providers: [TenantsService],

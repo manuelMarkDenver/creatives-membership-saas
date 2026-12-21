@@ -11,6 +11,7 @@ import { S3UploadService } from '../../../core/supabase/s3-upload.service';
 import { NotificationsService } from '../../../core/notifications/notifications.service';
 import { EmailService } from '../../../core/email/email.service';
 import { EventsService } from '../../access/events.service';
+import { BillingService } from '../../billing/billing.service';
 
 @Injectable()
 export class GymMembersService {
@@ -22,6 +23,7 @@ export class GymMembersService {
     private notificationsService: NotificationsService,
     private emailService: EmailService,
     private eventsService: EventsService,
+    private billingService: BillingService,
   ) {}
 
   async importGymMembersForSuperAdmin(params: {
@@ -96,6 +98,7 @@ export class GymMembersService {
           });
 
           if (!existingProfile) {
+            await this.billingService.assertCanAddPerson(tenantId);
             const user = await tx.user.create({
               data: {
                 tenantId,
@@ -270,6 +273,8 @@ export class GymMembersService {
           );
         }
       }
+
+      await this.billingService.assertCanAddPerson(tenantId);
 
       // Create user, gym member profile, branch assignment, and subscription in a transaction
       const result = await this.prisma.$transaction(async (tx) => {
@@ -1671,6 +1676,10 @@ export class GymMembersService {
         throw new BadRequestException('Member is not deleted from gym');
       }
 
+      await this.billingService.assertCanAddPerson(
+        existingMember.gymMemberProfile.tenantId,
+      );
+
       // Restore the member at gym level
       const restoredGymProfile = await this.prisma.gymMemberProfile.update({
         where: { userId: memberId },
@@ -1718,7 +1727,8 @@ export class GymMembersService {
     } catch (error) {
       if (
         error instanceof BadRequestException ||
-        error instanceof NotFoundException
+        error instanceof NotFoundException ||
+        error instanceof ConflictException
       ) {
         throw error;
       }

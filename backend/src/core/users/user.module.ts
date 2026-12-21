@@ -6,6 +6,7 @@ import { NotificationsModule } from 'src/core/notifications/notifications.module
 import { TenantsModule } from 'src/core/tenants/tenants.module';
 import { AuthModule } from '../auth/auth.module';
 import { StorageModule } from '../storage/storage.module';
+import { BillingModule } from '../../modules/billing/billing.module';
 
 @Module({
   imports: [
@@ -14,6 +15,7 @@ import { StorageModule } from '../storage/storage.module';
     TenantsModule,
     AuthModule,
     StorageModule, // Cloudflare R2
+    BillingModule,
   ],
   controllers: [UsersController],
   providers: [UsersService],
