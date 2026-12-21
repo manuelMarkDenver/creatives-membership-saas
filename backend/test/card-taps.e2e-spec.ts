@@ -1,0 +1,205 @@
+/**
+ * Give / Replace / Take back a card on the website, finished by a tap the tablet sends through /sync/push.
+ * Runs against a real Postgres: set DIRECT_URL to a throwaway database with migrations applied.
+ */
+import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { Test } from '@nestjs/testing';
+import { randomUUID } from 'crypto';
+import request from 'supertest';
+import { PrismaModule } from '../src/core/prisma/prisma.module';
+import { PrismaService } from '../src/core/prisma/prisma.service';
+import { AccessModule } from '../src/modules/access/access.module';
+import { TerminalsService } from '../src/modules/access/terminals.service';
+import { SyncModule } from '../src/modules/sync/sync.module';
+
+const MIN = 60_000;
+
+describe('Website card jobs finished by tablet taps (e2e)', () => {
+  let app: INestApplication;
+  let prisma: PrismaService;
+  let tenantId: string;
+  let branch: string;
+  let otherBranch: string;
+  let headers: Record<string, string>;
+
+  const tapEvent = (cardUid: string, over: Record<string, unknown> = {}) => {
+    const id = randomUUID();
+    const at = Date.now();
+    return {
+      id: randomUUID(),
+      type: 'TAP',
+      entityId: id,
+      createdAt: at,
+      deviceCreatedAt: at,
+      payload: { id, tenantId, branchId: branch, deviceId: 'd', cardUid, memberId: null, result: 'DENY_UNKNOWN', reason: 'CARD_NOT_FOUND', tappedAt: at, deviceWallClockAt: at, ...over },
+    };
+  };
+  const push = async (...events: any[]) => {
+    const res = await request(app.getHttpServer()).post('/api/v1/sync/push').set(headers).send({ events }).expect(200);
+    expect(res.body.rejected).toEqual([]);
+    expect(res.body.accepted).toEqual(events.map((e) => e.id));
+  };
+  const newCard = async (allocatedGymId = branch) => {
+    const uid = `C-${randomUUID()}`;
+    await prisma.inventoryCard.create({ data: { uid, allocatedGymId } });
+    return uid;
+  };
+  const newMember = async () => {
+    const user = await prisma.user.create({ data: { firstName: 'Test', lastName: 'Person', role: 'CLIENT', tenantId } });
+    await prisma.gymMemberProfile.create({
+      data: { userId: user.id, tenantId, role: 'GYM_MEMBER', status: 'ACTIVE', primaryBranchId: branch, cardStatus: 'PENDING_CARD' },
+    });
+    return user.id;
+  };
+  const wait = (memberId: string, over: Record<string, unknown> = {}) =>
+    prisma.pendingMemberAssignment.create({
+      data: { gymId: branch, memberId, purpose: 'ONBOARD', expiresAt: new Date(Date.now() + 9 * MIN), ...over } as any,
+    });
+  const waiting = () => prisma.pendingMemberAssignment.findUnique({ where: { gymId: branch } });
+  const stock = async (uid: string) => (await prisma.inventoryCard.findUniqueOrThrow({ where: { uid } })).status;
+  const card = (uid: string) => prisma.card.findUnique({ where: { uid } });
+  const profile = (userId: string) => prisma.gymMemberProfile.findFirstOrThrow({ where: { userId } });
+  const lastEvent = (cardUid: string) => prisma.event.findFirst({ where: { cardUid }, orderBy: { createdAt: 'desc' } });
+  const withCard = async (over: Record<string, unknown> = {}) => {
+    const memberId = await newMember();
+    const uid = await newCard();
+    await prisma.card.create({ data: { uid, gymId: branch, memberId, type: 'MONTHLY', active: true, ...over } });
+    await prisma.inventoryCard.update({ where: { uid }, data: { status: 'ASSIGNED' } });
+    return { memberId, uid };
+  };
+
+  beforeAll(async () => {
+    const moduleRef = await Test.createTestingModule({
+      imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, AccessModule, SyncModule],
+    }).compile();
+    app = moduleRef.createNestApplication();
+    app.setGlobalPrefix('api/v1');
+    app.useGlobalPipes(new ValidationPipe({ transform: true }));
+    await app.init();
+    prisma = app.get(PrismaService);
+    const tenant = await prisma.tenant.create({
+      data: { name: 'Card Test Gym', slug: `card-test-${randomUUID()}`, category: 'GYM' as any },
+    });
+    tenantId = tenant.id;
+    branch = (await prisma.branch.create({ data: { tenantId, name: 'Main', isMainBranch: true } })).id;
+    otherBranch = (await prisma.branch.create({ data: { tenantId, name: 'Second' } })).id;
+    const terminal = await app.get(TerminalsService).createTerminal({ tenantId, branchId: branch, name: 'Front desk' });
+    headers = {
+      'x-terminal-id-encoded': Buffer.from(terminal.id).toString('base64'),
+      'x-terminal-secret-encoded': Buffer.from(terminal.secret).toString('base64'),
+    };
+  });
+  afterEach(() => prisma.pendingMemberAssignment.deleteMany({ where: { gymId: branch } }));
+  afterAll(async () => {
+    await app?.close();
+  });
+
+  it('gives the tapped card, once, and logs it as a card given, not an unknown card', async () => {
+    const memberId = await newMember();
+    const uid = await newCard();
+    const next = await newCard();
+    await wait(memberId);
+    const tap = tapEvent(uid);
+    await push(tap);
+    await push(tap);
+    await push(tapEvent(next));
+    expect(await waiting()).toBeNull();
+    expect(await card(uid)).toMatchObject({ memberId, active: true, gymId: branch });
+    expect(await stock(uid)).toBe('ASSIGNED');
+    expect(await profile(memberId)).toMatchObject({ cardStatus: 'ACTIVE', cardUid: uid });
+    expect(await prisma.event.findMany({ where: { cardUid: uid } })).toMatchObject([{ type: 'CARD_ASSIGNED', memberId }]);
+    expect(await stock(next)).toBe('AVAILABLE');
+    expect(await lastEvent(next)).toMatchObject({ type: 'ACCESS_DENY_UNKNOWN', memberId: null });
+  });
+
+  it('replaces: the old card stops working and the new one works', async () => {
+    const { memberId, uid: old } = await withCard();
+    const uid = await newCard();
+    await wait(memberId, { purpose: 'REPLACE', oldCardUid: old });
+    await push(tapEvent(old, { memberId, result: 'ALLOW', reason: 'OK' }));
+    expect(await waiting()).not.toBeNull();
+    await push(tapEvent(uid));
+    expect(await waiting()).toBeNull();
+    expect(await card(old)).toMatchObject({ active: false });
+    expect(await stock(old)).toBe('DISABLED');
+    expect(await card(uid)).toMatchObject({ memberId, active: true });
+    expect(await lastEvent(uid)).toMatchObject({ type: 'CARD_REPLACED', memberId });
+  });
+
+  it('takes back: the card is free again and the tap is not a visit', async () => {
+    const { memberId, uid } = await withCard({ active: false, isReclaimPending: true });
+    await wait(memberId, { purpose: 'RECLAIM', expectedCardUid: uid });
+    const free = await newCard();
+    await push(tapEvent(free));
+    expect(await waiting()).not.toBeNull();
+    expect(await stock(free)).toBe('AVAILABLE');
+    await push(tapEvent(uid, { memberId, result: 'ALLOW', reason: 'OK' }));
+    expect(await waiting()).toBeNull();
+    expect(await card(uid)).toBeNull();
+    expect(await stock(uid)).toBe('AVAILABLE');
+    expect(await profile(memberId)).toMatchObject({ cardStatus: 'NO_CARD', cardUid: null, totalVisits: 0 });
+    expect(await lastEvent(uid)).toMatchObject({ type: 'CARD_RECLAIMED', memberId });
+  });
+
+  it('take back with another card of the same person is reported as the wrong card', async () => {
+    const { memberId, uid } = await withCard({ active: false, isReclaimPending: true });
+    await wait(memberId, { purpose: 'RECLAIM', expectedCardUid: 'C-expected' });
+    await push(tapEvent(uid));
+    expect(await waiting()).not.toBeNull();
+    expect(await lastEvent(uid)).toMatchObject({ type: 'ACCESS_DENY_RECLAIM_MISMATCH', memberId });
+  });
+
+  it('counts when the tap happened, not when it arrived', async () => {
+    const memberId = await newMember();
+    const uid = await newCard();
+    // The wait ended 5 minutes ago; it started 15 minutes ago.
+    await wait(memberId, { expiresAt: new Date(Date.now() - 5 * MIN), createdAt: new Date(Date.now() - 60 * MIN) });
+    await push(tapEvent(uid, { tappedAt: Date.now() - 16 * MIN }), tapEvent(uid, { tappedAt: Date.now() - 4 * MIN }));
+    expect(await stock(uid)).toBe('AVAILABLE');
+    await push(tapEvent(uid, { tappedAt: Date.now() - 6 * MIN }));
+    expect(await card(uid)).toMatchObject({ memberId, active: true });
+  });
+
+  it('never gives a card that is in use, disabled, for walk-ins, from another branch or not ours', async () => {
+    const memberId = await newMember();
+    const { uid: used, memberId: holder } = await withCard();
+    const disabled = await newCard();
+    await prisma.inventoryCard.update({ where: { uid: disabled }, data: { status: 'DISABLED' } });
+    const walkIn = await newCard();
+    await prisma.card.create({ data: { uid: walkIn, gymId: branch, type: 'DAILY', active: true } });
+    const elsewhere = await newCard(otherBranch);
+    await wait(memberId);
+    await push(...[used, disabled, walkIn, elsewhere, `C-${randomUUID()}`].map((u) => tapEvent(u)));
+    expect(await waiting()).not.toBeNull();
+    expect(await card(used)).toMatchObject({ memberId: holder, active: true });
+    expect(await prisma.card.count({ where: { memberId } })).toBe(0);
+  });
+
+  it('a tap at another branch does not finish it', async () => {
+    const memberId = await newMember();
+    const uid = await newCard();
+    await wait(memberId);
+    await push(tapEvent(uid, { branchId: otherBranch }));
+    expect(await waiting()).not.toBeNull();
+    expect(await stock(uid)).toBe('AVAILABLE');
+  });
+
+  it('gives no second card when one was given on the tablet meanwhile', async () => {
+    const { memberId } = await withCard();
+    const uid = await newCard();
+    await wait(memberId);
+    await push(tapEvent(uid));
+    expect(await stock(uid)).toBe('AVAILABLE');
+    expect(await prisma.card.count({ where: { memberId, active: true } })).toBe(1);
+  });
+
+  it('two cards sent at the same moment: only one is given', async () => {
+    const memberId = await newMember();
+    const cards = [await newCard(), await newCard()];
+    await wait(memberId);
+    await Promise.all(cards.map((u) => push(tapEvent(u))));
+    expect(await prisma.card.count({ where: { memberId } })).toBe(1);
+    expect((await Promise.all(cards.map(stock))).sort()).toEqual(['ASSIGNED', 'AVAILABLE']);
+  });
+});

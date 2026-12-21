@@ -3,6 +3,7 @@ import { addDays, nextPassStart } from '../gym/passes/pass-dates';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
+import { finishPendingCard } from '../access/pending-card-tap';
 import { ActivityPayload, MAX_PUSH_BATCH, OutboxEvent, PushResult, TapPayload } from './sync.types';
 
 type Tx = Prisma.TransactionClient;
@@ -206,16 +207,19 @@ export class SyncPushService {
       ? await tx.gymMemberProfile.findFirst({ where: { userId: p.memberId, tenantId: ctx.tenantId } })
       : null;
     const tappedAt = new Date(p.tappedAt);
+    // The website may be waiting for this tap (give, replace or take back a card). Then it isn't a visit.
+    const cardJob = await finishPendingCard(tx, ctx.tenantId, branchId, p.cardUid, tappedAt);
 
     await tx.event.create({
       data: {
         gymId: branchId,
         terminalId: ctx.terminalId,
-        type: p.result === 'ALLOW' ? 'ACCESS_ALLOW' : `ACCESS_${p.result}`.slice(0, 60),
+        type: cardJob ? cardJob.type : p.result === 'ALLOW' ? 'ACCESS_ALLOW' : `ACCESS_${p.result}`.slice(0, 60),
         cardUid: p.cardUid,
-        memberId: member ? member.userId : null,
+        memberId: cardJob?.memberId ?? (member ? member.userId : null),
         createdAt: tappedAt,
         meta: {
+          ...cardJob?.meta,
           source: 'device-sync',
           syncEventId: p.id ?? null,
           reason: p.reason ?? null,
@@ -224,7 +228,7 @@ export class SyncPushService {
       },
     });
 
-    if (member && p.result === 'ALLOW') {
+    if (!cardJob && member && p.result === 'ALLOW') {
       await tx.gymMemberProfile.update({
         where: { id: member.id },
         data: {
