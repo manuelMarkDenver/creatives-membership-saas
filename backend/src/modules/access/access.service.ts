@@ -5,6 +5,7 @@ import { EventsService } from './events.service';
 import { CardAssignmentService } from './card-assignment.service';
 import { TapCooldownService } from './tap-cooldown.service';
 import { DailyRepository } from '../daily/repositories/daily.repository';
+import { ignoresExpiry } from '../place-types/place-types';
 
 @Injectable()
 export class AccessService {
@@ -425,10 +426,22 @@ export class AccessService {
         orderBy: { endDate: 'desc' },
       });
 
+      // Places with no money (office, home...): people never expire, so no pass is needed.
+      const tenantId = operationalCard.gym?.tenantId;
+      const tenant = tenantId
+        ? await this.prisma.tenant.findUnique({
+            where: { id: tenantId },
+            select: { placeType: true, featureOverrides: true },
+          })
+        : null;
+      const noExpiry =
+        !!tenant && ignoresExpiry(tenant.placeType, tenant.featureOverrides);
+
       if (
-        subscription &&
-        subscription.status === 'ACTIVE' &&
-        new Date(subscription.endDate) >= new Date()
+        noExpiry ||
+        (subscription &&
+          subscription.status === 'ACTIVE' &&
+          new Date(subscription.endDate) >= new Date())
       ) {
         await this.eventsService.logEvent({
           gymId,
@@ -440,7 +453,7 @@ export class AccessService {
         return {
           result: 'ALLOW',
           memberName: `${operationalCard.member.firstName} ${operationalCard.member.lastName}`,
-          expiresAt: subscription.endDate.toISOString(),
+          expiresAt: noExpiry ? undefined : subscription?.endDate.toISOString(),
         };
       } else {
         await this.eventsService.logEvent({

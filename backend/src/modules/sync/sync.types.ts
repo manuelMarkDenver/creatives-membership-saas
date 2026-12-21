@@ -1,3 +1,4 @@
+import type { PlaceConfig } from '../place-types/place-types';
 /**
  * Wire contract with the Android app (mirrors mobile/src/sync/types.ts and mobile/src/domain/types.ts).
  * All timestamps are epoch milliseconds. Change both sides together.
@@ -84,6 +85,11 @@ export type AccessPolicy = {
    * the branch it belongs to (card.branchId === device branch). true = a member's own accessScope applies.
    */
   crossBranchEnabled: boolean;
+  /**
+   * The place's people never expire (place type with no money, e.g. office or home): the tablet
+   * lets them in without a pass. Missing (servers before place types) = false.
+   */
+  ignoreExpiry?: boolean;
 };
 
 export type PullResult = {
@@ -105,6 +111,8 @@ export type PullResult = {
     activityDefaults: SyncActivity[];
   };
   policy?: Partial<AccessPolicy>;
+  /** The place's type with its feature switches, resolved (resolvePlaceConfig). Missing on servers before place types. */
+  placeType?: PlaceConfig;
 };
 
 export type TapPayload = {

@@ -13,6 +13,7 @@ import {
   SyncPayment,
   SyncStaff,
 } from './sync.types';
+import { resolvePlaceConfig } from '../place-types/place-types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Re-send rows changed slightly before the cursor: guards against clock skew between
@@ -52,9 +53,10 @@ export class SyncPullService {
 
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
-      select: { crossBranchAccessEnabled: true },
+      select: { crossBranchAccessEnabled: true, placeType: true, featureOverrides: true },
     });
     const crossBranchEnabled = !!tenant?.crossBranchAccessEnabled;
+    const placeType = resolvePlaceConfig(tenant?.placeType, tenant?.featureOverrides);
 
     const allBranches = await this.prisma.branch.findMany({
       where: { tenantId },
@@ -99,7 +101,9 @@ export class SyncPullService {
         activityDefaults: allActivities.filter((a) => a.kind === 'DEFAULT'),
       },
       // Sent on every pull so turning the add-on on or off reaches devices on their next sync.
-      policy: { ...DEFAULT_POLICY, crossBranchEnabled },
+      policy: { ...DEFAULT_POLICY, crossBranchEnabled, ignoreExpiry: !placeType.features.expiry },
+      // Words, features and billing of the kind of place, on every pull (tablets before 0.1.27 ignore it).
+      placeType,
     };
   }
 
