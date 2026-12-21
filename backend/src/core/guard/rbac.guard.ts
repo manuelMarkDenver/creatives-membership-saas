@@ -64,12 +64,21 @@ export class RBACGuard implements CanActivate {
       request.headers?.['x-tenant-id'];
     const branchId =
       request.params?.branchId ||
+      request.params?.locationId || // gym/locations is another name for branches
       request.query?.branchId ||
       request.headers?.['x-branch-id'];
 
     // Load user's full RBAC info if not already loaded
     if (!user.branchAccess || user.branchAccess.length === 0) {
       await this.loadUserRBACInfo(user);
+    }
+
+    // Some handlers fall back to a tenant named in the request when the user has none. That is
+    // for super admins only; anyone else must belong to a tenant.
+    if (user.role !== Role.SUPER_ADMIN && !user.tenantId) {
+      throw new ForbiddenException(
+        'Access denied: this account is not linked to a tenant',
+      );
     }
 
     // Check role-based access

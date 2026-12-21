@@ -89,6 +89,7 @@ export class AdminMembersController {
       throw new Error('User not authenticated');
     }
 
+    await this.ensureMemberAccess(req, memberId);
     return this.gymMembersService.assignCardToMember(
       memberId,
       purpose,
@@ -107,7 +108,7 @@ export class AdminMembersController {
     }
 
     const targetGymId = this.resolveGymId(req, gymId);
-    this.ensureGymAccess(req, targetGymId);
+    await this.ensureGymAccess(req, targetGymId);
 
     return this.gymMembersService.getPendingAssignmentForAdmin(targetGymId);
   }
@@ -124,6 +125,7 @@ export class AdminMembersController {
       throw new Error('User not authenticated');
     }
 
+    await this.ensureMemberAccess(req, memberId);
     return this.gymMembersService.disableCard(memberId, body, performedBy);
   }
 
@@ -139,13 +141,7 @@ export class AdminMembersController {
       throw new Error('User not authenticated');
     }
 
-    const member = await this.gymMembersService.getMemberById(memberId);
-    const gymId = member.gymMemberProfile?.primaryBranchId;
-    if (!gymId) {
-      throw new BadRequestException('Member has no associated gym');
-    }
-
-    this.ensureGymAccess(req, gymId);
+    await this.ensureMemberAccess(req, memberId);
 
     return this.gymMembersService.cancelMember(memberId, body, performedBy);
   }
@@ -162,6 +158,7 @@ export class AdminMembersController {
       throw new Error('User not authenticated');
     }
 
+    await this.ensureMemberAccess(req, memberId);
     return this.gymMembersService.enableCard(memberId, body, performedBy);
   }
 
@@ -176,6 +173,7 @@ export class AdminMembersController {
       throw new Error('User not authenticated');
     }
 
+    await this.ensureMemberAccess(req, memberId);
     return this.gymMembersService.assignCardToMember(
       memberId,
       'REPLACE',
@@ -195,7 +193,7 @@ export class AdminMembersController {
     }
 
     const targetGymId = this.resolveGymId(req, gymId);
-    this.ensureGymAccess(req, targetGymId);
+    await this.ensureGymAccess(req, targetGymId);
 
     await this.gymMembersService.cancelPendingAssignment(
       targetGymId,
@@ -219,18 +217,12 @@ export class AdminMembersController {
       throw new BadRequestException('memberId is required');
     }
 
-    const member = await this.gymMembersService.getMemberById(body.memberId);
-    const memberGymId = member.gymMemberProfile?.primaryBranchId;
-    if (!memberGymId) {
-      throw new BadRequestException('Member has no associated gym');
-    }
+    const memberGymId = await this.ensureMemberAccess(req, body.memberId);
 
     const targetGymId = body.gymId ?? memberGymId;
     if (targetGymId !== memberGymId) {
       throw new BadRequestException('gymId does not match member gym');
     }
-
-    this.ensureGymAccess(req, targetGymId);
 
     return this.gymMembersService.restartReclaimPending(
       targetGymId,
@@ -248,11 +240,27 @@ export class AdminMembersController {
     return branchAccess[0].branchId;
   }
 
-  private ensureGymAccess(req: RequestWithUser, gymId: string) {
+  /** The member is in the caller's tenant and the caller may act at their home branch, which is returned. */
+  private async ensureMemberAccess(
+    req: RequestWithUser,
+    memberId: string,
+  ): Promise<string> {
+    const { primaryBranchId } =
+      await this.gymMembersService.assertMemberInTenant(memberId, req.user);
+    if (!primaryBranchId) {
+      throw new BadRequestException('Member has no associated gym');
+    }
+    await this.ensureGymAccess(req, primaryBranchId);
+    return primaryBranchId;
+  }
+
+  private async ensureGymAccess(req: RequestWithUser, gymId: string) {
     const user = req.user;
     if (!user) {
       throw new ForbiddenException('User not authenticated');
     }
+
+    await this.gymMembersService.assertBranchInTenant(gymId, user);
 
     if (user.role === Role.SUPER_ADMIN || user.role === Role.OWNER) {
       return;

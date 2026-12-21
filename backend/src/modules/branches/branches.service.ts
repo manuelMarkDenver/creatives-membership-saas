@@ -13,6 +13,7 @@ import {
   UpdateUserBranchAccessDto,
 } from './dto/branch.dto';
 import { SubscriptionsService } from '../subscriptions/subscriptions.service';
+import { assertSameTenant, TenantCaller } from '../../core/guard/tenant-scope';
 
 @Injectable()
 export class BranchesService {
@@ -20,6 +21,18 @@ export class BranchesService {
     private prisma: PrismaService,
     private subscriptionsService: SubscriptionsService,
   ) {}
+
+  /** 404 unless the branch belongs to the caller's tenant. */
+  async assertBranchInTenant(branchId: string, caller: TenantCaller) {
+    const branch = await this.prisma.branch.findUnique({
+      where: { id: branchId },
+      select: { tenantId: true },
+    });
+    if (!branch) {
+      throw new NotFoundException('Branch not found');
+    }
+    assertSameTenant(caller, branch.tenantId, 'Branch not found');
+  }
 
   async createBranch(createBranchDto: CreateBranchDto) {
     try {
@@ -996,6 +1009,14 @@ export class BranchesService {
     });
     if (!branch) {
       throw new NotFoundException('Branch not found');
+    }
+
+    const user = await this.prisma.user.findUnique({
+      where: { id: assignUserToBranchDto.userId },
+      select: { tenantId: true },
+    });
+    if (!user || user.tenantId !== branch.tenantId) {
+      throw new NotFoundException('User not found');
     }
 
     return this.prisma.gymUserBranch.create({
