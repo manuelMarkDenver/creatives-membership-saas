@@ -131,6 +131,7 @@ export class UsersController {
       id,
       req.user,
     );
+    await this.usersService.assertCanChangeUser(id, req.user);
     this.usersService.assertCanGrantRole(data.role, req.user);
     await this.usersService.assertUpdateStaysInTenant(tenantId, data, req.user);
     return this.usersService.updateUser(id, data);
@@ -142,6 +143,7 @@ export class UsersController {
   @AllowedBusinessTypes(BusinessCategory.GYM)
   async remove(@Param('id') id: string, @Req() req: any) {
     await this.usersService.assertUserInTenant(id, req.user);
+    await this.usersService.assertCanChangeUser(id, req.user);
     return this.usersService.deleteUser(id);
   }
 
@@ -167,6 +169,7 @@ export class UsersController {
     }
 
     await this.usersService.assertUserInTenant(id, req.user);
+    await this.usersService.assertCanChangeUser(id, req.user);
     return this.usersService.softDeleteUser(id, deletedBy, {
       reason: reason.trim(),
       notes,
@@ -197,6 +200,7 @@ export class UsersController {
     }
 
     await this.usersService.assertUserInTenant(id, req.user);
+    await this.usersService.assertCanChangeUser(id, req.user);
     return this.usersService.restoreUser(id, performedBy, {
       reason: reason.trim(),
       notes,
@@ -234,6 +238,7 @@ export class UsersController {
     }
 
     await this.usersService.assertUserInTenant(userId, req.user);
+    await this.usersService.assertCanChangeUser(userId, req.user);
     return this.usersService.uploadUserPhoto(userId, file);
   }
 
@@ -244,6 +249,7 @@ export class UsersController {
   @AllowedBusinessTypes(BusinessCategory.GYM)
   async deleteUserPhoto(@Param('id') userId: string, @Req() req: any) {
     await this.usersService.assertUserInTenant(userId, req.user);
+    await this.usersService.assertCanChangeUser(userId, req.user);
     return this.usersService.deleteUserPhoto(userId);
   }
 }

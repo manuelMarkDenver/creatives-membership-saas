@@ -104,7 +104,7 @@ describe('Sync API (e2e)', () => {
       .set({ 'x-bypass-auth': 'true', 'x-bypass-user': ownerEmail })
       .send({ pin: '2580' })
       .expect(200);
-    const { kioskPinHash } = await prisma.user.findUniqueOrThrow({ where: { id: ownerId } });
+    const { kioskPinHash } = await prisma.user.findUniqueOrThrow({ where: { id: ownerId }, select: { kioskPinHash: true } });
     expect(kioskPinHash).toMatch(/^pbkdf2-sha256\$100000\$[A-Za-z0-9+/=]+\$[A-Za-z0-9+/=]+$/);
     expect(verifyKioskPin('2580', kioskPinHash!)).toBe(true);
     expect(verifyKioskPin('0000', kioskPinHash!)).toBe(false);

@@ -64,6 +64,21 @@ export class UsersService {
     }
   }
 
+  /** Nobody can change the account of someone above them: a manager can't touch the owner's. */
+  async assertCanChangeUser(id: string, caller: TenantCaller): Promise<void> {
+    if (caller.role === Role.SUPER_ADMIN) return;
+    const user = await this.prisma.user.findUnique({
+      where: { id },
+      select: { role: true },
+    });
+    if (
+      user?.role === Role.SUPER_ADMIN ||
+      (user?.role === Role.OWNER && caller.role !== Role.OWNER)
+    ) {
+      throw new ForbiddenException("You cannot change this person's account");
+    }
+  }
+
   /** A user can't be moved to another tenant, or to another tenant's branch. */
   async assertUpdateStaysInTenant(
     userTenantId: string | null,

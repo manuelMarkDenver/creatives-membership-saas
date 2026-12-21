@@ -121,6 +121,7 @@ export class AuthController {
       // Find user by email
       const user = await this.prisma.user.findUnique({
         where: { email },
+        omit: { password: false },
         include: {
           tenant: true,
         },
@@ -326,6 +327,7 @@ export class AuthController {
     // Get the full user data from database
     const user = await this.prisma.user.findUnique({
       where: { id: authenticatedUser.id },
+      omit: { emailVerificationToken: false },
       include: { tenant: true },
     });
 
@@ -386,6 +388,7 @@ export class AuthController {
       // Get the user with password field
       const user = await this.prisma.user.findUnique({
         where: { id: authenticatedUser.id },
+        omit: { password: false },
       });
 
       if (!user || !user.password) {
