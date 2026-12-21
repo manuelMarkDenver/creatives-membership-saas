@@ -1,0 +1,57 @@
+import {
+  Controller,
+  ForbiddenException,
+  Get,
+  NotFoundException,
+  Query,
+  UseGuards,
+} from '@nestjs/common';
+import type { User } from '@prisma/client';
+import { Role } from '@prisma/client';
+import { AuthGuard } from '../../core/auth/auth.guard';
+import { GetUser } from '../../core/auth/decorators/get-user.decorator';
+import { PrismaService } from '../../core/prisma/prisma.service';
+import {
+  FEATURE_KEYS,
+  PLACE_GROUPS,
+  PLACE_TYPES,
+  resolvePlaceConfig,
+} from './place-types';
+
+/** Place types: the list (for the super admin's select) and the current place's resolved config. */
+@Controller('place-types')
+@UseGuards(AuthGuard)
+export class PlaceTypesController {
+  constructor(private prisma: PrismaService) {}
+
+  @Get()
+  list() {
+    return {
+      groups: PLACE_GROUPS,
+      types: PLACE_TYPES,
+      featureKeys: FEATURE_KEYS,
+    };
+  }
+
+  /**
+   * The caller's place's type, resolved. A super admin (no place of their own) names the place
+   * with ?tenantId=; anyone else always gets their own place, whatever they pass.
+   */
+  @Get('current')
+  async current(@GetUser() user: User, @Query('tenantId') tenantId?: string) {
+    const id =
+      user.role === Role.SUPER_ADMIN
+        ? tenantId || user.tenantId
+        : user.tenantId;
+    if (!id) throw new ForbiddenException('No place selected');
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id },
+      select: { id: true, placeType: true, featureOverrides: true },
+    });
+    if (!tenant) throw new NotFoundException('Place not found');
+    return {
+      tenantId: tenant.id,
+      placeType: resolvePlaceConfig(tenant.placeType, tenant.featureOverrides),
+    };
+  }
+}

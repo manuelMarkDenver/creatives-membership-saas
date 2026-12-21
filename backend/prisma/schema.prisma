@@ -12,6 +12,12 @@ model Tenant {
   name                            String
   slug                            String                  @unique
   category                        BusinessCategory
+  /// Kind of place (src/modules/place-types/place-types.ts): words, features and dashboard.
+  /// Set by a super admin on the Tenants page. Unknown keys behave as "general".
+  placeType                       String                  @default("general")
+  /// This place's own feature switches on top of its type ({ hours: true, ... }); null = the type's.
+  /// Read only through resolvePlaceConfig (money features stay off for types with no member billing).
+  featureOverrides                Json?
   /// Paid add-on, switched on by a super admin: members may be allowed into other branches.
   /// Off = every member can only use their home branch, whatever their own access setting says.
   crossBranchAccessEnabled        Boolean                 @default(false)
