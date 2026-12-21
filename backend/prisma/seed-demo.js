@@ -111,6 +111,8 @@ async function main() {
       name: 'Tap1k Demo Gym',
       slug: SLUG,
       category: 'GYM',
+      // A super admin can reset its history from the web (Reset demo data).
+      isDemo: true,
       email: ownerEmail,
       adminEmailRecipients: [],
       // Demo data never emails anyone.

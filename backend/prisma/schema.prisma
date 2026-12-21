@@ -15,6 +15,9 @@ model Tenant {
   /// Paid add-on, switched on by a super admin: members may be allowed into other branches.
   /// Off = every member can only use their home branch, whatever their own access setting says.
   crossBranchAccessEnabled        Boolean                 @default(false)
+  /// A demo / sample place (made by a seeder). A super admin can reset its history from the web;
+  /// the reset endpoint refuses every place without this flag.
+  isDemo                          Boolean                 @default(false)
   status                          TenantStatus            @default(PENDING)
   logoUrl                         String?
   address                         String?
