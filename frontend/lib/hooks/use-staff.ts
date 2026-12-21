@@ -38,17 +38,16 @@ export function apiError(error: unknown, fallback: string): string {
 
 export const accessFor = (role: string): Access => (role === 'MANAGER' ? 'MANAGER_ACCESS' : 'STAFF_ACCESS')
 const roleOrder = ['OWNER', 'MANAGER', 'STAFF']
-// Staff share a list with everyone else on the server, newest first, so ask for each role by itself.
-const LIMIT = 200
+// Staff share a list with everyone else on the server, so ask for each role by itself.
 
 type UserRow = User & { gymUserBranches?: { branchId: string; accessLevel: string; isPrimary: boolean; branch?: { name: string } }[] }
 
 /** Staff of one place, or of every place when a super admin hasn't picked one. */
 export function useStaff(tenantId: string, everyPlace: boolean) {
   const place = everyPlace ? '' : tenantId
-  const owners = useUsersByTenant(place, { role: 'OWNER' as Role, limit: LIMIT })
-  const managers = useUsersByTenant(place, { role: 'MANAGER' as Role, limit: LIMIT })
-  const staff = useUsersByTenant(place, { role: 'STAFF' as Role, limit: LIMIT })
+  const owners = useUsersByTenant(place, { role: 'OWNER' as Role })
+  const managers = useUsersByTenant(place, { role: 'MANAGER' as Role })
+  const staff = useUsersByTenant(place, { role: 'STAFF' as Role })
   const system = useSystemStaffStats(everyPlace)
 
   const queries = everyPlace ? [system] : [owners, managers, staff]
