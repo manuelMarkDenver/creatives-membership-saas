@@ -91,22 +91,29 @@ interface PlannedDay {
 export function generateDemoHistory(opts: DemoHistoryOptions): DemoEvent[] {
   const days = opts.days ?? DEMO_HISTORY_DAYS;
   const rnd = seededRandom(opts.seed ?? 1);
-  const between = (lo: number, hi: number) => Math.round(lo + rnd() * (hi - lo));
+  const between = (lo: number, hi: number) =>
+    Math.round(lo + rnd() * (hi - lo));
   const today = localDateOf(opts.now);
   const planned: PlannedDay[] = [];
 
   for (let back = days - 1; back >= 0; back--) {
-    const date = localDateOf(new Date(localDayStart(today).getTime() - back * DAY + 12 * 60 * MIN));
+    const date = localDateOf(
+      new Date(localDayStart(today).getTime() - back * DAY + 12 * 60 * MIN),
+    );
     const weekend = isWeekend(date);
     for (const person of opts.people) {
       if (rnd() >= (weekend ? 0.3 : 0.85)) continue;
-      const inAt = weekend ? between(9 * 60, 11 * 60) : between(7 * 60, 9 * 60 + 30);
-      const outAt = inAt + (weekend ? between(120, 300) : between(7 * 60, 9 * 60 + 30));
+      const inAt = weekend
+        ? between(9 * 60, 11 * 60)
+        : between(7 * 60, 9 * 60 + 30);
+      const outAt =
+        inAt + (weekend ? between(120, 300) : between(7 * 60, 9 * 60 + 30));
       const taps = [inAt];
       if (!weekend && rnd() < 0.3) {
         const lunchOut = between(12 * 60, 12 * 60 + 30);
         const lunchIn = lunchOut + between(30, 60);
-        if (lunchOut > inAt + 60 && lunchIn < outAt - 60) taps.push(lunchOut, lunchIn);
+        if (lunchOut > inAt + 60 && lunchIn < outAt - 60)
+          taps.push(lunchOut, lunchIn);
       }
       taps.push(outAt);
 
@@ -121,7 +128,8 @@ export function generateDemoHistory(opts: DemoHistoryOptions): DemoEvent[] {
             const start = cursor;
             const end = Math.min(start + between(15, 90), sessionEnd - 5);
             if (end - start < 10) break;
-            const activity = opts.activities[Math.floor(rnd() * opts.activities.length)];
+            const activity =
+              opts.activities[Math.floor(rnd() * opts.activities.length)];
             // Now and then nobody taps END: the OUT tap (or the next START) closes it.
             const closedByOut = rnd() < 0.15 && k === count - 1;
             activities.push({ activity, start, end: closedByOut ? null : end });
@@ -136,7 +144,11 @@ export function generateDemoHistory(opts: DemoHistoryOptions): DemoEvent[] {
 
   // A couple of forgotten tap outs, on past days (today may simply not be over yet).
   const candidates = planned.filter((p) => p.date !== today);
-  for (let n = 0; n < (opts.missingTapOuts ?? DEMO_MISSING_TAP_OUTS) && candidates.length; n++) {
+  for (
+    let n = 0;
+    n < (opts.missingTapOuts ?? DEMO_MISSING_TAP_OUTS) && candidates.length;
+    n++
+  ) {
     const [pick] = candidates.splice(Math.floor(rnd() * candidates.length), 1);
     pick.dropLastOut = true;
   }
@@ -144,16 +156,42 @@ export function generateDemoHistory(opts: DemoHistoryOptions): DemoEvent[] {
   const events: DemoEvent[] = [];
   const nowMs = opts.now.getTime();
   for (const day of planned) {
-    const at = (minutes: number) => new Date(localDayStart(day.date).getTime() + minutes * MIN);
-    const base = { gymId: day.person.branchId, cardUid: day.person.cardUid, memberId: day.person.memberId };
+    const at = (minutes: number) =>
+      new Date(localDayStart(day.date).getTime() + minutes * MIN);
+    const base = {
+      gymId: day.person.branchId,
+      cardUid: day.person.cardUid,
+      memberId: day.person.memberId,
+    };
     const taps = day.dropLastOut ? day.taps.slice(0, -1) : day.taps;
     for (const t of taps) {
-      events.push({ ...base, type: 'ACCESS_ALLOW', createdAt: at(t), meta: { source: 'demo' } });
+      events.push({
+        ...base,
+        type: 'ACCESS_ALLOW',
+        createdAt: at(t),
+        meta: { source: 'demo' },
+      });
     }
     for (const a of day.activities) {
-      const meta = { source: 'demo', activityId: a.activity.id, activityCode: a.activity.code, activityName: a.activity.name };
-      events.push({ ...base, type: 'ACTIVITY_START', createdAt: at(a.start), meta });
-      if (a.end !== null) events.push({ ...base, type: 'ACTIVITY_END', createdAt: at(a.end), meta });
+      const meta = {
+        source: 'demo',
+        activityId: a.activity.id,
+        activityCode: a.activity.code,
+        activityName: a.activity.name,
+      };
+      events.push({
+        ...base,
+        type: 'ACTIVITY_START',
+        createdAt: at(a.start),
+        meta,
+      });
+      if (a.end !== null)
+        events.push({
+          ...base,
+          type: 'ACTIVITY_END',
+          createdAt: at(a.end),
+          meta,
+        });
     }
   }
   return events
@@ -163,7 +201,12 @@ export function generateDemoHistory(opts: DemoHistoryOptions): DemoEvent[] {
 
 type Db = Pick<
   PrismaClient,
-  'branch' | 'gymMemberProfile' | 'activity' | 'event' | 'eventCorrection' | 'tapCooldown'
+  | 'branch'
+  | 'gymMemberProfile'
+  | 'activity'
+  | 'event'
+  | 'eventCorrection'
+  | 'tapCooldown'
 >;
 
 export interface DemoRebuildResult {
@@ -196,12 +239,16 @@ export async function rebuildDemoHistory(
   const live = branches.filter((b) => !b.deletedAt);
   const fallbackBranch = (live.find((b) => b.isMainBranch) ?? live[0])?.id;
 
-  const corrections = await db.eventCorrection.deleteMany({ where: { tenantId } });
+  const corrections = await db.eventCorrection.deleteMany({
+    where: { tenantId },
+  });
   const deletedEvents = branchIds.length
     ? await db.event.deleteMany({ where: { gymId: { in: branchIds } } })
     : { count: 0 };
   if (branchIds.length) {
-    await db.tapCooldown.deleteMany({ where: { terminal: { gymId: { in: branchIds } } } });
+    await db.tapCooldown.deleteMany({
+      where: { terminal: { gymId: { in: branchIds } } },
+    });
   }
 
   await ensureDefaultActivities(db, tenantId);
@@ -218,8 +265,12 @@ export async function rebuildDemoHistory(
   const liveIds = new Set(live.map((b) => b.id));
   const people: DemoPerson[] = [];
   for (const p of profiles) {
-    const branchId = p.primaryBranchId && liveIds.has(p.primaryBranchId) ? p.primaryBranchId : fallbackBranch;
-    if (branchId) people.push({ memberId: p.userId, cardUid: p.cardUid, branchId });
+    const branchId =
+      p.primaryBranchId && liveIds.has(p.primaryBranchId)
+        ? p.primaryBranchId
+        : fallbackBranch;
+    if (branchId)
+      people.push({ memberId: p.userId, cardUid: p.cardUid, branchId });
   }
 
   const events = generateDemoHistory({
@@ -231,7 +282,10 @@ export async function rebuildDemoHistory(
   });
   if (events.length) {
     await db.event.createMany({
-      data: events.map((e) => ({ ...e, meta: e.meta as Prisma.InputJsonObject })),
+      data: events.map((e) => ({
+        ...e,
+        meta: e.meta as Prisma.InputJsonObject,
+      })),
     });
   }
   const today = localDateOf(now);
@@ -243,7 +297,11 @@ export async function rebuildDemoHistory(
     },
     people: people.length,
     activities: activities.length,
-    from: localDateOf(new Date(localDayStart(today).getTime() - (days - 1) * DAY + 12 * 60 * MIN)),
+    from: localDateOf(
+      new Date(
+        localDayStart(today).getTime() - (days - 1) * DAY + 12 * 60 * MIN,
+      ),
+    ),
     to: today,
   };
 }
