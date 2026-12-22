@@ -101,8 +101,8 @@ describe('only in the last period of the month (the default)', () => {
   });
 
   it('nothing earned all month: nothing taken, and it says so', () => {
-    const [sss] = items([official('sss')], { gross: 0, earlier: [lockedAs(FIRST, 0)] });
-    expect(sss).toMatchObject({ employeeCentavos: 0, employerCentavos: 0, missing: [], note: 'No pay to work it out from. Type an amount if one is due.' });
+    // PhilHealth too: a daily rate has no monthly salary to go by, but there is no pay to ask about
+    for (const i of items([official('sss'), official('philhealth')], { gross: 0, earlier: [lockedAs(FIRST, 0)] })) expect(i).toMatchObject({ employeeCentavos: 0, employerCentavos: 0, missing: [], note: 'No pay to work it out from. Type an amount if one is due.' });
   });
 
   it('no rate, so no pay from here: nothing is worked out or asked for', () => {
@@ -247,6 +247,9 @@ describe('additions', () => {
       const first = items(list, { period: FIRST, gross: 8_000, salary: 16_000 });
       return items(list, { gross: 8_000, salary: 16_000, earlier: [lockedAs(FIRST, 8_000, first)] });
     };
+    expect(run(true)[1].short).toBe('Pay of ₱18,000 is in the ₱17,750 to ₱18,249.99 bracket, employee share ₱900');
+    const [, pagibig] = items([allowance(true), official('pagibig')], { gross: 8_000, salary: 16_000 });
+    expect(pagibig.short).toBe('Monthly salary with additions of ₱17,000 counts as ₱10,000, the highest: 2%, employee share ₱200');
     // 16,000 + 2 x 1,000 = 18,000 → 900; without: 16,000 → 800. PhilHealth 2.5% of 16,000 both times
     expect(run(true).map((i) => both(i)[0])).toEqual([1_000, 900, 400]);
     expect(run(false).map((i) => both(i)[0])).toEqual([1_000, 800, 400]);

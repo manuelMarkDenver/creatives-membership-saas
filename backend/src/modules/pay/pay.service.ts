@@ -64,7 +64,6 @@ interface RecordDetail {
   splits: Record<string, MonthSplit>;
   /** The locked periods before it in the month, whose pay and deductions it counted on. */
   basedOn: string[];
-  notices: string[];
 }
 
 export type { PayDayView, PayLine } from './pay-line';
@@ -162,6 +161,22 @@ const totalsOf = (people: PayLine[]): PeriodView['totals'] => ({
 });
 
 const detailOf = (r: StoredRecord) => r.detail as unknown as RecordDetail | null;
+
+/** "PhilHealth for 2 people" in a sentence, when someone still has to type amounts. */
+function missingText(people: PayLine[], say: (what: string) => string): string[] {
+  const missing = new Map<string, number>();
+  for (const i of people.flatMap((p) => p.items))
+    if (i.missing.length) missing.set(i.name, (missing.get(i.name) ?? 0) + 1);
+  if (!missing.size) return [];
+  return [
+    say(
+      [...missing]
+        .map(([name, n]) => `${name} for ${n} ${n === 1 ? 'person' : 'people'}`)
+        .join(', '),
+    ),
+  ];
+}
+
 const names = (people: PayLine[]) => people.map((p) => p.name).join(', ');
 
 const isEmpty = (people: PayLine[]) =>
@@ -343,7 +358,7 @@ export class PayService {
       month: detail && { month: detail.month, isLast: detail.isLastOfMonth, canChange: false },
       notices: [
         ...(detail && isCurrent ? await this.monthChanged(tenantId, record, detail) : []),
-        ...(detail?.notices ?? []),
+        ...missingText(people, (what) => `Locked without ${what}: not in net pay.`),
       ],
       problems: [],
       isEmpty: isEmpty(people),
@@ -547,7 +562,6 @@ export class PayService {
       isLastOfMonth: place.isLast,
       splits,
       basedOn: earlierRecords.map((r) => r.id),
-      notices,
     };
     return {
       from,
@@ -608,14 +622,10 @@ export class PayService {
     records: StoredRecord[],
     people: PayLine[],
   ): string[] {
-    const notices: string[] = [];
-    const missing = new Map<string, number>();
-    for (const i of people.flatMap((p) => p.items))
-      if (i.missing.length) missing.set(i.name, (missing.get(i.name) ?? 0) + 1);
-    if (missing.size)
-      notices.push(
-        `Amounts to type: ${[...missing].map(([name, n]) => `${name} for ${n} ${n === 1 ? 'person' : 'people'}`).join(', ')}. They are not in net pay until you do.`,
-      );
+    const notices = missingText(
+      people,
+      (what) => `Amounts to type: ${what}. They are not in net pay until you do.`,
+    );
     const later = records.filter(
       (r) => r.status === 'APPROVED' && r.to.slice(0, 7) === month && r.from > period.to,
     );

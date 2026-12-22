@@ -163,13 +163,13 @@ export function ruleText(rule: PayRule, takes: Takes): string {
   return [percent(rule.employeeRate), ...limits].join(', ');
 }
 
-/** The pay a benefit goes by, or why it isn't known. */
+/** The pay a benefit goes by, or why it isn't known. `salary`: it is a monthly salary, in words, not pay so far. */
 function basisOf(
   b: BenefitSetup,
   c: BenefitContext,
   rule: PercentRule | BracketRule,
   addedNow: number,
-): { centavos: number; how: string; isSalary?: true } | { note: string } {
+): { centavos: number; how: string; salary?: string } | { note: string } {
   const kind = b.official ? OFFICIAL_BENEFITS[b.official].basis : 'EARNED';
   const withAdditions = b.direction === 'TAKE';
   if (kind === 'BASIC_SALARY') {
@@ -180,7 +180,7 @@ function basisOf(
     return {
       centavos: c.salaryCentavos,
       how: `Monthly salary ${pesos(c.salaryCentavos)}`,
-      isSalary: true,
+      salary: 'monthly salary',
     };
   }
   const counted = withAdditions ? addedNow + sum(c.earlier.map((e) => e.countedCentavos)) : 0;
@@ -195,7 +195,7 @@ function basisOf(
     return {
       centavos: c.salaryCentavos + counted,
       how: `Monthly salary ${pesos(c.salaryCentavos)}${counted ? ` + additions ${pesos(counted)}` : ''}`,
-      isSalary: true,
+      salary: counted ? 'monthly salary with additions' : 'monthly salary',
     };
   }
   if (monthly && c.notLocked.length) return waits;
@@ -221,9 +221,9 @@ function basisOf(
 }
 
 /** "Pay of ₱18,000 is in the ₱17,750 to ₱18,249.99 bracket, employee share ₱900" */
-function shortText(rule: PercentRule | BracketRule, basis: number, isSalary: boolean, m: Contribution): string {
+function shortText(rule: PercentRule | BracketRule, basis: number, salary: string | undefined, m: Contribution): string {
   const share = `employee share ${roundPesos(m.employeeMonthCentavos)}`;
-  const pay = isSalary ? 'Monthly salary' : 'Pay';
+  const pay = salary ? `M${salary.slice(1)}` : 'Pay';
   if (rule.kind === 'BRACKETS') {
     const at = rule.brackets.filter((b) => b.payFrom <= basis).length - 1;
     const next = rule.brackets[at + 1]?.payFrom;
@@ -237,7 +237,7 @@ function shortText(rule: PercentRule | BracketRule, basis: number, isSalary: boo
     return `${pay} of ${roundPesos(basis)} counts as ${roundPesos(floor)}, the lowest: ${rate}, ${share}`;
   if (cap !== null && basis > cap)
     return `${pay} of ${roundPesos(basis)} counts as ${roundPesos(cap)}, the highest: ${rate}, ${share}`;
-  return `${rate} of ${isSalary ? 'the monthly salary' : 'the pay'} of ${roundPesos(basis)}, ${share}`;
+  return `${rate} of the ${salary ?? 'pay'} of ${roundPesos(basis)}, ${share}`;
 }
 
 /** "2.5% of ₱20,000.00 = ₱500.00", and what counted when it was below the floor or above the cap. */
@@ -280,6 +280,10 @@ function workOut(b: BenefitSetup, c: BenefitContext, addedNow: number): Worked {
     checkedOn: rule.checkedOn ?? null,
   };
   const every = b.takes === 'EVERY';
+  // Nothing earned all month and no salary: there is no amount to ask for
+  const noPay =
+    c.salaryCentavos === null && c.grossCentavos === 0 && c.daysWithoutRate === 0 && addedNow === 0 && !c.notLocked.length &&
+    (every || c.earlier.every((e) => e.grossCentavos === 0 && e.countedCentavos === 0));
   if (b.takes === 'LAST' && !c.isLast) return { ...nothing(lastNote(month)), rule: ruleView };
   if (b.takes === 'SPLIT' && c.notLocked.length)
     return {
@@ -306,17 +310,19 @@ function workOut(b: BenefitSetup, c: BenefitContext, addedNow: number): Worked {
     short = ruleView.text;
     how.push(ruleView.text + (whole.employer ? `, employer ${pesos(whole.employer)}` : ''));
   } else {
+    if (noPay && (rule.kind === 'BRACKETS' || rule.floorCentavos !== null))
+      return { ...nothing(NO_PAY), rule: ruleView, basisCentavos: 0 };
     const basis = basisOf(b, c, rule, addedNow);
     if ('note' in basis) return { ...ask(basis.note), rule: ruleView };
     how.push(basis.how);
     basisCentavos = basis.centavos;
-    if (!settle && !basis.isSalary) {
+    if (!settle && !basis.salary) {
       basisCentavos = roundedShare(basis.centavos * c.place.of, c.place.done);
       how.push(`At this pace ${pesos(basisCentavos)} for the month. The last period settles it.`);
     }
     const hasMinimum = rule.kind === 'BRACKETS' || rule.floorCentavos !== null;
     if (basisCentavos === 0 && hasMinimum)
-      return { ...nothing('No pay to work it out from. Type an amount if one is due.', how), rule: ruleView, basisCentavos };
+      return { ...nothing(NO_PAY, how), rule: ruleView, basisCentavos };
     const asked: Benefit = {
       id: b.id,
       name: b.name,
@@ -334,7 +340,7 @@ function workOut(b: BenefitSetup, c: BenefitContext, addedNow: number): Worked {
           employer: m.employerCentavos - before.employer,
         };
       parts = m.parts;
-      short = shortText(rule, basisCentavos, !!basis.isSalary, m);
+      short = shortText(rule, basisCentavos, basis.salary, m);
       how.push(...amountText(rule, basisCentavos, m));
     } catch {
       return { ...ask('Could not be worked out with its rule. Check the rule, or type the amount.'), how, basisCentavos, rule: ruleView };
@@ -360,6 +366,7 @@ function workOut(b: BenefitSetup, c: BenefitContext, addedNow: number): Worked {
   return { ...left, note: null, short, how, basisCentavos, rule: ruleView, parts };
 }
 
+const NO_PAY = 'No pay to work it out from. Type an amount if one is due.';
 const lastNote = (month: string) => `Comes with the last pay of ${monthName(month)}`;
 
 /** In the order the place gave them, additions first: they can count as pay for the rest. */

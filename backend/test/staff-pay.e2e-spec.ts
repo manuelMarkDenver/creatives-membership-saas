@@ -696,7 +696,7 @@ describe('Staff pay (e2e)', () => {
       const v = await p.see(OCT2);
       expect(v.people[0].items[0]).toMatchObject({ missing: ['employee', 'employer'], note: expect.stringContaining('Oct 1 to 15 is not locked') });
       expect(v.notices).toEqual(['Amounts to type: SSS for 1 person. They are not in net pay until you do.']);
-      await p.lockIt(OCT2); // it never blocks
+      expect((await p.lockIt(OCT2)).notices).toEqual(['Locked without SSS for 1 person: not in net pay.']); // it never blocks
     });
 
     it('locking both halves at the same moment never mixes them up', async () => {
