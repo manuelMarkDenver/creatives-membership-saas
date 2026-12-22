@@ -165,17 +165,7 @@ export class EmailService {
       email,
     );
 
-    // Console log for development
-    this.logger.log('\n' + '='.repeat(80));
-    this.logger.log('📧 EMAIL VERIFICATION');
-    this.logger.log('='.repeat(80));
-    this.logger.log(`To: ${email}`);
-    this.logger.log(`Name: ${name}`);
-    this.logger.log(`Business: ${businessName}`);
-    this.logger.log(`Verification URL: ${verificationUrl}`);
-    this.logger.log(`Token: ${token.substring(0, 50)}...`);
-    this.logger.log('='.repeat(80) + '\n');
-
+    // Never log the link: opening it signs someone in. Locally, read the email in Mailpit.
     const fromEmail = defaultFromEmail();
     const fromName = process.env.EMAIL_FROM_NAME || 'Tap1k';
     const subject = 'Welcome to Tap1k - Verify Your Email';

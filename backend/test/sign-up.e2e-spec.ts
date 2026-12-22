@@ -168,4 +168,21 @@ describe('Sign-up (e2e)', () => {
     expect(logged).not.toContain(reset.body.tempPassword);
     log.mockRestore();
   });
+
+  it('never logs the emailed link, which signs its owner in', async () => {
+    const log = jest.spyOn(Logger.prototype, 'log');
+    const { link } = await verified();
+    const logged = JSON.stringify(log.mock.calls);
+    log.mockRestore();
+    expect(link!.length).toBeGreaterThan(50);
+    expect(logged).not.toContain(link!.slice(0, 40));
+    expect(logged).not.toContain('verify-email?token');
+  });
+
+  it('has no open addresses for sending notices', async () => {
+    for (const path of ['send', 'bulk', 'welcome']) {
+      await http().post(`/api/v1/notifications/${path}`).send({}).expect(404);
+    }
+    await http().get('/api/v1/notifications/health').expect(404);
+  });
 });
