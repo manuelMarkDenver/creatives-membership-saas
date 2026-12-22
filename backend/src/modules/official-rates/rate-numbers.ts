@@ -30,8 +30,8 @@ export interface PercentNumbers {
   employeeRate: number;
   employerRate: number;
   /** Pag-IBIG only: another employee rate for pay up to and including this. */
-  lowPayUpTo: number | null;
-  lowPayEmployeeRate: number | null;
+  lowPayUpTo?: number | null;
+  lowPayEmployeeRate?: number | null;
 }
 export type RateNumbers = SssNumbers | PercentNumbers;
 export type NumbersRule = Omit<BracketRule, 'from' | 'through'> | Omit<PercentRule, 'from' | 'through'>;
@@ -43,7 +43,7 @@ export const FIRST_NUMBERS: Record<OfficialBenefit, RateNumbers> = {
     employeeRate: 500, employerRate: 1000, ecLow: 10_00, ecHigh: 30_00, ecHighFrom: 15_000_00,
   },
   PHILHEALTH: {
-    floor: 10_000_00, cap: 100_000_00, employeeRate: 250, employerRate: 250, lowPayUpTo: null, lowPayEmployeeRate: null,
+    floor: 10_000_00, cap: 100_000_00, employeeRate: 250, employerRate: 250,
   },
   PAGIBIG: {
     floor: null, cap: 10_000_00, employeeRate: 200, employerRate: 200, lowPayUpTo: 1_500_00, lowPayEmployeeRate: 100,
@@ -120,11 +120,12 @@ function checkPercent(benefit: OfficialBenefit, n: PercentNumbers) {
   if (n.floor !== null && n.cap !== null && n.floor >= n.cap) {
     throw wrong('The lowest pay counted must be below the highest');
   }
-  if ((n.lowPayUpTo === null) !== (n.lowPayEmployeeRate === null)) {
+  // Fields of its own: readNumbers refuses them for the others
+  if (benefit !== 'PAGIBIG') return;
+  if ((n.lowPayUpTo == null) !== (n.lowPayEmployeeRate == null)) {
     throw wrong('Low pay needs both an amount and a rate, or neither');
   }
-  if (n.lowPayUpTo === null || n.lowPayEmployeeRate === null) return;
-  if (benefit !== 'PAGIBIG') throw wrong('Only Pag-IBIG has another rate for low pay');
+  if (n.lowPayUpTo == null || n.lowPayEmployeeRate == null) return;
   if (n.lowPayEmployeeRate > n.employeeRate) throw wrong('The rate for low pay must not be above the normal one');
   if (n.cap !== null && n.lowPayUpTo >= n.cap) throw wrong('Low pay must be below the highest pay counted');
 }
@@ -138,8 +139,8 @@ export function ruleOf(benefit: OfficialBenefit, numbers: RateNumbers): NumbersR
     capCentavos: n.cap,
     employeeRate: n.employeeRate,
     employerRate: n.employerRate,
-    ...(n.lowPayUpTo !== null &&
-      n.lowPayEmployeeRate !== null && { lowPay: { upToCentavos: n.lowPayUpTo, employeeRate: n.lowPayEmployeeRate } }),
+    ...(n.lowPayUpTo != null &&
+      n.lowPayEmployeeRate != null && { lowPay: { upToCentavos: n.lowPayUpTo, employeeRate: n.lowPayEmployeeRate } }),
   };
 }
 
@@ -191,7 +192,7 @@ export function inWords(benefit: OfficialBenefit, numbers: RateNumbers): Line[] 
     ...(benefit === 'PAGIBIG'
       ? [{
           name: 'Low pay',
-          value: n.lowPayUpTo === null || n.lowPayEmployeeRate === null
+          value: n.lowPayUpTo == null || n.lowPayEmployeeRate == null
             ? 'No other rate'
             : `Employee pays ${percent(n.lowPayEmployeeRate)} at ${peso(n.lowPayUpTo)} a month or less`,
         }]

@@ -204,6 +204,14 @@ describe('Official rates (e2e)', () => {
   });
 
   describe('drafts and confirming', () => {
+    it('takes the fields the page sends for each benefit', async () => {
+      const { SSS, PHILHEALTH, PAGIBIG } = FIRST_NUMBERS;
+      expect(Object.keys(PHILHEALTH).sort()).toEqual(['cap', 'employeeRate', 'employerRate', 'floor']);
+      for (const over of [{}, { benefit: 'sss', numbers: SSS }, { benefit: 'pagibig', numbers: { ...PAGIBIG, lowPayUpTo: null, lowPayEmployeeRate: null } }]) {
+        await call('delete', `/drafts/${await addDraft(over)}`).expect(200);
+      }
+    });
+
     it('refuses wrong drafts with a reason', async () => {
       const wrong: [string, object][] = [
         ['month', { from: '2027-13' }], ['order', { from: `${NEXT}-05`, through: `${NEXT}-01` }], ['too far', { through: `${NEXT + 1}-01` }],
