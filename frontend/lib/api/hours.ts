@@ -51,11 +51,17 @@ export interface HoursActivityPeriod {
   /** null = still open at the end of the day (adds no time). */
   end: string | null
   seconds: number
+  /** Missing on older servers, like `mark`. */
+  paid?: boolean
+  /** Shorter or longer than the place wants. */
+  mark?: 'SHORT' | 'LONG' | null
   startRef?: string
   /** Set when an END event closed it (not an OUT tap or the next start). */
   endRef?: string
   edited?: boolean
 }
+
+export type LeaveReason = 'SICK' | 'EMERGENCY' | 'PERSONAL'
 
 export interface HoursRow {
   memberId: string
@@ -63,7 +69,7 @@ export interface HoursRow {
   nickname: string | null
   /** Works here, apart from the place's own people. */
   isStaff?: boolean
-  /** On a shift right now, so the tap out isn't missing yet. */
+  /** Still in, so the tap out isn't missing yet. */
   atWork?: boolean
   /** Their day can end the next morning. */
   worksShifts?: boolean
@@ -74,6 +80,10 @@ export interface HoursRow {
   totalSeconds: number
   /** Without unpaid breaks. Missing on older servers. */
   paidSeconds?: number
+  /** The unpaid breaks in totalSeconds. */
+  unpaidSeconds?: number
+  /** Why they left before the end of their shift. */
+  leaveReason?: LeaveReason | null
   tapCount: number
   missingTapOut: boolean
   taps: HoursTap[]

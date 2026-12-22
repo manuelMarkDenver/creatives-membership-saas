@@ -6,7 +6,16 @@ import { Badge } from '@/components/ui/badge'
 import { HoursRow } from '@/lib/api/hours'
 import { cn } from '@/lib/utils'
 import { EditSpec } from './corrections'
-import { activitySeconds, dateIn, formatDuration, formatTime, NEEDS_A_LOOK } from './format'
+import {
+  activitySeconds,
+  dateIn,
+  formatDuration,
+  formatTime,
+  LEAVE_WORDS,
+  MARK_WORDS,
+  NEEDS_A_LOOK,
+  paidSeconds,
+} from './format'
 
 export interface DayRowProps {
   row: HoursRow
@@ -19,7 +28,8 @@ export interface DayRowProps {
   timeZone: string
   tapLabel: (direction: 'IN' | 'OUT') => string
   branchLabel: (branchId: string) => string
-  canAddActivity: boolean
+  /** What to call something they can add to the day. null = there is nothing. */
+  canAdd: 'activity' | 'break' | null
   onEdit: (spec: EditSpec) => void
   onHistory: () => void
 }
@@ -30,6 +40,9 @@ export function DayRow({ row, title, open, onToggle, activities, ...details }: D
   const done = activities
     .map((a) => ({ ...a, seconds: activitySeconds(row, a.id) }))
     .filter((a) => a.seconds > 0)
+  const marksOf = (activityId: string) =>
+    [...new Set((row.activityPeriods ?? []).filter((p) => p.activityId === activityId).flatMap((p) => p.mark ?? []))]
+  const doing = row.atWork && row.activityPeriods?.find((p) => p.end === null)
   return (
     <li>
       <button
@@ -46,6 +59,12 @@ export function DayRow({ row, title, open, onToggle, activities, ...details }: D
             ) : (
               row.missingTapOut && <Badge className={NEEDS_A_LOOK}>Missing tap out</Badge>
             )}
+            {doing && (
+              <Badge variant="outline">
+                {doing.name} since {formatTime(doing.start, timeZone)}
+              </Badge>
+            )}
+            {row.leaveReason && <Badge variant="outline">Left early: {LEAVE_WORDS[row.leaveReason]}</Badge>}
             {row.openActivity && !row.atWork && <Badge variant="outline">Activity not ended</Badge>}
             {row.edited && <Badge variant="secondary">Edited</Badge>}
           </span>
@@ -54,12 +73,26 @@ export function DayRow({ row, title, open, onToggle, activities, ...details }: D
             {row.lastOut && dateIn(timeZone, new Date(row.lastOut)) !== row.date && ' (next day)'}
           </span>
           {done.length > 0 && (
-            <span className="block text-sm text-muted-foreground">
-              {done.map((a) => `${a.name} ${formatDuration(a.seconds)}`).join(' · ')}
+            <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
+              {done.map((a) => (
+                <span key={a.id} className="inline-flex flex-wrap items-center gap-x-1.5">
+                  {a.name} {formatDuration(a.seconds)}
+                  {marksOf(a.id).map((m) => (
+                    <Badge key={m} className={NEEDS_A_LOOK}>
+                      {MARK_WORDS[m]}
+                    </Badge>
+                  ))}
+                </span>
+              ))}
             </span>
           )}
         </span>
-        <span className="shrink-0 font-semibold tabular-nums">{formatDuration(row.totalSeconds)}</span>
+        <span className="shrink-0 text-right tabular-nums">
+          <span className="block font-semibold">{formatDuration(paidSeconds(row))}</span>
+          {!!row.unpaidSeconds && (
+            <span className="block text-xs text-muted-foreground">paid of {formatDuration(row.totalSeconds)}</span>
+          )}
+        </span>
         <ChevronDown className={cn('h-4 w-4 shrink-0 text-muted-foreground transition-transform', open && 'rotate-180')} />
       </button>
       {open && <DayDetails row={row} {...details} />}
@@ -102,7 +135,7 @@ function DayDetails({
   timeZone,
   tapLabel,
   branchLabel,
-  canAddActivity,
+  canAdd,
   onEdit,
   onHistory,
 }: Omit<DayRowProps, 'title' | 'open' | 'onToggle' | 'activities'>) {
@@ -150,7 +183,7 @@ function DayDetails({
           return (
             <Line
               key={`${p.start}-${i}`}
-              note={[p.end && formatDuration(p.seconds), p.edited && 'edited'].filter(Boolean).join(' · ')}
+              note={[p.end && formatDuration(p.seconds), p.paid === false && 'not paid', p.edited && 'edited'].filter(Boolean).join(' · ')}
               actions={
                 <>
                   {p.startRef && (
@@ -189,7 +222,8 @@ function DayDetails({
                 </>
               }
             >
-              <span className="font-medium">{p.name}</span> {time(p.start)} to {p.end ? time(p.end) : 'not ended'}
+              <span className="font-medium">{p.name}</span> {time(p.start)} to {p.end ? time(p.end) : row.atWork ? 'now' : 'not ended'}{' '}
+              {p.mark && <Badge className={NEEDS_A_LOOK}>{MARK_WORDS[p.mark]}</Badge>}
             </Line>
           )
         })}
@@ -239,15 +273,15 @@ function DayDetails({
             End {openPeriod.name}
           </Button>
         )}
-        {canAddActivity && (
+        {canAdd && (
           <Button
             type="button"
             size="sm"
             variant="outline"
-            onClick={() => onEdit({ type: 'add-activity', title: 'Add an activity' })}
+            onClick={() => onEdit({ type: 'add-activity', title: canAdd === 'break' ? 'Add a break' : 'Add an activity' })}
           >
             <Plus />
-            Add activity
+            Add {canAdd}
           </Button>
         )}
         {row.edited && (

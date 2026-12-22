@@ -22,30 +22,43 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 import { useProfile } from '@/lib/hooks/use-gym-users'
-import { usePlaceConfig } from '@/lib/place-types'
+import { activitiesPageName, hasStaffBreaks, usePlaceConfig } from '@/lib/place-types'
 import { activitiesApi, Activity, isNameTaken } from '@/lib/api/activities'
 import { shrinkPhoto } from '@/lib/utils/shrink-photo'
+import { apiError, Section } from './shared'
+import { StaffBreaks } from './staff-breaks'
 
 /** Big enough for a button on the tablet. */
 const PICTURE_SIDE = 256
 /** From this many on, there is a search box. */
 const SEARCH_FROM = 8
 
-function apiError(error: unknown, fallback: string): string {
-  const message = (error as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message
-  return Array.isArray(message) ? message.join(', ') : message || fallback
-}
-
 export default function ActivitiesSettingsPage() {
-  const { tenantId } = usePlaceConfig()
+  const { tenantId, config: place, isLoaded } = usePlaceConfig()
+  const isSuper = (useProfile().data?.role as string) === 'SUPER_ADMIN'
   // A super admin picks the place in the menu
   if (!tenantId) return <p className="text-muted-foreground">Pick a place first.</p>
-  return <Activities key={tenantId} tenantId={tenantId} />
+  if (!isLoaded) return <p className="text-muted-foreground">Loading...</p>
+  const { activities } = place.features
+  return (
+    <div key={tenantId} className="max-w-2xl space-y-6">
+      <PageHeader
+        title={activitiesPageName(place)}
+        about={
+          activities
+            ? 'Big buttons on the tablet for someone who is already in. One tap starts an activity, the next tap ends it.'
+            : 'Big buttons on the tablet for staff who are already in. One tap starts a break, the next tap ends it.'
+        }
+        back={isSuper ? { name: 'Place', href: `/tenants/${tenantId}` } : { name: 'Settings', href: '/settings' }}
+      />
+      {activities && <Activities tenantId={tenantId} />}
+      {hasStaffBreaks(place) && <StaffBreaks tenantId={tenantId} alone={!activities} />}
+    </div>
+  )
 }
 
 function Activities({ tenantId }: { tenantId: string }) {
   const QUERY_KEY = ['activities', tenantId]
-  const isSuper = (useProfile().data?.role as string) === 'SUPER_ADMIN'
   const queryClient = useQueryClient()
   const [newName, setNewName] = useState('')
   const [search, setSearch] = useState('')
@@ -173,13 +186,7 @@ function Activities({ tenantId }: { tenantId: string }) {
   })
 
   return (
-    <div className="max-w-2xl space-y-6">
-      <PageHeader
-        title="Activities"
-        about="Big buttons on the tablet for someone who is already in. One tap starts an activity, the next tap ends it."
-        back={isSuper ? { name: 'Place', href: `/tenants/${tenantId}` } : { name: 'Settings', href: '/settings' }}
-      />
-
+    <div className="space-y-6">
       {isLoading ? (
         <p className="text-muted-foreground">Loading...</p>
       ) : isError ? (
@@ -304,16 +311,6 @@ function Activities({ tenantId }: { tenantId: string }) {
 /** The activity's stable code: small and grey. */
 function Code({ code }: { code: string }) {
   return <span className="ml-1 font-mono text-xs font-normal text-muted-foreground max-sm:ml-0 max-sm:block">{code}</span>
-}
-
-function Section(props: { title: string; about: string; children: React.ReactNode }) {
-  return (
-    <section>
-      <h2 className="font-semibold">{props.title}</h2>
-      <p className="mb-3 text-sm text-muted-foreground">{props.about}</p>
-      {props.children}
-    </section>
-  )
 }
 
 function ActivityRow(props: {

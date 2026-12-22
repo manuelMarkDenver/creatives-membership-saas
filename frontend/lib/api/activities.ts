@@ -21,6 +21,15 @@ export interface Activity {
   updatedAt: string
 }
 
+/** Staff breaks only. Minutes: null = no limit; outside them a break is marked on Hours, never cut. */
+export interface BreakRules {
+  paid: boolean
+  minMinutes: number | null
+  maxMinutes: number | null
+}
+/** What people who work here can pick when they tap again. A list of its own, with the same rules for names. */
+export interface StaffBreak extends Activity, BreakRules {}
+
 export const activitiesApi = {
   async list(): Promise<Activity[]> {
     const response = await apiClient.get('/admin/activities')
@@ -30,8 +39,17 @@ export const activitiesApi = {
     const response = await apiClient.post('/admin/activities', { name })
     return response.data
   },
+  /** Empty at a place without staff breaks. */
+  async listStaff(): Promise<StaffBreak[]> {
+    const response = await apiClient.get('/admin/activities/staff')
+    return response.data
+  },
+  async createStaff(body: { name: string } & BreakRules): Promise<StaffBreak> {
+    const response = await apiClient.post('/admin/activities/staff', body)
+    return response.data
+  },
   /** archived: true = Remove, false = Restore (a name may come with it when the old one is taken). */
-  async update(id: string, patch: { name?: string; archived?: boolean }): Promise<Activity> {
+  async update(id: string, patch: { name?: string; archived?: boolean } & Partial<BreakRules>): Promise<Activity> {
     const response = await apiClient.patch(`/admin/activities/${id}`, patch)
     return response.data
   },

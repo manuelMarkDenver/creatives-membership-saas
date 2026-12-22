@@ -147,10 +147,10 @@ export function CorrectionDialog({
           )}
           {spec.type === 'add-activity' && (
             <div className="space-y-2">
-              <Label>Activity</Label>
+              <Label>What</Label>
               <Select value={activityId} onValueChange={setActivityId}>
                 <SelectTrigger>
-                  <SelectValue placeholder="Pick an activity" />
+                  <SelectValue placeholder="Pick one" />
                 </SelectTrigger>
                 <SelectContent>
                   {activities.map((a) => (

@@ -6,14 +6,15 @@ import { Badge } from '@/components/ui/badge'
 import { HoursRow } from '@/lib/api/hours'
 import { cn } from '@/lib/utils'
 import { DayRow, DayRowProps } from './day'
-import { displayName, formatDate, formatDuration, NEEDS_A_LOOK } from './format'
+import { displayName, formatDate, formatDuration, NEEDS_A_LOOK, paidSeconds } from './format'
 
 const NUMBER = 'px-4 py-3 text-right tabular-nums'
 
 function sumOf(rows: HoursRow[]) {
   return {
     days: rows.filter((r) => r.tapCount > 0).length,
-    seconds: rows.reduce((sum, r) => sum + r.totalSeconds, 0),
+    seconds: rows.reduce((sum, r) => sum + paidSeconds(r), 0),
+    unpaid: rows.reduce((sum, r) => sum + (r.unpaidSeconds ?? 0), 0),
     missing: rows.filter((r) => r.missingTapOut && !r.atWork).length,
   }
 }
@@ -31,15 +32,20 @@ export function ByPerson({ rows, dayProps }: { rows: HoursRow[]; dayProps: (row:
       return next
     })
 
-  const cells = ({ days, seconds, missing }: ReturnType<typeof sumOf>) => (
+  const showUnpaid = rows.some((r) => r.unpaidSeconds)
+
+  const cells = ({ days, seconds, unpaid, missing }: ReturnType<typeof sumOf>) => (
     <>
       <td className={cn(NUMBER, 'max-sm:row-start-2 max-sm:p-0 max-sm:text-sm max-sm:text-muted-foreground')}>
         {days}
-        <span className="sm:hidden"> {days === 1 ? 'day' : 'days'}</span>
+        <span className="sm:hidden"> {days === 1 ? 'day' : 'days'}{unpaid > 0 && ` · ${formatDuration(unpaid)} unpaid`}</span>
       </td>
       <td className={cn(NUMBER, 'whitespace-nowrap font-semibold max-sm:col-start-3 max-sm:row-start-1 max-sm:p-0')}>
         {formatDuration(seconds)}
       </td>
+      {showUnpaid && (
+        <td className={cn(NUMBER, 'whitespace-nowrap text-muted-foreground max-sm:hidden')}>{formatDuration(unpaid)}</td>
+      )}
       <td className={cn(NUMBER, 'max-sm:row-start-2 max-sm:p-0 max-sm:text-left')}>
         {missing > 0 ? (
           <Badge className={NEEDS_A_LOOK}>
@@ -63,7 +69,8 @@ export function ByPerson({ rows, dayProps }: { rows: HoursRow[]; dayProps: (row:
           <tr>
             <th className="px-4 py-2 text-left font-medium">Name</th>
             <th className="px-4 py-2 text-right font-medium">Days</th>
-            <th className="px-4 py-2 text-right font-medium">Hours</th>
+            <th className="px-4 py-2 text-right font-medium">{showUnpaid ? 'Paid hours' : 'Hours'}</th>
+            {showUnpaid && <th className="px-4 py-2 text-right font-medium">Unpaid breaks</th>}
             <th className="px-4 py-2 text-right font-medium">Missing tap outs</th>
             <th className="w-10" />
           </tr>
@@ -89,7 +96,7 @@ export function ByPerson({ rows, dayProps }: { rows: HoursRow[]; dayProps: (row:
             </tr>
             {open.has(id) && (
               <tr className="max-sm:block">
-                <td colSpan={5} className="border-t bg-muted/30 p-0 max-sm:block">
+                <td colSpan={showUnpaid ? 6 : 5} className="border-t bg-muted/30 p-0 max-sm:block">
                   <ul className="divide-y">
                     {own.map((row) => (
                       <DayRow key={row.date} title={formatDate(row.date)} {...dayProps(row)} />

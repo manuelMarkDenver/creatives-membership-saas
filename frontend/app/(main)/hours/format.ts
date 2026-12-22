@@ -1,4 +1,4 @@
-import { HoursRow } from '@/lib/api/hours'
+import { HoursRow, LeaveReason } from '@/lib/api/hours'
 
 /** Taps are grouped into days in this timezone (the backend uses the same one). */
 export const DEFAULT_TIMEZONE = 'Asia/Manila'
@@ -44,4 +44,14 @@ export function displayName(row: { name: string; nickname: string | null }): str
 /** Seconds this row spent in one activity (0 when none). */
 export function activitySeconds(row: HoursRow, activityId: string): number {
   return row.activities?.find((a) => a.activityId === activityId)?.seconds ?? 0
+}
+
+/** What counts: without the unpaid breaks. */
+export const paidSeconds = (row: HoursRow) => row.paidSeconds ?? row.totalSeconds
+
+export const MARK_WORDS = { SHORT: 'Short', LONG: 'Long' } as const
+export const LEAVE_WORDS: Record<LeaveReason, string> = {
+  SICK: 'Not feeling well',
+  EMERGENCY: 'Emergency',
+  PERSONAL: 'Personal',
 }

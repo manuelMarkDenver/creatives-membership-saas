@@ -10,11 +10,23 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { hoursApi, HoursRow } from '@/lib/api/hours'
 import { activitiesApi } from '@/lib/api/activities'
-import { usePlaceConfig } from '@/lib/place-types'
+import { hasStaffBreaks, usePlaceConfig } from '@/lib/place-types'
 import { ByPerson } from './by-person'
 import { CorrectionDialog, EditSpec, HistoryDialog } from './corrections'
 import { DayRow } from './day'
-import { activitySeconds, dateIn, DEFAULT_TIMEZONE, displayName, formatDate, formatDuration, formatTime, lastSevenDays } from './format'
+import {
+  activitySeconds,
+  dateIn,
+  DEFAULT_TIMEZONE,
+  displayName,
+  formatDate,
+  formatDuration,
+  formatTime,
+  lastSevenDays,
+  LEAVE_WORDS,
+  MARK_WORDS,
+  paidSeconds,
+} from './format'
 
 function csvCell(value: string | number): string {
   const s = String(value)
@@ -25,10 +37,32 @@ export default function HoursPage() {
   const { tenantId, config } = usePlaceConfig()
   // A super admin picks the place in the menu. The filters belong to one place, so they start over.
   if (!tenantId) return <p className="text-muted-foreground">Pick a place first.</p>
-  return <Hours key={`${tenantId}${config.features.staffHours}`} tenantId={tenantId} staffFirst={config.features.staffHours} peopleWord={config.words.people} />
+  return (
+    <Hours
+      key={`${tenantId}${config.features.staffHours}`}
+      tenantId={tenantId}
+      staffFirst={config.features.staffHours}
+      timeClock={config.group === 'time-clock'}
+      staffBreaks={hasStaffBreaks(config)}
+      peopleWord={config.words.people}
+    />
+  )
 }
 
-function Hours({ tenantId, staffFirst, peopleWord }: { tenantId: string; staffFirst: boolean; peopleWord: string }) {
+function Hours({
+  tenantId,
+  staffFirst,
+  timeClock,
+  staffBreaks,
+  peopleWord,
+}: {
+  tenantId: string
+  staffFirst: boolean
+  timeClock: boolean
+  /** The place has a list of breaks for its staff. */
+  staffBreaks: boolean
+  peopleWord: string
+}) {
   const [view, setView] = useState<'person' | 'day'>('person')
   const [wantStaff, setWantStaff] = useState(staffFirst)
   const [range, setRange] = useState(() => lastSevenDays(DEFAULT_TIMEZONE))
@@ -58,10 +92,20 @@ function Hours({ tenantId, staffFirst, peopleWord }: { tenantId: string; staffFi
     queryFn: activitiesApi.list,
     refetchOnWindowFocus: false,
   })
-  const addableActivities = useMemo(
-    () => (activityList ?? []).filter((a) => a.kind === 'CUSTOM' && !a.archived),
-    [activityList],
-  )
+  const { data: breakList } = useQuery({
+    queryKey: ['staff-breaks', tenantId],
+    queryFn: activitiesApi.listStaff,
+    enabled: staffBreaks,
+    refetchOnWindowFocus: false,
+  })
+  /** The same choices they have on the tablet. */
+  const addable = (row: HoursRow) => {
+    const normal = row.isStaff && !timeClock ? [] : (activityList ?? []).filter((a) => a.kind === 'CUSTOM' && !a.archived)
+    const breaks = row.worksShifts ? (breakList ?? []).filter((b) => !b.archived) : []
+    const kind = normal.length ? ('activity' as const) : breaks.length ? ('break' as const) : null
+    // Both lists can have a Lunch.
+    return { kind, options: [...normal, ...breaks.map((b) => ({ id: b.id, name: b.paid ? b.name : `${b.name} (not paid)` }))] }
+  }
 
   const timeZone = data?.timezone || DEFAULT_TIMEZONE
   const utcOffset = data?.utcOffset || '+08:00'
@@ -92,8 +136,12 @@ function Hours({ tenantId, staffFirst, peopleWord }: { tenantId: string; staffFi
     (error as { response?: { data?: { message?: string } } } | null)?.response?.data?.message ||
     'Could not load hours. Refresh the page to try again.'
 
+  const anyUnpaid = rows.some((r) => r.unpaidSeconds)
+  const anyMark = rows.some((r) => r.activityPeriods?.some((p) => p.mark))
+  const anyLeave = rows.some((r) => r.leaveReason)
+
   const handleExport = () => {
-    // One column per activity (hours, part of the total). No activities = the same CSV as before.
+    // One column per activity (hours, part of the total), and for what these days have. Without any = the same CSV as before.
     const headers = [
       'Name',
       'Nickname',
@@ -101,8 +149,11 @@ function Hours({ tenantId, staffFirst, peopleWord }: { tenantId: string; staffFi
       'First in',
       'Last out',
       'Total hours',
+      ...(anyUnpaid ? ['Paid hours'] : []),
       ...activities.map((a) => `${a.name} hours`),
       'Missing tap out',
+      ...(anyMark ? ['Breaks to check'] : []),
+      ...(anyLeave ? ['Left early'] : []),
       ...(activities.length ? ['Activity still open'] : []),
       'Taps',
       ...(activities.length ? ['Activities'] : []),
@@ -116,8 +167,13 @@ function Hours({ tenantId, staffFirst, peopleWord }: { tenantId: string; staffFi
         formatTime(row.firstIn, timeZone),
         row.lastOut ? formatTime(row.lastOut, timeZone) : '',
         (row.totalSeconds / 3600).toFixed(2),
+        ...(anyUnpaid ? [(paidSeconds(row) / 3600).toFixed(2)] : []),
         ...activities.map((a) => (activitySeconds(row, a.id) / 3600).toFixed(2)),
         row.atWork ? 'in now' : row.missingTapOut ? 'yes' : 'no',
+        ...(anyMark
+          ? [(row.activityPeriods ?? []).flatMap((p) => (p.mark ? `${p.name}: ${MARK_WORDS[p.mark]}` : [])).join('; ')]
+          : []),
+        ...(anyLeave ? [row.leaveReason ? LEAVE_WORDS[row.leaveReason] : ''] : []),
         ...(activities.length ? [row.openActivity ? 'yes' : 'no'] : []),
         row.taps.map((t) => `${tapLabel(t.direction)} ${formatTime(t.at, timeZone)}`).join('; '),
         ...(activities.length
@@ -149,7 +205,7 @@ function Hours({ tenantId, staffFirst, peopleWord }: { tenantId: string; staffFi
     date,
     rows: rows.filter((row) => row.date === date),
   }))
-  const totalSeconds = rows.reduce((sum, row) => sum + row.totalSeconds, 0)
+  const totalSeconds = rows.reduce((sum, row) => sum + paidSeconds(row), 0)
   const dayProps = (row: HoursRow) => ({
     row,
     open: expanded.has(rowKey(row)),
@@ -158,7 +214,7 @@ function Hours({ tenantId, staffFirst, peopleWord }: { tenantId: string; staffFi
     timeZone,
     tapLabel,
     branchLabel: (id: string) => (branches.length > 1 ? branchName.get(id) ?? '' : ''),
-    canAddActivity: addableActivities.length > 0,
+    canAdd: addable(row).kind,
     onEdit: (spec: EditSpec) => setEdit({ row, spec }),
     onHistory: () => setHistoryRow(row),
   })
@@ -167,7 +223,7 @@ function Hours({ tenantId, staffFirst, peopleWord }: { tenantId: string; staffFi
     <div className="max-w-3xl space-y-6">
       <PageHeader
         title="Hours"
-        about="From card taps. Open a person, then a day, to see the taps or fix one."
+        about={`From card taps. Open ${view === 'person' ? 'a person, then a day,' : 'a day'} to see the taps or fix one.`}
         action={
           <Button variant="outline" onClick={handleExport} disabled={rows.length === 0}>
             <Download />
@@ -308,7 +364,9 @@ function Hours({ tenantId, staffFirst, peopleWord }: { tenantId: string; staffFi
               </>
             )}
             Times are {timeZone} time.
-            {activities.length > 0 && ' Activity time is part of the total, not extra.'}
+            {anyUnpaid
+              ? ' Unpaid breaks are taken out of the hours.'
+              : activities.length > 0 && ' Activity time is part of the total, not extra.'}
           </p>
           {view === 'person' && <ByPerson rows={rows} dayProps={dayProps} />}
           {view === 'day' && days.map((day) => (
@@ -332,7 +390,7 @@ function Hours({ tenantId, staffFirst, peopleWord }: { tenantId: string; staffFi
           timeZone={timeZone}
           utcOffset={utcOffset}
           branchId={edit.row.taps.at(-1)?.branchId ?? edit.row.cancelled?.at(-1)?.branchId ?? branches[0]?.id ?? ''}
-          activities={addableActivities}
+          activities={addable(edit.row).options}
           onClose={() => setEdit(null)}
         />
       )}

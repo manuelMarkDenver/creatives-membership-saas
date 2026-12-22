@@ -18,7 +18,7 @@ import { authManager } from '@/lib/auth/auth-utils'
 import { BillingBanner } from '@/components/billing/billing-banner'
 import { FirstSteps } from '@/components/first-steps'
 import { useTenantValidation } from '@/lib/hooks/use-auth-validation'
-import { usePlaceConfig } from '@/lib/place-types'
+import { hasPageFor, usePlaceConfig } from '@/lib/place-types'
 import { APP_NAME, APP_WORDMARK_DARK, APP_WORDMARK_LIGHT } from '@/lib/branding'
 import { cn } from '@/lib/utils'
 import { getViewAs } from '@/lib/auth/view-as'
@@ -80,7 +80,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
   )
   // A page this place doesn't have (e.g. plans at a home), reached by typing its address.
   const pageFeature = featureForPath(pathname)
-  const pageUnavailable = placeLoaded && pageFeature !== null && !place.features[pageFeature]
+  const pageUnavailable = placeLoaded && pageFeature !== null && !hasPageFor(place, pageFeature)
 
   if (!isReady || profileLoading || !profile) {
     return (

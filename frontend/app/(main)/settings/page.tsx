@@ -3,7 +3,7 @@
 import Link from 'next/link'
 import { ChevronRight, KeyRound, ListChecks, Mail, MapPin, Receipt, Tablet } from 'lucide-react'
 import { useProfile } from '@/lib/hooks/use-gym-users'
-import { usePlaceConfig } from '@/lib/place-types'
+import { activitiesPageName, hasPageFor, usePlaceConfig } from '@/lib/place-types'
 
 /** Everything that is set once and rarely changed. Password and light or dark are in the account menu. */
 export default function SettingsPage() {
@@ -22,11 +22,11 @@ export default function SettingsPage() {
       items: [
         { name: 'Branches', about: 'Names and addresses', href: '/locations', icon: MapPin, show: true },
         {
-          name: 'Activities',
-          about: 'What people can pick on the tablet',
+          name: activitiesPageName(place),
+          about: place.features.activities ? 'What people can pick on the tablet' : 'What staff can pick on the tablet',
           href: '/settings/activities',
           icon: ListChecks,
-          show: place.features.activities,
+          show: hasPageFor(place, 'activities'),
         },
         { name: 'Tablet', about: 'Photos when someone taps', href: '/settings/tablet', icon: Tablet, show: isOwner },
         { name: 'Emails', about: 'Who gets them, and which ones', href: '/tenant-settings', icon: Mail, show: isOwner },

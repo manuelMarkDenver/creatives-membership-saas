@@ -64,6 +64,16 @@ export interface PlaceConfig extends PlaceTypeDefinition {
   overrides: Partial<PlaceFeatures>
 }
 
+/** Has a list of breaks for its staff (activity-defaults.ts on the server). */
+export const hasStaffBreaks = (place: PlaceConfig) => place.features.staffHours || place.group === 'time-clock'
+
+/** Whether a page that needs this feature has something to show here. Staff breaks are on the activities page. */
+export const hasPageFor = (place: PlaceConfig, feature: FeatureKey) =>
+  place.features[feature] || (feature === 'activities' && hasStaffBreaks(place))
+
+/** The activities page only has the staff breaks where activities are off. */
+export const activitiesPageName = (place: PlaceConfig) => (place.features.activities ? 'Activities' : 'Staff breaks')
+
 export interface PlaceTypesList {
   groups: { key: string; label: string }[]
   types: PlaceTypeDefinition[]

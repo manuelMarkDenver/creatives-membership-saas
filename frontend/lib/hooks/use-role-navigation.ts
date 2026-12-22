@@ -16,7 +16,7 @@ import {
   Users,
 } from 'lucide-react'
 import { Role } from '@/types'
-import type { FeatureKey, PlaceConfig } from '@/lib/place-types'
+import { activitiesPageName, hasPageFor, type FeatureKey, type PlaceConfig } from '@/lib/place-types'
 
 export interface NavigationItem {
   name: string
@@ -119,8 +119,12 @@ export function useRoleNavigation(userRole?: Role, place?: PlaceConfig, placeNam
       .map((group) => ({
         ...group,
         items: group.items
-          .filter((item) => !place || !item.feature || place.features[item.feature])
-          .map((item) => (place && item.peopleWord ? { ...item, name: place.words.people } : item)),
+          .filter((item) => !place || !item.feature || hasPageFor(place, item.feature))
+          .map((item) => {
+            if (place && item.peopleWord) return { ...item, name: place.words.people }
+            if (place && item === ACTIVITIES) return { ...item, name: activitiesPageName(place) }
+            return item
+          }),
       }))
       .filter((group) => group.items.length > 0)
 
