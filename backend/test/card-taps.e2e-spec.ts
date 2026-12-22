@@ -162,9 +162,8 @@ describe('Website card jobs finished by tablet taps (e2e)', () => {
       const { uid: someoneElses } = await withCard();
       await members.restartReclaimPending(branch, memberId, memberId);
       expect(await card(uid)).toMatchObject({ memberId, active: cardOver.active });
-      await push(tapEvent(someoneElses));
+      await push(tapEvent(someoneElses), tapEvent(uid, { memberId, result: 'ALLOW', reason: 'OK' }));
       expect(await card(someoneElses)).toMatchObject({ active: true });
-      await push(tapEvent(uid, { memberId, result: 'ALLOW', reason: 'OK' }));
       expect(await waiting()).toBeNull();
       expect(await card(uid)).toBeNull();
       expect(await stock(uid)).toBe('AVAILABLE');
@@ -199,6 +198,16 @@ describe('Website card jobs finished by tablet taps (e2e)', () => {
       if (earlier.length === 1 && times === 2) expect(visits[1].createdAt.getTime()).toBe(noon);
       expect(await prisma.event.count({ where: { memberId, type: 'CARD_RECLAIMED' } })).toBe(1);
     }
+  });
+
+  it('a refused tap can hand in the card, but is never a time out', async () => {
+    const { memberId, uid } = await withCard();
+    const now = Date.now();
+    await wait(memberId, { purpose: 'RECLAIM', expectedCardUid: uid });
+    await prisma.event.create({ data: { gymId: branch, type: 'ACCESS_ALLOW', memberId, cardUid: uid, createdAt: new Date(now - 1000) } });
+    await push(tapEvent(uid, { memberId, result: 'DENY_STOPPED', reason: 'PLACE_STOPPED', tappedAt: now }));
+    expect(await card(uid)).toBeNull();
+    expect(await prisma.event.count({ where: { memberId, type: 'ACCESS_ALLOW' } })).toBe(1);
   });
 
   it('stopping a take-back changes nothing, unless the pass was cancelled for it', async () => {
