@@ -16,14 +16,22 @@ import { placeOf } from '../../core/guard/tenant-scope';
 import { daysCsv, peopleCsv } from './pay-csv';
 import {
   AcceptDto,
+  AmountDto,
+  BenefitChangeDto,
+  BenefitDto,
+  BenefitPersonDto,
+  BenefitRuleDto,
   CsvDto,
+  LastOfMonthDto,
   LockDto,
+  OfficialSwitchDto,
   PeriodDto,
   RateDto,
   ReopenDto,
   SettingsDto,
 } from './pay.dto';
-import { PayAccess } from './pay.guard';
+import { PayBenefitsService } from './pay-benefits.service';
+import { PayAccess, PlaceOnly } from './pay.guard';
 import { PayService } from './pay.service';
 
 /**
@@ -34,7 +42,10 @@ import { PayService } from './pay.service';
 @Controller('admin/staff-pay')
 @PayAccess()
 export class PayController {
-  constructor(private pay: PayService) {}
+  constructor(
+    private pay: PayService,
+    private benefits: PayBenefitsService,
+  ) {}
 
   @Get()
   overview(@GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
@@ -99,5 +110,85 @@ export class PayController {
   @Delete('rates/:id')
   removeRate(@Param('id') id: string, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
     return this.pay.removeRate(placeOf(user, picked), id);
+  }
+
+  @Put('amounts')
+  saveAmount(@Body() body: AmountDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.pay.saveAmount(user.id, placeOf(user, picked), body);
+  }
+
+  @Put('last-of-month')
+  saveLastOfMonth(@Body() body: LastOfMonthDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.pay.saveLastOfMonth(placeOf(user, picked), body);
+  }
+
+  // ── Benefits and deductions ──
+
+  @Get('benefits')
+  listBenefits(@GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.benefits.list(placeOf(user, picked));
+  }
+
+  @Post('benefits')
+  @PlaceOnly()
+  addBenefit(@Body() body: BenefitDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.benefits.add(placeOf(user, picked), body);
+  }
+
+  @Put('benefits/official')
+  @PlaceOnly()
+  switchOfficial(@Body() body: OfficialSwitchDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.benefits.switchOfficial(placeOf(user, picked), body.official, body.isOn);
+  }
+
+  @Put('benefits/:id')
+  @PlaceOnly()
+  changeBenefit(
+    @Param('id') id: string,
+    @Body() body: BenefitChangeDto,
+    @GetUser() user: User,
+    @Headers('x-tenant-id') picked?: string,
+  ) {
+    return this.benefits.change(placeOf(user, picked), id, body);
+  }
+
+  @Delete('benefits/:id')
+  @PlaceOnly()
+  removeBenefit(@Param('id') id: string, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.benefits.remove(placeOf(user, picked), id);
+  }
+
+  @Put('benefits/:id/rules')
+  @PlaceOnly()
+  setRule(
+    @Param('id') id: string,
+    @Body() body: BenefitRuleDto,
+    @GetUser() user: User,
+    @Headers('x-tenant-id') picked?: string,
+  ) {
+    return this.benefits.setRule(placeOf(user, picked), id, body.startsIn, body.rule);
+  }
+
+  @Delete('benefits/:id/rules/:startsIn')
+  @PlaceOnly()
+  removeRule(
+    @Param('id') id: string,
+    @Param('startsIn') startsIn: string,
+    @GetUser() user: User,
+    @Headers('x-tenant-id') picked?: string,
+  ) {
+    return this.benefits.removeRule(placeOf(user, picked), id, startsIn);
+  }
+
+  @Put('benefits/:id/people/:memberId')
+  @PlaceOnly()
+  setPerson(
+    @Param('id') id: string,
+    @Param('memberId') memberId: string,
+    @Body() body: BenefitPersonDto,
+    @GetUser() user: User,
+    @Headers('x-tenant-id') picked?: string,
+  ) {
+    return this.benefits.setPerson(placeOf(user, picked), id, memberId, body.on);
   }
 }

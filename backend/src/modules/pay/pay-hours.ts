@@ -6,6 +6,7 @@ import { HoursService } from '../access/hours.service';
 import { worksShifts } from '../access/shift-days';
 import { resolvePlaceConfig } from '../place-types/place-types';
 import type { Period } from './pay-periods';
+import { employedOn } from './pay-salary';
 
 /**
  * The only way the pay module reads hours and places. Another product could feed it by writing its own
@@ -15,6 +16,14 @@ export interface PayPerson {
   memberId: string;
   name: string;
   nickname: string | null;
+  employeeCode: string | null;
+  /** First and last day employed, YYYY-MM-DD. Null = not known, and still here. */
+  startsOn: string | null;
+  endsOn: string | null;
+  /** Taken off the list without a last day: `endsOn` is the day that was done. */
+  isRemoved: boolean;
+  /** No fixed hours: nothing is ever missing, and pay never comes from the hours. */
+  flexible: boolean;
 }
 
 export interface PayDay {
@@ -29,7 +38,7 @@ export interface PayDay {
 }
 
 export interface PayHours {
-  /** Whose pay this place works out, by name: the people now, and anyone else with taps in these days. */
+  /** Whose pay this place works out, by name: employed on any of these days, or with taps in them. */
   people: PayPerson[];
   /** Everyone's days, oldest first, also of people who aren't in `people` (any more). */
   days: PayDay[];
@@ -71,26 +80,73 @@ export async function readHours(
     { id: '', role: Role.OWNER, tenantId },
     { ...period, memberId },
   );
+  const profiles = await db.gymMemberProfile.findMany({
+    where: { tenantId, ...(memberId && { userId: memberId }) },
+    select: {
+      userId: true,
+      isStaff: true,
+      externalMemberId: true,
+      joinedDate: true,
+      endedOn: true,
+      deletedAt: true,
+      flexibleHours: true,
+      user: { select: { firstName: true, lastName: true } },
+    },
+  });
+  const nicknames = new Map(report.people.map((p) => [p.id, p.nickname]));
+  const known = new Map<string, PayPerson>(
+    profiles.map((p) => [
+      p.userId,
+      {
+        memberId: p.userId,
+        name: `${p.user.firstName ?? ''} ${p.user.lastName ?? ''}`.trim() || 'Unknown',
+        nickname: nicknames.get(p.userId) ?? null,
+        employeeCode: p.externalMemberId,
+        startsOn: p.joinedDate ? localDateOf(p.joinedDate) : null,
+        endsOn: p.endedOn ?? (p.deletedAt ? localDateOf(p.deletedAt) : null),
+        isRemoved: !p.endedOn && !!p.deletedAt,
+        flexible: p.flexibleHours,
+      },
+    ]),
+  );
   const people = new Map<string, PayPerson>();
-  for (const p of report.people)
-    if (isPaid(p) && (!memberId || p.id === memberId))
-      people.set(p.id, { memberId: p.id, name: p.name, nickname: p.nickname });
+  for (const p of profiles) {
+    const person = known.get(p.userId)!;
+    const { startsOn, endsOn } = person;
+    if (
+      isPaid(p) &&
+      (!startsOn || startsOn <= period.to) &&
+      (!endsOn || endsOn >= period.from) &&
+      // A last day before the first one is a mistake: they are on no day then
+      (!startsOn || !endsOn || employedOn(person, startsOn))
+    )
+      people.set(p.userId, person);
+  }
   const days: PayDay[] = [];
   for (const r of report.rows) {
     if (r.tapCount === 0) continue; // all its taps were cancelled
     if (!people.has(r.memberId) && isPaid(r))
-      people.set(r.memberId, {
-        memberId: r.memberId,
-        name: r.name,
-        nickname: r.nickname,
-      });
+      people.set(
+        r.memberId,
+        known.get(r.memberId) ?? {
+          memberId: r.memberId,
+          name: r.name,
+          nickname: r.nickname,
+          employeeCode: null,
+          startsOn: null,
+          endsOn: null,
+          isRemoved: false,
+          flexible: false,
+        },
+      );
+    const flexible = known.get(r.memberId)?.flexible ?? false;
     days.push({
       memberId: r.memberId,
       date: r.date,
       taps: r.taps.map(({ at, direction }) => ({ at, direction })),
       paidSeconds: r.paidSeconds,
-      missingTapOut: r.missingTapOut && !r.atWork,
-      inNow: r.atWork,
+      missingTapOut: r.missingTapOut && !r.atWork && !flexible,
+      inNow: r.atWork && !flexible,
     });
   }
   return {

@@ -18,11 +18,28 @@ export const DEFAULT_SETTING: PeriodSetting = {
 };
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / DAY_MS;
+export const dayNumber = (date: string) => Date.parse(`${date}T00:00:00Z`) / DAY_MS;
 const dateOf = (n: number) => new Date(n * DAY_MS).toISOString().slice(0, 10);
 
 export const addDays = (date: string, days: number) =>
   dateOf(dayNumber(date) + days);
+
+/** The last day of a month (YYYY-MM). */
+export const lastDayOf = (month: string) => {
+  const [year, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(year, m, 0)).toISOString().slice(0, 10);
+};
+
+/** The months (YYYY-MM) a period has days in. */
+export function monthsIn({ from, to }: Period): string[] {
+  const months: string[] = [];
+  let month = from.slice(0, 7);
+  while (month <= to.slice(0, 7)) {
+    months.push(month);
+    month = addDays(lastDayOf(month), 1).slice(0, 7);
+  }
+  return months;
+}
 
 export const daysIn = (p: Period) => dayNumber(p.to) - dayNumber(p.from) + 1;
 
@@ -41,8 +58,7 @@ export function periodOf(
   date: string,
 ): Period | null {
   const month = date.slice(0, 7);
-  const [year, m] = month.split('-').map(Number);
-  const lastOfMonth = new Date(Date.UTC(year, m, 0)).toISOString().slice(0, 10);
+  const lastOfMonth = lastDayOf(month);
   switch (schedule) {
     case 'TWICE_A_MONTH':
       return date <= `${month}-15`

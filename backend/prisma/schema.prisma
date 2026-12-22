@@ -74,6 +74,9 @@ model Tenant {
   payRates                        PayRate[]
   payAcceptedDays                 PayAcceptedDay[]
   payRecords                      PayRecord[]
+  payBenefits                     PayBenefit[]
+  payAmounts                      PayAmount[]
+  payPeriodChoices                PayPeriodChoice[]
 }
 
 model Branch {
@@ -1328,6 +1331,8 @@ model PayRecord {
   reopenedById   String?
   reopenedByName String?
   reopenReason   String?
+  /// Place name, month and what it was based on (RecordDetail in pay.service.ts). Null = before final pay.
+  detail         Json?
   tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   lines          PayRecordLine[]
 
@@ -1350,8 +1355,105 @@ model PayRecordLine {
   rates           Json
   /// Every day with its taps (PayDayView in pay.service.ts).
   days            Json
+  /// Final pay with every amount, rule and who typed it (LineDetail in pay.service.ts). Null = before final pay.
+  detail          Json?
   record          PayRecord @relation(fields: [recordId], references: [id], onDelete: Restrict)
 
   @@unique([recordId, memberId])
   @@index([memberId])
+}
+
+enum PayDirection {
+  ADD
+  TAKE
+}
+
+enum PayTakes {
+  /// Each period by itself.
+  EVERY
+  /// The month's amount spread over its periods.
+  SPLIT
+  /// The month's amount in its last period.
+  LAST
+}
+
+/// Something a place adds to pay or takes from it, under its own name (src/modules/pay/pay-benefits.ts).
+model PayBenefit {
+  id          String             @id @default(uuid())
+  tenantId    String
+  name        String
+  direction   PayDirection
+  /// 'sss', 'philhealth' or 'pagibig': official rules. Null = the place's own rules, or only typed amounts.
+  official    String?
+  takes       PayTakes           @default(LAST)
+  /// For everyone unless switched off for someone; false: for nobody unless switched on.
+  forEveryone Boolean            @default(true)
+  /// An addition that counts as pay for the benefits that go by what someone earned.
+  countsAsPay Boolean            @default(true)
+  /// The official three are always on the list, switched off until the place turns them on.
+  isOn        Boolean            @default(true)
+  /// Taken off the list (a place's own only). Locked periods keep their own copy.
+  archivedAt  DateTime?
+  createdAt   DateTime           @default(now())
+  tenant      Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  rules       PayBenefitRule[]
+  people      PayBenefitPerson[]
+
+  @@unique([tenantId, official])
+  @@index([tenantId])
+}
+
+/// How an amount is worked out from a month on, until the next rule. No rules = typed.
+model PayBenefitRule {
+  id        String     @id @default(uuid())
+  benefitId String
+  /// First month, YYYY-MM.
+  startsIn  String
+  /// PayRule in pay-benefits.ts, without its months.
+  rule      Json
+  createdAt DateTime   @default(now())
+  benefit   PayBenefit @relation(fields: [benefitId], references: [id], onDelete: Cascade)
+
+  @@unique([benefitId, startsIn])
+}
+
+/// One person differs from PayBenefit.forEveryone.
+model PayBenefitPerson {
+  benefitId String
+  memberId  String
+  on        Boolean
+  benefit   PayBenefit @relation(fields: [benefitId], references: [id], onDelete: Cascade)
+
+  @@id([benefitId, memberId])
+}
+
+/// An amount typed for one person on one payday. Replaces the calculated one.
+model PayAmount {
+  id               String   @id @default(uuid())
+  tenantId         String
+  memberId         String
+  from             String
+  to               String
+  /// PayBenefit.id, or 'missed' for days taken off monthly pay.
+  what             String
+  /// Null = not typed, so calculated.
+  employeeCentavos Int?
+  employerCentavos Int?
+  typedById        String
+  typedByName      String
+  typedAt          DateTime @default(now())
+  tenant           Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, memberId, from, to, what])
+}
+
+/// Own dates: whether a period is the last one of its month, when someone said so.
+model PayPeriodChoice {
+  tenantId      String
+  from          String
+  to            String
+  isLastOfMonth Boolean
+  tenant        Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, from, to])
 }
