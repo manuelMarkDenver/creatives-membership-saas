@@ -12,6 +12,7 @@ function pullPrisma(seed: Parameters<typeof fakeActivityPrisma>[0]) {
     gymMemberProfile: none,
     card: none,
     inventoryCard: none,
+    testCard: { findMany: async () => [] },
     memberPayment: none,
     gymMembershipPlan: { findMany: async () => [] },
     gymMemberSubscription: none,
