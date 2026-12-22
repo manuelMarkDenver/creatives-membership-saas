@@ -5,6 +5,7 @@ import Image from 'next/image'
 import { Camera, User } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { gymMemberPhotosApi } from '@/lib/api/gym-member-photos'
+import { shrinkPhoto } from '@/lib/utils/shrink-photo'
 
 /** Someone's photo. With `temporaryMode` the picture is handed back instead of uploaded. */
 export default function PhotoUpload(props: {
@@ -24,8 +25,9 @@ export default function PhotoUpload(props: {
 
   const fail = (error: unknown) => onUploadError?.(error instanceof Error ? error.message : 'Could not save the photo')
 
-  const pick = async (file?: File) => {
-    if (!file) return
+  const pick = async (chosen?: File) => {
+    if (!chosen) return
+    const file = await shrinkPhoto(chosen)
     const check = gymMemberPhotosApi.validateImageFile(file)
     if (!check.isValid) return fail(new Error(check.error))
     if (temporaryMode) return onFileChange?.(file, await gymMemberPhotosApi.createPreviewUrl(file))
@@ -78,7 +80,7 @@ export default function PhotoUpload(props: {
             </Button>
           )}
         </div>
-        <p className="text-sm text-muted-foreground">JPG, PNG, GIF or WebP, up to 5 MB.</p>
+        <p className="text-sm text-muted-foreground">JPG, PNG, GIF or WebP.</p>
       </div>
       <input
         ref={input}

@@ -37,6 +37,7 @@ export function useUpdateTenantSettings() {
     mutationFn: (data: {
       welcomeEmailEnabled?: boolean
       tenantSignupNotificationEnabled?: boolean
+      tabletPhotosEnabled?: boolean
     }) => tenantSettingsApi.updateSettings(data),
     onSuccess: () => {
       queryClient.invalidateQueries({

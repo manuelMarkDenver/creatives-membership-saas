@@ -26,6 +26,8 @@ export interface PersonFields {
   preferredWorkoutTime: string
   preferredTrainer: string
   trainerContactNumber: string
+  /** '' is the plain one. */
+  avatar: string
 }
 
 export const EMPTY_PERSON: PersonFields = {
@@ -48,6 +50,7 @@ export const EMPTY_PERSON: PersonFields = {
   preferredWorkoutTime: '',
   preferredTrainer: '',
   trainerContactNumber: '',
+  avatar: '',
 }
 
 /** Kinds of place where height, goals and trainers make sense. */

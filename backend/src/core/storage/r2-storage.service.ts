@@ -128,6 +128,26 @@ export class R2StorageService implements StorageProvider {
     }
   }
 
+  async readMemberPhoto(photoPath: string, maxBytes: number) {
+    try {
+      const { Body, ContentLength, ContentType } =
+        await this.requireClient().send(
+          new GetObjectCommand({ Bucket: this.bucketName, Key: photoPath }),
+        );
+      if (!Body || !ContentLength || ContentLength > maxBytes) {
+        (Body as { destroy?: () => void } | undefined)?.destroy?.();
+        return null;
+      }
+      return {
+        data: Buffer.from(await Body.transformToByteArray()),
+        type: ContentType?.startsWith('image/') ? ContentType : 'image/jpeg',
+      };
+    } catch (error) {
+      if ((error as Error).name === 'NoSuchKey') return null;
+      throw error;
+    }
+  }
+
   /** Object key from a stored (possibly expired) signed URL; null for other storage. */
   extractPhotoPath(photoUrl: string): string | null {
     if (!photoUrl) return null;

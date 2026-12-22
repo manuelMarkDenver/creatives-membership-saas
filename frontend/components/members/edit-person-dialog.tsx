@@ -3,6 +3,7 @@
 import { toast } from 'react-toastify'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { AvatarPicker } from '@/components/members/avatar-picker'
 import PhotoUpload from '@/components/members/photo-upload'
 import {
   EMPTY_PERSON,
@@ -131,6 +132,7 @@ export function EditPersonDialog({ person, onClose }: { person: Person; onClose:
             onUploadComplete={refresh}
             onUploadError={(message) => toast.error(message)}
           />
+          <AvatarPicker value={fields.avatar} onChange={(key) => set('avatar', key)} />
           <div className="grid gap-4 sm:grid-cols-2">
             <Field name="firstName" label="First name" fields={fields} set={set} />
             <Field name="lastName" label="Last name" fields={fields} set={set} />

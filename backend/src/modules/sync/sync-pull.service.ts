@@ -59,7 +59,7 @@ export class SyncPullService {
 
     const tenant = await this.prisma.tenant.findUnique({
       where: { id: tenantId },
-      select: { crossBranchAccessEnabled: true, placeType: true, featureOverrides: true },
+      select: { crossBranchAccessEnabled: true, placeType: true, featureOverrides: true, tabletPhotosEnabled: true },
     });
     const crossBranchEnabled = !!tenant?.crossBranchAccessEnabled;
     const placeType = resolvePlaceConfig(tenant?.placeType, tenant?.featureOverrides);
@@ -115,6 +115,7 @@ export class SyncPullService {
       policy: { ...DEFAULT_POLICY, crossBranchEnabled, ignoreExpiry: !placeType.features.expiry },
       // Words, features and billing of the kind of place, on every pull (tablets before 0.1.27 ignore it).
       placeType,
+      showPhotos: tenant?.tabletPhotosEnabled ?? true,
       // Also after the plan ended, so a tablet learns about a payment. Older tablets ignore it.
       placeBilling: billing,
     };
@@ -174,6 +175,8 @@ export class SyncPullService {
         disabled: !!p.deletedAt || !!p.user.deletedAt || p.status === 'SUSPENDED',
         createdAt: ms(p.createdAt),
         updatedAt: Math.max(ms(p.updatedAt), ms(p.user.updatedAt)),
+        avatar: p.avatar,
+        photoVersion: p.photoVersion,
       };
     });
   }

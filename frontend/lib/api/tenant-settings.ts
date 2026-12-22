@@ -8,6 +8,7 @@ export interface TenantSettings {
   welcomeEmailEnabled: boolean
   adminAlertEmailEnabled: boolean
   tenantSignupNotificationEnabled: boolean
+  tabletPhotosEnabled?: boolean
 }
 
 export const tenantSettingsApi = {
@@ -27,6 +28,7 @@ export const tenantSettingsApi = {
   updateSettings: async (data: {
     welcomeEmailEnabled?: boolean
     tenantSignupNotificationEnabled?: boolean
+    tabletPhotosEnabled?: boolean
   }): Promise<TenantSettings> => {
     const response = await apiClient.put('/tenants/current/settings', data)
     return response.data

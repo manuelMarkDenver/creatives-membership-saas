@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { PrismaModule } from '../../core/prisma/prisma.module';
+import { StorageModule } from '../../core/storage/storage.module';
 import { AccessModule } from '../access/access.module';
 import {
   CrossBranchAdminController,
@@ -7,13 +8,14 @@ import {
   MemberBranchAccessController,
   SyncController,
 } from './sync.controller';
+import { SyncPhotosService } from './sync-photos.service';
 import { SyncPullService } from './sync-pull.service';
 import { SyncPushService } from './sync-push.service';
 import { SyncRateLimitGuard } from './sync-rate-limit.guard';
 
 @Module({
-  imports: [PrismaModule, AccessModule], // AccessModule exports TerminalsService for TerminalAuthGuard
+  imports: [PrismaModule, AccessModule, StorageModule], // AccessModule exports TerminalsService for TerminalAuthGuard
   controllers: [SyncController, KioskPinAdminController, CrossBranchAdminController, MemberBranchAccessController],
-  providers: [SyncPullService, SyncPushService, SyncRateLimitGuard],
+  providers: [SyncPhotosService, SyncPullService, SyncPushService, SyncRateLimitGuard],
 })
 export class SyncModule {}

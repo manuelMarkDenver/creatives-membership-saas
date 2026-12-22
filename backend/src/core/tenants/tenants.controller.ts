@@ -168,6 +168,7 @@ export class TenantsController {
     body: {
       welcomeEmailEnabled?: boolean;
       tenantSignupNotificationEnabled?: boolean;
+      tabletPhotosEnabled?: boolean;
     },
   ) {
     return this.tenantsService.updateTenantSettings(user, body);

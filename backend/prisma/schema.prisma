@@ -23,6 +23,8 @@ model Tenant {
   /// Paid add-on, switched on by a super admin: members may be allowed into other branches.
   /// Off = every member can only use their home branch, whatever their own access setting says.
   crossBranchAccessEnabled        Boolean                 @default(false)
+  /// Tablets show people's photos when they tap (owner's choice, Settings > Tablet). Off: avatars only.
+  tabletPhotosEnabled             Boolean                 @default(true)
   /// A demo / sample place (made by a seeder). A super admin can reset its history from the web;
   /// the reset endpoint refuses every place without this flag.
   isDemo                          Boolean                 @default(false)
@@ -294,6 +296,10 @@ model GymMemberProfile {
   cardStatus               GymMemberCardStatus?        @default(NO_CARD)
   cardUid                  String?
   cardAssignedAt           DateTime?
+  /// Shown when there is no photo: a name from src/modules/sync/avatars.ts. null = the plain one.
+  avatar                   String?
+  /// Changes with every new photo, null without one. Tablets keep a copy per version.
+  photoVersion             String?
   createdAt                DateTime                    @default(now())
   updatedAt                DateTime                    @updatedAt
   primaryBranch            Branch?                     @relation("PrimaryBranchProfiles", fields: [primaryBranchId], references: [id])

@@ -255,6 +255,8 @@ export interface GymMemberProfile {
   fitnessGoals?: string
   preferredTrainer?: string
   trainerContactNumber?: string
+  /** Shown without a photo: a key of lib/avatars.ts */
+  avatar?: string | null
   // Profile fields
   gender?: string
   height?: number

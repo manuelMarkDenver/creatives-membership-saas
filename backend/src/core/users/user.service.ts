@@ -206,23 +206,7 @@ export class UsersService {
 
       // Refresh signed URLs for photos
       const usersWithFreshUrls = await Promise.all(
-        users.map(async (user) => {
-          if (user.photoUrl && user.tenantId) {
-            try {
-              const photoPath = `${user.tenantId}/${user.id}/profile.jpg`;
-              const freshUrl =
-                await this.storageService.getSignedPhotoUrl?.(photoPath);
-              if (freshUrl) {
-                return { ...user, photoUrl: freshUrl };
-              }
-            } catch (error) {
-              this.logger.warn(
-                `Failed to refresh photo URL for user ${user.id}`,
-              );
-            }
-          }
-          return user;
-        }),
+        users.map((user) => this.withFreshPhoto(user)),
       );
 
       this.logger.log(`Retrieved ${users.length} users`);
@@ -292,6 +276,7 @@ export class UsersService {
         'profileMetadata',
         'primaryBranchId',
         'accessLevel',
+        'avatar',
       ];
 
       const userUpdateData: any = {};
@@ -874,7 +859,10 @@ export class UsersService {
       });
 
       // Transform gymMemberSubscriptions to gymSubscriptions for frontend compatibility
-      const transformedUsers = users.map((user) => ({
+      const fresh = await Promise.all(
+        users.map((user) => this.withFreshPhoto(user)),
+      );
+      const transformedUsers = fresh.map((user) => ({
         ...user,
         gymSubscriptions: user.gymMemberSubscriptions,
         gymMemberSubscriptions: undefined, // Remove the original field
@@ -983,6 +971,32 @@ export class UsersService {
   // }
 
   // Photo Upload Methods (Business Agnostic - works for all user types)
+  /** Tells tablets the photo changed. Staff without a member profile aren't on tablets. */
+  private photoVersion(
+    user: { gymMemberProfile: { id: string } | null },
+    photoVersion: string | null,
+  ) {
+    return user.gymMemberProfile
+      ? { gymMemberProfile: { update: { photoVersion } } }
+      : {};
+  }
+
+  /** Photo addresses stop working after 7 days, so every read gets a new one. */
+  private async withFreshPhoto<
+    T extends { id: string; tenantId: string | null; photoUrl: string | null },
+  >(user: T): Promise<T> {
+    if (!user.photoUrl || !user.tenantId) return user;
+    try {
+      const photoUrl = await this.storageService.getSignedPhotoUrl?.(
+        `${user.tenantId}/${user.id}/profile.jpg`,
+      );
+      return photoUrl ? { ...user, photoUrl } : user;
+    } catch {
+      this.logger.warn(`Failed to refresh photo URL for user ${user.id}`);
+      return user;
+    }
+  }
+
   async uploadUserPhoto(userId: string, file: Express.Multer.File) {
     try {
       // Validate user ID format
@@ -993,6 +1007,7 @@ export class UsersService {
       // Verify user exists
       const user = await this.prisma.user.findUnique({
         where: { id: userId, deletedAt: null },
+        include: { gymMemberProfile: { select: { id: true } } },
       });
 
       if (!user) {
@@ -1022,6 +1037,7 @@ export class UsersService {
         data: {
           photoUrl: uploadResult.url,
           updatedAt: new Date(),
+          ...this.photoVersion(user, Date.now().toString(36)),
         },
         select: {
           id: true,
@@ -1067,6 +1083,7 @@ export class UsersService {
       // Verify user exists
       const user = await this.prisma.user.findUnique({
         where: { id: userId, deletedAt: null },
+        include: { gymMemberProfile: { select: { id: true } } },
       });
 
       if (!user) {
@@ -1105,6 +1122,7 @@ export class UsersService {
         data: {
           photoUrl: null,
           updatedAt: new Date(),
+          ...this.photoVersion(user, null),
         },
       });
 

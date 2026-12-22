@@ -7,7 +7,9 @@ import {
   IsObject,
   IsNumber,
   IsEnum,
+  IsIn,
 } from 'class-validator';
+import { AVATARS } from '../../../modules/sync/avatars';
 import { CreateUserDto } from './create-user.dto';
 
 export class UpdateUserDto extends PartialType(CreateUserDto) {
@@ -46,6 +48,11 @@ export class UpdateUserDto extends PartialType(CreateUserDto) {
   deletedBy?: string;
 
   // Gym Member Profile fields
+  /** Shown when there is no photo. null = the plain one. */
+  @IsOptional()
+  @IsIn(AVATARS, { message: 'Unknown avatar' })
+  avatar?: string | null;
+
   @IsOptional()
   @IsString()
   emergencyContactName?: string;

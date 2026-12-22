@@ -188,7 +188,7 @@ function OnePlace() {
           {rows.slice((shown - 1) * PAGE_SIZE, shown * PAGE_SIZE).map(({ person: p, name, standing }) => (
             <li key={p.id}>
               <Link href={`/members/${p.id}`} className="flex min-h-14 items-center gap-3 px-4 py-2 hover:bg-accent/50">
-                <MemberAvatar photoUrl={p.photoUrl} firstName={p.firstName} lastName={p.lastName} />
+                <MemberAvatar photoUrl={p.photoUrl} avatar={p.gymMemberProfile?.avatar} firstName={p.firstName} lastName={p.lastName} />
                 <span className="min-w-0 flex-1">
                   <span className="block break-words font-semibold">{name}</span>
                   <span className={`block text-sm ${toneClass[standing.tone]}`}>{standing.text}</span>

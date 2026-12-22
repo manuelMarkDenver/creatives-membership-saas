@@ -1,7 +1,7 @@
 'use client'
 
 import Link from 'next/link'
-import { ChevronRight, KeyRound, ListChecks, Mail, MapPin, Receipt } from 'lucide-react'
+import { ChevronRight, KeyRound, ListChecks, Mail, MapPin, Receipt, Tablet } from 'lucide-react'
 import { useProfile } from '@/lib/hooks/use-gym-users'
 import { usePlaceConfig } from '@/lib/place-types'
 
@@ -28,6 +28,7 @@ export default function SettingsPage() {
           icon: ListChecks,
           show: place.features.activities,
         },
+        { name: 'Tablet', about: 'Photos when someone taps', href: '/settings/tablet', icon: Tablet, show: isOwner },
         { name: 'Emails', about: 'Who gets them, and which ones', href: '/tenant-settings', icon: Mail, show: isOwner },
       ],
     },

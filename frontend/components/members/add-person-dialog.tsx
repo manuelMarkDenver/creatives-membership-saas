@@ -7,6 +7,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { AvatarPicker } from '@/components/members/avatar-picker'
 import PhotoUpload from '@/components/members/photo-upload'
 import { DaysField, goodDays } from '@/components/members/pass-dialogs'
 import { changesOf, MoreFields } from '@/components/members/edit-person-dialog'
@@ -149,6 +150,7 @@ export function AddPersonDialog(props: {
                 onFileChange={(file, url) => setPhoto(file ? { file, url } : null)}
                 onUploadError={(message) => toast.error(message)}
               />
+              <AvatarPicker value={fields.avatar} onChange={(key) => set('avatar', key)} />
               <div className="grid gap-4 sm:grid-cols-2">
                 <Field name="phoneNumber" label="Phone" type="tel" fields={fields} set={set} />
                 <Field name="email" label="Email" type="email" fields={fields} set={set} />

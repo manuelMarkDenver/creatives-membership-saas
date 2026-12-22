@@ -1164,6 +1164,7 @@ export class TenantsService {
           welcomeEmailEnabled: true,
           adminAlertEmailEnabled: true,
           tenantSignupNotificationEnabled: true,
+          tabletPhotosEnabled: true,
           users: {
             where: { role: 'OWNER' },
             select: { email: true },
@@ -1262,6 +1263,7 @@ export class TenantsService {
           welcomeEmailEnabled: true,
           adminAlertEmailEnabled: true,
           tenantSignupNotificationEnabled: true,
+          tabletPhotosEnabled: true,
         },
       });
 
@@ -1296,6 +1298,7 @@ export class TenantsService {
     updates: {
       welcomeEmailEnabled?: boolean;
       tenantSignupNotificationEnabled?: boolean;
+      tabletPhotosEnabled?: boolean;
     },
   ) {
     try {
@@ -1305,8 +1308,20 @@ export class TenantsService {
 
       const updatedTenant = await this.prisma.tenant.update({
         where: { id: user.tenantId },
+        // The body isn't checked anywhere else, and Prisma would write whatever is in it, the
+        // place's billing included. So only these, and only yes or no.
         data: {
-          ...updates,
+          ...Object.fromEntries(
+            (
+              [
+                'welcomeEmailEnabled',
+                'tenantSignupNotificationEnabled',
+                'tabletPhotosEnabled',
+              ] as const
+            )
+              .filter((key) => typeof updates?.[key] === 'boolean')
+              .map((key) => [key, updates[key]]),
+          ),
           updatedAt: new Date(),
         },
         select: {
@@ -1317,6 +1332,7 @@ export class TenantsService {
           welcomeEmailEnabled: true,
           adminAlertEmailEnabled: true,
           tenantSignupNotificationEnabled: true,
+          tabletPhotosEnabled: true,
         },
       });
 

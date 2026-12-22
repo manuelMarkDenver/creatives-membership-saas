@@ -27,7 +27,14 @@ export type SyncMember = {
   disabled: boolean;
   createdAt: number;
   updatedAt: number;
+  /** Shown without a photo (avatars.ts). null = the plain one. New: older tablets ignore both. */
+  avatar: string | null;
+  /** Changes with every new photo: ask GET /sync/photos for it. null = no photo. */
+  photoVersion: string | null;
 };
+
+/** GET /sync/photos. `data` is base64; null = nothing to show for this version. */
+export type SyncPhoto = { memberId: string; version: string; type: string | null; data: string | null };
 
 export type SyncCard = {
   uid: string;
@@ -125,6 +132,8 @@ export type PullResult = {
    * limit). Missing on older servers, or when it could not be worked out: keep the last one.
    */
   placeBilling?: PlaceBilling | null;
+  /** The place shows photos on its tablets. false: they delete their copies. Missing on older servers. */
+  showPhotos?: boolean;
 };
 
 export type TapPayload = {
