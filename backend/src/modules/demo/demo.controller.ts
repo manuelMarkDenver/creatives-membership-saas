@@ -18,8 +18,9 @@ export class DemoController {
   constructor(private demo: DemoService) {}
 
   /**
-   * Wipes the place's taps, activity events and Hours corrections and makes a fresh 14 days of
-   * them for its existing people and activities. People, cards, staff and settings stay as they are.
+   * Wipes the place's taps, activity events, Hours corrections and pay records and makes fresh ones for
+   * its existing people and activities. Sample rates and benefits go back to how they were seeded.
+   * People, cards, staff and other settings stay as they are.
    * 403 unless the place is a demo place.
    */
   @Post(':tenantId/reset')

@@ -23,19 +23,19 @@ export default function SettingsPage() {
         { name: 'Branches', about: 'Names and addresses', href: '/locations', icon: MapPin, show: true },
         {
           name: activitiesPageName(place),
-          about: place.features.activities ? 'What people can pick on the tablet' : 'What staff can pick on the tablet',
+          about: place.features.activities ? 'What people can pick on the device' : 'What staff can pick on the device',
           href: '/settings/activities',
           icon: ListChecks,
           show: hasPageFor(place, 'activities'),
         },
-        { name: 'Tablet', about: 'Photos when someone taps', href: '/settings/tablet', icon: Tablet, show: isOwner },
+        { name: 'Devices', about: 'Photos when someone taps', href: '/settings/tablet', icon: Tablet, show: isOwner },
         { name: 'Emails', about: 'Who gets them, and which ones', href: '/tenant-settings', icon: Mail, show: isOwner },
       ],
     },
     {
       title: 'Logins',
       items: [
-        { name: 'Staff logins', about: 'Who can sign in, and tablet PINs', href: '/staff', icon: KeyRound, show: true },
+        { name: 'Staff logins', about: 'Who can sign in, and device PINs', href: '/staff', icon: KeyRound, show: true },
       ],
     },
     {

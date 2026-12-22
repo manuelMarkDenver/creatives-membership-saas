@@ -497,7 +497,7 @@ export class SyncPushService {
       if (subscriptionId) {
         await lockMember(tx, profile.userId);
         await voidSale(tx, subscriptionId, {
-          reason: isStr(p.reason) ? p.reason.trim().slice(0, 200) : 'Voided at the tablet',
+          reason: isStr(p.reason) ? p.reason.trim().slice(0, 200) : 'Voided at the device',
           by: staff?.id ?? null,
         });
       }
@@ -559,7 +559,7 @@ export class SyncPushService {
         paymentMethod: 'cash',
         transactionType: 'PAYMENT',
         status: 'COMPLETED',
-        description: `Renewal at the front desk tablet: ${ledger.durationDays} days`,
+        description: `Renewal at the front desk device: ${ledger.durationDays} days`,
         processedBy: staff?.id ?? null,
         metadata: { source: 'device-sync', paymentId: ledger.id, terminalId: ctx.terminalId },
         createdAt: ledger.paidAt,

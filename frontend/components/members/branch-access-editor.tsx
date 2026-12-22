@@ -63,7 +63,7 @@ export function BranchAccessEditor({ person, branches }: { person: Person; branc
           allowedBranchIds: scope === 'SELECTED' ? allowed : [],
         }),
       {
-        onSuccess: () => toast.success('Saved. Tablets pick it up the next time they sync.'),
+        onSuccess: () => toast.success('Saved. Devices pick it up the next time they sync.'),
         onError: (error) => toast.error(apiError(error, 'Could not save')),
       },
     )

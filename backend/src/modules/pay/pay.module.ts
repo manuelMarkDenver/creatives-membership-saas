@@ -11,5 +11,6 @@ import { PayService } from './pay.service';
   imports: [PrismaModule, OfficialRatesModule],
   controllers: [PayController],
   providers: [PayService, PayBenefitsService, { provide: OfficialRules, useExisting: OfficialRatesService }],
+  exports: [PayService],
 })
 export class PayModule {}

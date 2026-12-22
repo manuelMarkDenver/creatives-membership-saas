@@ -157,7 +157,7 @@ export default function WalkInsPage() {
     <div className="max-w-3xl space-y-6">
       <PageHeader
         title="Walk-ins"
-        about="People who paid for one day at the tablet."
+        about="People who paid for one day at the device."
         action={
           <Button variant="outline" disabled={download.isPending} onClick={() => download.mutate()}>
             <Download />

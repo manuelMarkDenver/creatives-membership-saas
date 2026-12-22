@@ -17,6 +17,11 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { ensureDefaultActivities } from '../activities/activity-defaults';
 import { localDateOf, localDayStart } from '../access/hours-report';
+import { worksShifts } from '../access/shift-days';
+import { periodOf, DEFAULT_SETTING } from '../pay/pay-periods';
+import { resolvePlaceConfig } from '../place-types/place-types';
+import { demoPayStart } from './demo-pay';
+import { generateShifts, generateVisits, WorkerPerson } from './demo-shifts';
 
 export const DEMO_HISTORY_DAYS = 14;
 export const DEMO_MISSING_TAP_OUTS = 2;
@@ -201,6 +206,7 @@ export function generateDemoHistory(opts: DemoHistoryOptions): DemoEvent[] {
 
 type Db = Pick<
   PrismaClient,
+  | 'tenant'
   | 'branch'
   | 'gymMemberProfile'
   | 'activity'
@@ -220,8 +226,9 @@ export interface DemoRebuildResult {
 
 /**
  * Wipes a place's history (taps, activity events, all other door events, corrections, tap cooldowns)
- * and writes a fresh `days` of it for the people and activities it already has. People, cards,
- * staff, plans and settings are never touched. Does NOT check Tenant.isDemo: callers do that.
+ * and writes a fresh `days` of it for the people and activities it already has: visits at a gym, shifts
+ * with breaks for people at work (from the first of last month where Staff pay is on, so there are
+ * whole pay periods), days at home anywhere else. People, cards, staff, plans and settings are never touched. Does NOT check Tenant.isDemo: callers do that.
  * Run it in a transaction.
  */
 export async function rebuildDemoHistory(
@@ -252,34 +259,60 @@ export async function rebuildDemoHistory(
   }
 
   await ensureDefaultActivities(db, tenantId);
-  const activities = await db.activity.findMany({
-    where: { tenantId, kind: 'CUSTOM', forStaff: false, archivedAt: null },
+  const listed = await db.activity.findMany({
+    where: { tenantId, kind: 'CUSTOM', archivedAt: null },
     orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-    select: { id: true, code: true, name: true },
+    select: { id: true, code: true, name: true, forStaff: true },
   });
+  const only = (forStaff: boolean): DemoActivity[] =>
+    listed.filter((a) => a.forStaff === forStaff).map(({ id, code, name }) => ({ id, code, name }));
+  const activities = only(false);
+  const place = await db.tenant.findUnique({
+    where: { id: tenantId },
+    select: { placeType: true, featureOverrides: true },
+  });
+  const { features, memberBilling } = resolvePlaceConfig(place?.placeType, place?.featureOverrides);
   const profiles = await db.gymMemberProfile.findMany({
     where: { tenantId, deletedAt: null, status: 'ACTIVE' },
     orderBy: { createdAt: 'asc' },
-    select: { userId: true, cardUid: true, primaryBranchId: true },
+    select: { userId: true, cardUid: true, primaryBranchId: true, isStaff: true, flexibleHours: true },
   });
   const liveIds = new Set(live.map((b) => b.id));
   const people: DemoPerson[] = [];
+  const workers: WorkerPerson[] = [];
   for (const p of profiles) {
     const branchId =
       p.primaryBranchId && liveIds.has(p.primaryBranchId)
         ? p.primaryBranchId
         : fallbackBranch;
-    if (branchId)
-      people.push({ memberId: p.userId, cardUid: p.cardUid, branchId });
+    if (!branchId) continue;
+    const person = { memberId: p.userId, cardUid: p.cardUid, branchId };
+    if (worksShifts(place?.placeType, p.isStaff))
+      workers.push({ ...person, flexible: p.flexibleHours });
+    else people.push(person);
   }
 
-  const events = generateDemoHistory({
-    people,
-    activities,
-    now,
-    days,
-    seed: opts.seed ?? Math.floor(Math.random() * 2 ** 31),
-  });
+  const seed = opts.seed ?? Math.floor(Math.random() * 2 ** 31);
+  const today = localDateOf(now);
+  const firstDay = localDateOf(
+    new Date(localDayStart(today).getTime() - (days - 1) * DAY + 12 * 60 * MIN),
+  );
+  const workFrom = features.staffPay ? demoPayStart(now) : firstDay;
+  const events = [
+    ...(memberBilling === 'PASSES'
+      ? generateVisits({ people, from: firstDay, to: today, now, seed })
+      : generateDemoHistory({ people, activities, now, days, seed })),
+    ...generateShifts({
+      people: workers,
+      breaks: only(true),
+      from: workFrom,
+      to: today,
+      now,
+      seed: seed + 1,
+      // Never in a period that is over: it couldn't be locked.
+      forgetFrom: features.staffPay ? periodOf(DEFAULT_SETTING, today)!.from : firstDay,
+    }),
+  ];
   if (events.length) {
     await db.event.createMany({
       data: events.map((e) => ({
@@ -288,20 +321,15 @@ export async function rebuildDemoHistory(
       })),
     });
   }
-  const today = localDateOf(now);
   return {
     deleted: { events: deletedEvents.count, corrections: corrections.count },
     created: {
       taps: events.filter((e) => e.type === 'ACCESS_ALLOW').length,
       activityEvents: events.filter((e) => e.type !== 'ACCESS_ALLOW').length,
     },
-    people: people.length,
+    people: people.length + workers.length,
     activities: activities.length,
-    from: localDateOf(
-      new Date(
-        localDayStart(today).getTime() - (days - 1) * DAY + 12 * 60 * MIN,
-      ),
-    ),
+    from: workers.length ? workFrom : firstDay,
     to: today,
   };
 }

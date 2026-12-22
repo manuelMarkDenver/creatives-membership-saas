@@ -21,7 +21,7 @@ export const FEATURE_LIST: Record<BaseFeatureKey, Described> = {
   revenue: { name: 'Revenue and payments', about: 'What the place earned, and what each person paid.' },
   expiry: { name: 'Passes expire', about: 'People are refused at the door after their last day.' },
   hours: { name: 'Hours page', about: 'When each person came in and left, and their total time.' },
-  activities: { name: 'Activities', about: 'Buttons on the tablet, such as Meeting or Break.' },
+  activities: { name: 'Activities', about: 'Buttons on the device, such as Meeting or Break.' },
   staffHours: { name: 'Staff hours', about: 'People who work there tap in and out for their hours.' },
 };
 
@@ -72,6 +72,6 @@ export const ADD_ON_FEATURE_KEYS = ADD_ONS.filter((a) => a.storedIn === 'feature
 
 /** Chosen by the place's owner in their own settings: shown to the super admin, not switched by them. */
 export const TABLET_PHOTOS: Described = {
-  name: 'Photos on the tablet',
+  name: 'Photos on the device',
   about: "People's photos show when they tap.",
 };

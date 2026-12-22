@@ -416,7 +416,7 @@ function OnePerson({ person }: { person: Person }) {
       {open === 'card-off' && (
         <ReasonDialog
           title="Turn the card off?"
-          about="It stops working at every tablet. You can turn it on again."
+          about="It stops working at every device. You can turn it on again."
           reasons={reasons('CARD')}
           confirm="Turn off"
           danger

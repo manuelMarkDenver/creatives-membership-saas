@@ -7,6 +7,8 @@ export interface DemoResetResult {
   activities: number
   from: string
   to: string
+  /** Pay periods locked again. Missing on an older server. */
+  lockedPeriods?: number
 }
 
 /** Demo / sample places (Tenant.isDemo). Super admins only; the server refuses any other place. */
