@@ -180,6 +180,31 @@ describe('Staff data (e2e)', () => {
     expect(await read()).toEqual(before);
   });
 
+  it('the people list has everyone added here, pass or not, but no leads', async () => {
+    const other = await prisma.branch.create({ data: { tenantId, name: 'Other' } });
+    const person = async (name: string, primaryBranchId: string) => {
+      const user = await prisma.user.create({
+        data: { firstName: name, lastName: 'Listed', role: 'CLIENT', tenantId },
+      });
+      await prisma.gymMemberProfile.create({
+        data: { userId: user.id, tenantId, role: 'GYM_MEMBER', status: 'ACTIVE', primaryBranchId, cardStatus: 'PENDING_CARD' },
+      });
+    };
+    await person('Here', branchId);
+    await person('There', other.id);
+    const listed = async (who: string, search = '') => {
+      const res = await call('get', `/gym/users/tenant/${tenantId}?role=CLIENT${search}`, who).expect(200);
+      return res.body.map((u: any) => u.firstName).sort();
+    };
+    // 'client' has no profile and no pass: a lead
+    expect(await listed('owner')).toEqual(['Here', 'There']);
+    expect(await listed('admin')).toEqual(['Here', 'There']);
+    expect(await listed('manager')).toEqual(['Here']);
+    expect(await listed('staff')).toEqual(['Here']);
+    expect(await listed('owner', '&search=there')).toEqual(['There']);
+    expect(await listed('staff', '&search=there')).toEqual([]);
+  });
+
   it('a manager cannot replace the owner photo', async () => {
     await call('post', `/gym/users/${ids.owner}/photo`, 'manager')
       .attach('photo', Buffer.from('x'), {

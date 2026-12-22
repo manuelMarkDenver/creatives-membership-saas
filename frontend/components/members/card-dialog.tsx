@@ -15,6 +15,7 @@ import {
 import { membersApi } from '@/lib/api/gym-members'
 import { nameOf, Person, usePersonAction } from '@/lib/hooks/use-people'
 import { apiError } from '@/lib/hooks/use-staff'
+import { usePlaceConfig } from '@/lib/place-types'
 
 export type CardJob = 'ONBOARD' | 'REPLACE' | 'RECLAIM'
 
@@ -44,6 +45,7 @@ const clock = (ms: number) => {
 /** Waits for a card to be tapped on the tablet. A branch can wait for only one card at a time. */
 export function CardDialog({ person, job, onClose }: { person: Person; job: CardJob; onClose: () => void }) {
   const branchId = person.gymMemberProfile?.primaryBranchId ?? ''
+  const { config } = usePlaceConfig()
   const action = usePersonAction()
   const seen = useRef<{ expiresAt: number; card?: string | null } | null>(null)
   const [now, setNow] = useState(Date.now())
@@ -120,7 +122,11 @@ export function CardDialog({ person, job, onClose }: { person: Person; job: Card
           <DialogTitle>
             {text.title}: {nameOf(person)}
           </DialogTitle>
-          <DialogDescription>{text.about}</DialogDescription>
+          <DialogDescription>
+            {text.about}
+            {/* Someone who is in gets the activity menu first; without a choice the tablet sends nothing */}
+            {kind === 'RECLAIM' && config.features.activities && ` If the tablet shows a list, choose ${config.words.out}.`}
+          </DialogDescription>
         </DialogHeader>
 
         {!branchId ? (
