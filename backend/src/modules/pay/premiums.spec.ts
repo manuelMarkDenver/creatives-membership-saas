@@ -21,6 +21,7 @@ const day = (date: string, more: Partial<PremiumDay> = {}): PremiumDay => ({
 const off = (kind: HolidayKind, name = 'Rizal Day') => ({ name, kind });
 const REGULAR = [off('REGULAR')];
 const SPECIAL = [off('SPECIAL', 'Christmas Eve')];
+const TWO_SPECIAL = [...SPECIAL, off('SPECIAL', 'City fiesta')];
 const TWO = [off('REGULAR', 'Araw ng Kagitingan'), off('REGULAR', 'Good Friday')];
 const perHour = (centavos: number): Rate => ({ unit: 'HOUR', centavos, startsOn: '2026-01-01' });
 const perDay = (centavos: number): Rate => ({ unit: 'DAY', centavos, startsOn: '2026-01-01' });
@@ -41,7 +42,8 @@ const allOf = (rate: Rate, work: Stretch[], days: PremiumDay[], more: Partial<Pr
   return basic + sum(run({ rates: [rate], work, days, ...more }).lines);
 };
 
-describe('the examples in the DOLE handbook (2022), with 537.00 and 500.00 a day', () => {
+/** The 2022 edition is the last one with amounts in pesos; the percentages are the same in 2024. */
+describe('the examples in the DOLE handbook, with 537.00 and 500.00 a day', () => {
   const D = '2026-12-30';
   const eight = [shift(D, '08:00', '16:00')];
   const nine = [shift(D, '08:00', '17:00')];
@@ -79,13 +81,15 @@ describe('the examples in the DOLE handbook (2022), with 537.00 and 500.00 a day
     if (of500) expect(overtime(500_00)).toMatchObject({ percent, centavos: of500 });
   });
 
-  // The table on pages 22 and 23, all 32 rows. 100.00 an hour, so the percentage is the amount of one hour
+  // The table on pages 2 and 3 of the 2024 edition, all 40 rows. 100.00 an hour, so the percentage is the amount of one hour
   const FACTS: [string, Partial<PremiumDay>, number, number, number, number][] = [
     // day, facts, first 8 hours, at night, overtime, overtime at night
     ['ordinary', {}, 100, 110, 125, 137.5],
     ['rest day', { restDay: true }, 130, 143, 169, 185.9],
     ['special day', { holidays: SPECIAL }, 130, 143, 169, 185.9],
     ['special day, rest day', { holidays: SPECIAL, restDay: true }, 150, 165, 195, 214.5],
+    ['double special day', { holidays: TWO_SPECIAL }, 150, 165, 195, 214.5],
+    ['double special day, rest day', { holidays: TWO_SPECIAL, restDay: true }, 195, 214.5, 253.5, 278.85],
     ['regular holiday', { holidays: REGULAR }, 200, 220, 260, 286],
     ['regular holiday, rest day', { holidays: REGULAR, restDay: true }, 260, 286, 338, 371.8],
     ['double holiday', { holidays: TWO }, 300, 330, 390, 429],
@@ -104,7 +108,7 @@ describe('the examples in the DOLE handbook (2022), with 537.00 and 500.00 a day
     expect(hour('14:00', '23:00') - 8 * plain).toBeCloseTo(both, 6);
   });
 
-  it('two regular holidays on one day pay 200% without work (page 14, and G.R. No. 144664)', () => {
+  it('two regular holidays on one day pay 200% without work (page 18, and G.R. No. 144664)', () => {
     const days = [day('2026-12-29', { leave: { name: 'Vacation', paid: true, share: 1 } }), day(D, { holidays: TWO })];
     expect(lines({ from: D, work: [], days })).toEqual([['HOLIDAY_NOT_WORKED', 200, 1_074_00]]);
   });
@@ -484,6 +488,11 @@ describe('switches and percentages', () => {
     expect(run({ days, work, flexible: true })).toEqual({ lines: [], possibleOvertime: [], notes: [] });
   });
 
+  it('three special days on one day: no rule, so it asks', () => {
+    const three = [day('2026-12-24', { holidays: [...TWO_SPECIAL, off('SPECIAL', 'One more')] })];
+    expect(lines({ work: [shift('2026-12-24', '08:00', '16:00')], days: three })).toEqual([['SPECIAL_DAY', null, null]]);
+  });
+
   it('a place can go higher, never lower', () => {
     const night = [shift('2026-12-10', '22:00', '23:00')];
     const given = { rates: [perHour(100_00)], work: night, days: [day('2026-12-10')] };
@@ -517,10 +526,15 @@ describe('switches and percentages', () => {
 });
 
 it('working days per year: what each number pays for', () => {
-  // The handbook, page 7: 295 ordinary days + 12 holidays + 6 special days = 313, and 243 of them = 261
-  expect([295 + 12 + 6, 243 + 12 + 6, 295 + 52 + 12 + 6]).toEqual([313, 261, 365]);
+  // The handbook (2024), pages 10 and 11: 293 ordinary days + 12 holidays + 8 special days = 313, with 241 = 261
+  expect([241 + 12 + 8, 293 + 12 + 8, 293 + 52 + 12 + 8, 241 + 12, 293 + 12]).toEqual([261, 313, 365, 253, 305]);
+  // Every day worked: 67.6 rest days (52 x 1.3) + 24 holidays (12 x 2) + 10.4 special days (8 x 1.3)
+  expect(293 + 67.6 + 24 + 10.4).toBeCloseTo(395, 6);
   expect(salaryCovers(365)).toEqual({ restDays: true, specialDays: true, regularHolidays: true });
-  expect(salaryCovers(394.4)).toEqual({ restDays: null, specialDays: null, regularHolidays: null });
-  expect(WORKING_DAYS_PER_YEAR.map((f) => f.days)).toEqual([261, 313, 365, 255, 307]);
+  expect(salaryCovers(305)).toEqual({ restDays: false, specialDays: false, regularHolidays: true });
+  // Not on the list, so it has to be said: 395, and the numbers of the 2022 edition
+  for (const days of [307, 255, 394.4]) expect(salaryCovers(days).specialDays).toBeNull();
+  expect(salaryCovers(395)).toEqual({ restDays: null, specialDays: null, regularHolidays: null });
+  expect(WORKING_DAYS_PER_YEAR.map((f) => f.days)).toEqual([261, 313, 365, 253, 305]);
   for (const s of Object.values(SOURCES)) expect(s.url).toMatch(/^https:/);
 });
