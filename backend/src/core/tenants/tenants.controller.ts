@@ -21,6 +21,8 @@ import {
   RequiredAccessLevel,
 } from '../guard/rbac.guard';
 import { AuthGuard } from '../auth/auth.guard';
+import { placeForLogin } from '../auth/place-for-login';
+import { AccountantMay } from '../guard/accountant-access';
 import type { User } from '@prisma/client';
 import { Role, AccessLevel } from '@prisma/client';
 import { assertSameTenant } from '../guard/tenant-scope';
@@ -51,9 +53,10 @@ export class TenantsController {
 
   /** The web reads the signed-in user's own tenant here; a super admin may read any. */
   @Get(':id')
+  @AccountantMay()
   async getTenant(@Param('id') id: string, @GetUser() user: User) {
     assertSameTenant(user, id, 'Tenant not found');
-    return this.tenantsService.getTenant(id);
+    return placeForLogin(user.role, await this.tenantsService.getTenant(id));
   }
 
   @Post()

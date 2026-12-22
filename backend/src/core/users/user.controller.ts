@@ -81,7 +81,7 @@ export class UsersController {
     this.usersService.assertCanGrantRole(data.role, req.user);
     // The new user joins the caller's tenant; a super admin names it in x-tenant-id.
     const tenantId = req.user.tenantId || req.headers['x-tenant-id'];
-    return this.usersService.createUser(data, tenantId);
+    return this.usersService.createUser(data, tenantId, req.user.id);
   }
 
   @Get('tenant/:tenantId')
@@ -134,7 +134,7 @@ export class UsersController {
     await this.usersService.assertCanChangeUser(id, req.user);
     this.usersService.assertCanGrantRole(data.role, req.user);
     await this.usersService.assertUpdateStaysInTenant(tenantId, data, req.user);
-    return this.usersService.updateUser(id, data);
+    return this.usersService.updateUser(id, data, req.user.id);
   }
 
   @Delete(':id')

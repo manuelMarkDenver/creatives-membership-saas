@@ -3,6 +3,7 @@ import { Role } from '@prisma/client';
 
 /** The signed-in user, as far as tenant checks need to know them. */
 export interface TenantCaller {
+  id?: string;
   role: Role | null;
   tenantId?: string | null;
 }
