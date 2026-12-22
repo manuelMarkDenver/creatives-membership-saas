@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { tenantSettingsApi } from '@/lib/api/tenant-settings'
+import { tenantSettingsApi, type TenantSettings } from '@/lib/api/tenant-settings'
 import { useAuthValidation } from '@/lib/hooks/use-auth-validation'
 
 export function useTenantSettings() {
@@ -39,7 +39,9 @@ export function useUpdateTenantSettings() {
       tenantSignupNotificationEnabled?: boolean
       tabletPhotosEnabled?: boolean
     }) => tenantSettingsApi.updateSettings(data),
-    onSuccess: () => {
+    onSuccess: (saved) => {
+      // Right away, so a switch doesn't jump back while the settings load again
+      queryClient.setQueryData<TenantSettings>(['tenant-settings', user?.tenantId], (old) => ({ ...old, ...saved }))
       queryClient.invalidateQueries({
         queryKey: ['tenant-settings', user?.tenantId]
       })
