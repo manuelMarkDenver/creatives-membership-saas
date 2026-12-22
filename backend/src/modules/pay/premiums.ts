@@ -216,12 +216,13 @@ function shiftsOf(work: Stretch[]): Shift[] {
   return [...shifts.values()];
 }
 
-/** Hours of one shift that are all the same: same day, night or not, overtime or not. */
+/** The hours of one shift on one real day, overtime apart from the rest. */
 interface Piece {
   clockDate: string;
-  night: boolean;
   overtime: boolean;
   seconds: number;
+  /** How many of them are at night. */
+  nightSeconds: number;
 }
 
 function piecesOf(shift: Shift, overtimeFrom: number, until: number): Piece[] {
@@ -236,11 +237,12 @@ function piecesOf(shift: Shift, overtimeFrom: number, until: number): Piece[] {
       const nextChange = time < nightEnds ? nightEnds : time < nightStarts ? nightStarts : DAY;
       const overtime = done >= overtimeFrom;
       const seconds = Math.min(part.to - at, nextChange - time, (overtime ? until : Math.min(overtimeFrom, until)) - done);
-      const piece = { clockDate: dayOf(at), night: time < nightEnds || time >= nightStarts, overtime, seconds };
-      const key = `${piece.clockDate}|${piece.night}|${overtime}`;
-      const same = pieces.get(key);
-      if (same) same.seconds += seconds;
-      else pieces.set(key, piece);
+      const clockDate = dayOf(at);
+      const key = `${clockDate}|${overtime}`;
+      const piece = pieces.get(key) ?? { clockDate, overtime, seconds: 0, nightSeconds: 0 };
+      piece.seconds += seconds;
+      if (time < nightEnds || time >= nightStarts) piece.nightSeconds += seconds;
+      pieces.set(key, piece);
       at += seconds;
       done += seconds;
     }
@@ -370,10 +372,11 @@ class Calculation {
 
   /** Someone has to type this one. The same thing about the same day is asked once. */
   private ask(kind: PremiumKind, date: string, how: string, clockDate = date, seconds = 0) {
-    const asked = this.result.lines.some(
+    const asked = this.result.lines.find(
       (l) => l.kind === kind && l.date === date && l.clockDate === clockDate && l.centavos === null && l.how === how,
     );
-    if (!asked) this.add({ kind, date, clockDate, seconds, percent: null, centavos: null, how });
+    if (asked) asked.minutes += Math.round(seconds / MINUTE);
+    else this.add({ kind, date, clockDate, seconds, percent: null, centavos: null, how });
   }
 
   // ---- rates ----
@@ -407,6 +410,12 @@ class Calculation {
     if (this.usualLength) return this.usualLength;
     // The handbook divides a day's pay by 8. How long an hourly person's day would have been is not known.
     return unit === 'HOUR' ? `No schedule, so how many hours a day's pay is for ${dayRange(date, date)} is not known` : EIGHT_HOURS;
+  }
+
+  /** The same for a whole day off: a day's pay is a day's pay, so there the length is only for showing. */
+  private dayOffLength(date: string, unit: Rate['unit']): number | string {
+    const length = this.lengthOf(date, unit);
+    return typeof length === 'string' && unit !== 'HOUR' ? EIGHT_HOURS : length;
   }
 
   private percentages(date: string) {
@@ -443,21 +452,27 @@ class Calculation {
     // Not counted: hourly pay has those hours, a day's pay or a salary only the first 8
     if (counted || isHourly || typeof pay === 'string')
       for (const piece of piecesOf(shift, overtimeFrom, Infinity)) this.piece(date, piece, pay);
-    else
-      for (const piece of piecesOf(shift, EIGHT_HOURS, rules.overtime ? EIGHT_HOURS : Infinity))
-        this.piece(date, { ...piece, overtime: false }, pay, piece.overtime);
+    else {
+      const first8 = piecesOf(shift, Infinity, EIGHT_HOURS);
+      if (rules.overtime) return first8.forEach((piece) => this.piece(date, piece, pay));
+      for (const piece of piecesOf(shift, Infinity, Infinity)) {
+        const seconds = first8.find((f) => f.clockDate === piece.clockDate)?.seconds ?? 0;
+        this.piece(date, { ...piece, seconds }, pay, piece.seconds - seconds);
+      }
+    }
   }
 
-  private piece(date: string, piece: Piece, pay: Pay | string, onlyNight = false) {
+  private piece(date: string, piece: Piece, pay: Pay | string, past8Hours = 0) {
     const { rules } = this.input;
-    const { clockDate, seconds, overtime } = piece;
+    const { clockDate, overtime, nightSeconds } = piece;
     const day = this.days.get(clockDate);
     const byDay = rules.restDay || rules.specialDay || rules.regularHoliday;
     const p = this.percentages(clockDate);
-    const isNight = piece.night && rules.night;
-    const ask = (kind: PremiumKind, why: string) => this.ask(kind, date, why, clockDate, seconds);
+    const isNight = nightSeconds > 0 && rules.night;
+    const secondsOf = (kind: PremiumKind) => (kind === 'NIGHT' ? nightSeconds : piece.seconds);
+    const ask = (kind: PremiumKind, why: string) => this.ask(kind, date, why, clockDate, secondsOf(kind));
     const kinds = (type: DayRate): PremiumKind[] => [
-      ...(overtime ? (['OVERTIME'] as const) : type.kind && !onlyNight ? [type.kind] : []),
+      ...(overtime ? (['OVERTIME'] as const) : type.kind && piece.seconds ? [type.kind] : []),
       ...(isNight ? (['NIGHT'] as const) : []),
     ];
 
@@ -475,9 +490,9 @@ class Calculation {
       return kinds(type ?? { kind: null, rate: ONE, name: '' }).forEach((k) => ask(k, why));
     }
     const type: DayRate = day ? dayRate(day, rules, p) : { kind: null, rate: ONE, name: 'an ordinary day' };
-    if (onlyNight && type.kind)
+    if (past8Hours && type.kind)
       this.result.notes.push(
-        `${duration(seconds)} past 8 hours on ${type.name} (${dayRange(clockDate, clockDate)}): overtime is off, so nothing is added for it`,
+        `${duration(past8Hours)} past 8 hours on ${type.name} (${dayRange(clockDate, clockDate)}): overtime is off, so nothing is added for it`,
       );
     const all = kinds(type);
     if (!all.length) return;
@@ -492,6 +507,7 @@ class Calculation {
     const rate = times(type.rate, onTop);
     const line = (kind: PremiumKind, share: Exact, why: string) => {
       if (isZero(share)) return;
+      const seconds = secondsOf(kind);
       this.add({
         kind, date, clockDate, seconds,
         percent: asPercent(share),
@@ -505,7 +521,7 @@ class Calculation {
       // Only hourly pay already has these hours in it
       const paid = pay.unit === 'HOUR';
       line('OVERTIME', paid ? minus(rate, ONE) : rate, `Overtime on ${type.name}: ${total}${paid ? ', and 100% is in the basic pay' : ''}`);
-    } else if (type.kind && !onlyNight) {
+    } else if (type.kind && piece.seconds) {
       const inPay = pay.unit !== 'MONTH' ? true : regularsOn(day!).length > 1 ? null : isInSalary(day!, pay.covers);
       if (inPay === null)
         ask(type.kind, `Worked on ${type.name}: ${total} in all. Whether the salary already pays for this day is not known`);
@@ -537,6 +553,11 @@ class Calculation {
     // Worked, and the hours can't be priced: their own line asks already
     if (workedHere && this.input.rules.regularHoliday && (typeof pay === 'string' || !this.percentages(date) || regulars.length > 2)) return;
     if (typeof pay === 'string') return this.ask(kind, date, pay);
+    /** Seconds in a shift that is all on this day. Anything else crosses midnight. */
+    const shift = this.shifts.find((s) => s.date === date);
+    const allHere = shift?.parts.every((s) => dayOf(s.to - 1) === date) ? shift.seconds : 0;
+    // One day's pay is in the basic pay, and the hours on it have their own line
+    if (pay.unit === 'DAY' && allHere) return;
 
     if (pay.unit === 'MONTH') {
       if (workedHere) return;
@@ -549,7 +570,7 @@ class Calculation {
     const p = this.percentages(date);
     if (!p) return this.ask(kind, date, `Nobody has checked the official percentages for ${dayRange(date, date)}, ${date.slice(0, 4)}`);
     if (regulars.length > 2) return this.ask(kind, date, 'Three regular holidays on one day: no rule says what that pays');
-    let length = this.lengthOf(date, pay.unit);
+    let length = workedHere ? this.lengthOf(date, pay.unit) : this.dayOffLength(date, pay.unit);
     // However long their day is: 8 hours is the most it can be
     if (typeof length === 'string' && workedHere >= EIGHT_HOURS) length = EIGHT_HOURS;
     if (typeof length === 'string') return this.ask(kind, date, length);
@@ -558,14 +579,9 @@ class Calculation {
     const howDay = pay.day ? `a day's pay (${pay.text})` : `${duration(length)} x ${pay.text}`;
 
     if (workedHere) {
-      const shift = this.shifts.find((s) => s.date === date);
-      // One day's pay is in the basic pay, and the hours on it have their own line
-      if (pay.unit === 'DAY' && shift?.parts.every((s) => dayOf(s.to - 1) === date)) return;
       const worth = times(dayRate(day, this.input.rules, p).rate, whole(workedHere));
       const missing = minus(times(share, whole(length)), worth);
       if (missing.top <= 0n) return;
-      // Seconds in a shift that is all on this day. Anything else crosses midnight
-      const allHere = shift?.parts.every((s) => dayOf(s.to - 1) === date) ? shift.seconds : 0;
       if (pay.unit === 'DAY' || allHere !== workedHere)
         return this.ask(kind, date, `${name}. Worked ${duration(workedHere)} of it, in a shift past midnight. That pays less than the day without work, and no rule says which counts`, date, workedHere);
       const centavos = rounded(times(pay.hour(length), times(missing, over(1, HOUR))));
@@ -621,7 +637,7 @@ class Calculation {
     if (pay.unit === 'MONTH') return; // in the salary
     const shift = this.shifts.find((s) => s.date === date);
     if (pay.unit === 'DAY' && (shift || day.missingTapOut)) return; // the day worked is paid whole
-    const length = this.lengthOf(date, pay.unit);
+    const length = this.dayOffLength(date, pay.unit);
     if (typeof length === 'string') return this.ask('PAID_LEAVE', date, `${leave.name}. ${length}`);
     if (day.missingTapOut) return this.ask('PAID_LEAVE', date, `${leave.name}. A tap out is missing, so how much of the day was worked is not known`);
     // Work and leave together are one day at most

@@ -182,16 +182,14 @@ describe('nothing is paid twice', () => {
 describe('shifts past midnight', () => {
   it('hours after midnight count for the day they are in, with the rate and overtime of the shift', () => {
     // 80.00 an hour, Dec 24 18:00 to Dec 25 05:00 = 11 hours. Special day until midnight, then a regular holiday.
-    //  18-22  4 h special                       30%  =  96.00
-    //  22-24  2 h special                       30%  =  48.00   night 13%  = 20.80
+    //  18-24  6 h special                       30%  = 144.00   night 13% of 2 h (22-24) = 20.80
     //  00-02  2 h holiday (hours 7 and 8)      100%  = 160.00   night 20%  = 32.00
     //  02-05  3 h holiday, overtime            160%  = 384.00   night 26%  = 62.40
     const days = [day('2026-12-24', { holidays: SPECIAL }), day('2026-12-25', { holidays: [off('REGULAR', 'Christmas Day')] })];
     const work = [shift('2026-12-24', '18:00', '05:00', '2026-12-25')];
     const { lines: all } = run({ rates: [perHour(80_00)], work, days, to: '2026-12-24' });
     expect(all.map((l) => [l.kind, l.clockDate.slice(8), l.minutes, l.percent, l.centavos])).toEqual([
-      ['SPECIAL_DAY', '24', 240, 30, 96_00],
-      ['SPECIAL_DAY', '24', 120, 30, 48_00],
+      ['SPECIAL_DAY', '24', 360, 30, 144_00],
       ['NIGHT', '24', 120, 13, 20_80],
       ['REGULAR_HOLIDAY', '25', 120, 100, 160_00],
       ['NIGHT', '25', 120, 20, 32_00],
@@ -312,6 +310,21 @@ describe('a regular holiday without work: the working day before', () => {
     ]);
     // Half the day at 200% is the whole day
     expect(lines({ rates: [perHour(80_00)], days: [holiday], work: [shift(H, '08:00', '12:00')] })).toEqual([['REGULAR_HOLIDAY', 100, 320_00]]);
+  });
+
+  it('a day worked at a daily rate is paid whole, also when not all days are as long', () => {
+    const short = day('2026-12-28', { schedule: schedule('2026-12-28', '08:00', '12:00', '2026-12-28', 0) });
+    const rest = day(H, { holidays: holiday.holidays, restDay: true });
+    const all = run({ days: [short, special, rest], work: [shift(H, '08:00', '12:00')], from: H, to: H }).lines;
+    expect(all.map((l) => l.kind)).toEqual(['REGULAR_HOLIDAY']);
+  });
+
+  it("a day's pay without work doesn't depend on how long the day would have been", () => {
+    const short = day('2026-12-28', { schedule: schedule('2026-12-28', '08:00', '12:00', '2026-12-28', 0) });
+    const rest = day(H, { holidays: holiday.holidays, restDay: true });
+    const given = { days: [short, day(wed, { schedule: schedule(wed) }), special, rest], work: worked, from: H, to: H };
+    expect(lines(given)).toEqual([['HOLIDAY_NOT_WORKED', 100, 537_00]]);
+    expect(lines({ ...given, rates: [perHour(80_00)] })).toEqual([['HOLIDAY_NOT_WORKED', null, null]]);
   });
 
   it('a night shift that only touches the holiday asks', () => {
