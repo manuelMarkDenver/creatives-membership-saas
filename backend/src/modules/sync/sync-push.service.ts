@@ -4,7 +4,7 @@ import { addDays, nextPassStart } from '../gym/passes/pass-dates';
 import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
-import { localDateOf, localDayStart } from '../access/hours-report';
+import { leaveReasonOf, localDateOf, localDayStart } from '../access/hours-report';
 import { isAtWork, worksShifts } from '../access/shift-days';
 import { createActivity, updateActivity } from '../activities/activities.service';
 import { finishPendingCard } from '../access/pending-card-tap';
@@ -214,6 +214,7 @@ export class SyncPushService {
       ? await tx.gymMemberProfile.findFirst({ where: { userId: p.memberId, tenantId: ctx.tenantId } })
       : null;
     const tappedAt = new Date(p.tappedAt);
+    const leaveReason = p.result === 'ALLOW' ? leaveReasonOf(p.leaveReason) : null;
     // The website may be waiting for this tap (give, replace or take back a card). Then it isn't a visit.
     const cardJob = await finishPendingCard(tx, ctx.tenantId, branchId, p.cardUid, tappedAt);
 
@@ -231,6 +232,7 @@ export class SyncPushService {
           syncEventId: p.id ?? null,
           reason: p.reason ?? null,
           deviceWallClockAt: isNum(p.deviceWallClockAt) ? p.deviceWallClockAt : null,
+          ...(leaveReason && { leaveReason }),
         },
       },
     });
@@ -246,7 +248,7 @@ export class SyncPushService {
             cardUid: p.cardUid,
             memberId: member.userId,
             createdAt: tappedAt,
-            meta: { source: 'device-sync', syncEventId: p.id ?? null, reason: p.reason ?? null, cardTakenBack: true },
+            meta: { source: 'device-sync', syncEventId: p.id ?? null, reason: p.reason ?? null, cardTakenBack: true, ...(leaveReason && { leaveReason }) },
           },
         });
       }
@@ -304,7 +306,7 @@ export class SyncPushService {
       // Added on this tablet while offline, but the place already had one with that name: the time counts there.
       (isStr(p.activityName)
         ? await tx.activity.findFirst({
-            where: { name: { equals: p.activityName, mode: 'insensitive' }, kind: 'CUSTOM', archivedAt: null, tenantId: ctx.tenantId },
+            where: { name: { equals: p.activityName, mode: 'insensitive' }, kind: 'CUSTOM', forStaff: false, archivedAt: null, tenantId: ctx.tenantId },
             select,
           })
         : null);
@@ -352,8 +354,9 @@ export class SyncPushService {
         await createActivity(tx, ctx.tenantId, name!, staff.id, p.id);
         return;
       }
-      const current = await tx.activity.findFirst({ where: { id: p.id, tenantId: ctx.tenantId }, select: { kind: true } });
+      const current = await tx.activity.findFirst({ where: { id: p.id, tenantId: ctx.tenantId }, select: { kind: true, forStaff: true } });
       if (current?.kind === 'DEFAULT') throw new Rejection('INVALID_EVENT', 'IN and OUT are changed on the website');
+      if (current?.forStaff) throw new Rejection('INVALID_EVENT', 'Staff breaks are changed on the website');
       await updateActivity(tx, ctx.tenantId, p.id, { name, archived: p.archived });
     } catch (e) {
       if (e instanceof HttpException) throw new Rejection('INVALID_EVENT', e.message);

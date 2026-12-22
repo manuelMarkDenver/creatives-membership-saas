@@ -1,6 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service';
-import { ensureDefaultActivities } from '../activities/activity-defaults';
+import { ensureDefaultActivities, ensureStaffBreaks, hasStaffBreaks } from '../activities/activity-defaults';
 import {
   AccessScope,
   CardStatus,
@@ -13,11 +13,12 @@ import {
   SyncPayment,
   SyncPlan,
   SyncStaff,
+  SyncStaffActivity,
 } from './sync.types';
 import { endOfPassDate } from '../gym/passes/pass-dates';
 import { memberStandings } from '../gym/passes/member-standing';
 import { placeBilling } from '../billing/place-stop';
-import { resolvePlaceConfig } from '../place-types/place-types';
+import { resolvePlaceConfig, type PlaceConfig } from '../place-types/place-types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 // Re-send rows changed slightly before the cursor: guards against clock skew between
@@ -85,12 +86,12 @@ export class SyncPullService {
         dailyWalkInAmountCents: b.dailyWalkInAmount * 100,
       }));
 
-    const [members, cards, payments, staff, allActivities, plans, frozenMemberIds, billing] = await Promise.all([
+    const [members, cards, payments, staff, activities, plans, frozenMemberIds, billing] = await Promise.all([
       this.members(tenantId, since, fallbackBranchId, crossBranchEnabled),
       this.cards(tenantId, branchIds, since),
       this.payments(tenantId, since, fallbackBranchId),
       this.staff(tenantId, since),
-      this.activities(tenantId),
+      this.activities(tenantId, placeType),
       this.plans(tenantId),
       this.frozen(tenantId),
       this.billing(tenantId, serverTime),
@@ -107,8 +108,9 @@ export class SyncPullService {
         cards,
         payments,
         // Switched off: no buttons, on tablets of any version. They come back when it is switched on.
-        activities: placeType.features.activities ? allActivities.filter((a) => a.kind === 'CUSTOM') : [],
-        activityDefaults: allActivities.filter((a) => a.kind === 'DEFAULT'),
+        activities: placeType.features.activities ? activities.custom : [],
+        staffActivities: activities.staff,
+        activityDefaults: activities.defaults,
         plans,
         frozenMemberIds,
       },
@@ -305,16 +307,21 @@ export class SyncPullService {
   }
 
   /**
-   * The whole activity list: IN / OUT plus the custom ones, removed (archived) ones included so the
-   * device hides them. Tiny, so no cursor.
+   * The whole lists: IN / OUT, the custom ones and the staff breaks, removed (archived) ones included so
+   * the device hides them. Tiny, so no cursor.
    */
-  private async activities(tenantId: string): Promise<SyncActivity[]> {
+  private async activities(
+    tenantId: string,
+    place: PlaceConfig,
+  ): Promise<{ defaults: SyncActivity[]; custom: SyncActivity[]; staff: SyncStaffActivity[] }> {
     await ensureDefaultActivities(this.prisma, tenantId);
+    const staffBreaks = hasStaffBreaks(place);
+    if (staffBreaks) await ensureStaffBreaks(this.prisma, tenantId, place);
     const rows = await this.prisma.activity.findMany({
       where: { tenantId },
       orderBy: [{ kind: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
     });
-    return rows.map((a) => ({
+    const view = (a: (typeof rows)[number]): SyncActivity => ({
       id: a.id,
       tenantId,
       code: a.code,
@@ -324,7 +331,15 @@ export class SyncPullService {
       archived: !!a.archivedAt,
       updatedAt: ms(a.updatedAt),
       pictureVersion: a.pictureVersion,
-    }));
+    });
+    const normal = rows.filter((a) => !a.forStaff);
+    return {
+      defaults: normal.filter((a) => a.kind === 'DEFAULT').map(view),
+      custom: normal.filter((a) => a.kind === 'CUSTOM').map(view),
+      staff: rows
+        .filter((a) => a.forStaff && staffBreaks)
+        .map((a) => ({ ...view(a), paid: a.paid, minMinutes: a.minMinutes, maxMinutes: a.maxMinutes })),
+    };
   }
 
   /** Plans on sale, the whole list on every pull (tablets before 0.1.29 ignore it). */

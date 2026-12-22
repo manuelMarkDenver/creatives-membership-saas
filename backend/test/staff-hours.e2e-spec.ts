@@ -10,7 +10,7 @@ import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/core/prisma/prisma.service';
-import { localDateOf } from '../src/modules/access/hours-report';
+import { localDateOf, localDayStart } from '../src/modules/access/hours-report';
 import { TerminalsService } from '../src/modules/access/terminals.service';
 import { countBillablePeople } from '../src/modules/billing/billable-people';
 import { newBillingRecord } from '../src/modules/billing/billing-records';
@@ -155,5 +155,127 @@ describe('Staff hours (e2e)', () => {
     const d = (await http().get('/api/v1/admin/hours/dashboard').set(p.web).expect(200)).body;
     expect(d.inNow).toMatchObject([{ memberId: guard, isStaff: true }]);
     expect(d.missingTapOuts).toEqual([]);
+  });
+
+  it('someone still in today is in now, not missing a tap out, for members and at a home too', async () => {
+    const minute = 60 * 1000;
+    const today = localDateOf(new Date());
+    const early = new Date(Math.max(localDayStart(today).getTime(), Date.now() - 5 * minute));
+    const yesterday = new Date(localDayStart(today).getTime() - 14 * HOUR);
+    for (const type of ['gym', 'home']) {
+      const p = await makePlace(type);
+      const mia = (await p.add({ firstName: 'Mia', ...(type === 'gym' && { days: 30, paymentAmount: 500 }) }).expect(201)).body.userId;
+      await p.push(p.tap(mia, yesterday), p.tap(mia, early));
+      expect((await p.hours(localDateOf(yesterday), today)).rows.map((r: any) => [r.date, r.atWork, r.missingTapOut])).toEqual([
+        [today, true, true],
+        [localDateOf(yesterday), false, true],
+      ]);
+      const d = (await http().get('/api/v1/admin/hours/dashboard').set(p.web).expect(200)).body;
+      expect([d.inNow.length, d.today[0].isIn, d.missingTapOuts.map((m: any) => m.date)]).toEqual([1, true, [localDateOf(yesterday)]]);
+    }
+  });
+
+  describe('staff breaks', () => {
+    /** Yesterday at a Manila time. */
+    const date = localDateOf(new Date(Date.now() - 24 * HOUR));
+    const at = (time: string) => new Date(`${date}T${time}:00+08:00`);
+    const LIST = ['staff-lunch', 'staff-coffee-break', 'staff-work-outside', 'staff-personal-errand'];
+    type Place = Awaited<ReturnType<typeof makePlace>>;
+    const breaks = async (p: Place) => (await http().get('/api/v1/admin/activities/staff').set(p.web).expect(200)).body;
+    const act = (p: Place, memberId: string, activityId: string, action: 'START' | 'END', time: string) =>
+      p.event('ACTIVITY', { id: randomUUID(), branchId: p.branchId, cardUid: 'SAMPLE1', memberId, activityId, activityName: 'x', action, at: at(time).getTime() });
+
+    it('reach the tablet in a list of their own, made once, where people work shifts', async () => {
+      const gym = await makePlace();
+      const pulls = await Promise.all([gym.pull(), gym.pull(), gym.pull()]);
+      for (const { changes } of [...pulls, await gym.pull()]) {
+        expect(changes.staffActivities.map((a: any) => a.code)).toEqual(LIST);
+        expect(changes.activities).toEqual([]); // the gym's own switch is off
+        expect(changes.activityDefaults).toHaveLength(2);
+      }
+      expect(pulls[0].changes.staffActivities[0]).toMatchObject({ kind: 'CUSTOM', name: 'Lunch', archived: false, paid: false, minMinutes: 60, maxMinutes: null, pictureVersion: null });
+
+      const office = await makePlace('office');
+      await http().post('/api/v1/admin/activities').set(office.web).send({ name: 'Lunch' }).expect(201);
+      const { changes } = await office.pull();
+      expect(changes.activities.map((a: any) => a.code)).toEqual(['lunch']);
+      expect(changes.staffActivities.map((a: any) => a.archived)).toEqual([true, true, true, true]);
+      expect((await http().get('/api/v1/admin/activities').set(office.web).expect(200)).body.map((a: any) => a.code)).toEqual(['in', 'out', 'lunch']);
+
+      const home = await makePlace('home');
+      expect((await home.pull()).changes.staffActivities).toEqual([]);
+      expect(await breaks(home)).toEqual([]);
+      await http().post('/api/v1/admin/activities/staff').set(home.web).send({ name: 'Nap' }).expect(400);
+      expect(await prisma.activity.count({ where: { tenantId: home.id } })).toBe(2);
+    });
+
+    it('come and go with the switch, and are kept for later', async () => {
+      const p = await makePlace();
+      await p.pull();
+      await prisma.tenant.update({ where: { id: p.id }, data: { featureOverrides: { staffHours: false } } });
+      expect((await p.pull()).changes.staffActivities).toEqual([]);
+      await prisma.tenant.update({ where: { id: p.id }, data: { featureOverrides: {} } });
+      expect((await p.pull()).changes.staffActivities).toHaveLength(4);
+    });
+
+    it('are changed on the website by an owner of the place only, and never through the normal list', async () => {
+      const [p, other] = [await makePlace(), await makePlace()];
+      const [lunch] = await breaks(p);
+      const patch = (who: Place, body: object) => http().patch(`/api/v1/admin/activities/${lunch.id}`).set(who.web).send(body);
+      expect((await patch(p, { name: 'Meal', minMinutes: 30, maxMinutes: 45, paid: true }).expect(200)).body).toMatchObject({ code: 'staff-lunch', name: 'Meal', minMinutes: 30, maxMinutes: 45, paid: true });
+      await patch(p, { minMinutes: 50 }).expect(400);
+      for (const bad of [{ minMinutes: 0 }, { maxMinutes: 1.5 }, { maxMinutes: 721 }, { paid: null }, { paid: 'yes' }]) await patch(p, bad).expect(400);
+      expect((await patch(p, { minMinutes: null }).expect(200)).body).toMatchObject({ minMinutes: null, maxMinutes: 45 });
+      await patch(other, { name: 'Mine' }).expect(404);
+      await http().put('/api/v1/admin/activities/order').set(p.web).send({ ids: [lunch.id] }).expect(400);
+
+      const nap = (await http().post('/api/v1/admin/activities/staff').set(p.web).send({ name: ' Nap ', paid: false, maxMinutes: 20 }).expect(201)).body;
+      expect(nap).toMatchObject({ code: 'staff-nap', name: 'Nap', paid: false, maxMinutes: 20 });
+      await http().post('/api/v1/admin/activities/staff').set(p.web).send({ name: 'nap' }).expect(400);
+      expect((await p.pull()).changes.staffActivities.at(-1)).toMatchObject({ id: nap.id, sortOrder: 4 });
+
+      const owner = await prisma.user.findFirstOrThrow({ where: { tenantId: p.id, role: Role.OWNER } });
+      const res = await p.push(p.event('ACTIVITY_SAVED', { id: lunch.id, isNew: false, archived: true, staffId: owner.id }));
+      expect(res.rejected).toMatchObject([{ message: 'Staff breaks are changed on the website' }]);
+    });
+
+    it('count on Hours: unpaid ones come off, too short or long is marked, and leaving early shows why', async () => {
+      const p = await makePlace();
+      const coach = (await p.add({ firstName: 'Cole', isStaff: true }).expect(201)).body.userId;
+      const [lunch, coffee] = await breaks(p);
+      const out = p.tap(coach, at('15:00'));
+      const res = await p.push(
+        p.tap(coach, at('08:00')),
+        act(p, coach, coffee.id, 'START', '10:00'),
+        act(p, coach, coffee.id, 'END', '10:25'),
+        act(p, coach, lunch.id, 'START', '12:00'),
+        act(p, coach, lunch.id, 'END', '12:45'),
+        { ...out, payload: { ...out.payload, leaveReason: 'EMERGENCY' } },
+      );
+      expect(res.rejected).toEqual([]);
+      const row = (await p.hours(date)).rows[0];
+      expect(row).toMatchObject({ totalSeconds: 7 * 3600, unpaidSeconds: 45 * 60, paidSeconds: 7 * 3600 - 45 * 60, leaveReason: 'EMERGENCY', missingTapOut: false });
+      expect(row.activityPeriods.map((a: any) => [a.name, a.paid, a.mark])).toEqual([['Coffee break', true, 'LONG'], ['Lunch', false, 'SHORT']]);
+
+      // Fixed on the web like any activity: lunch ended at 1 PM after all.
+      await http().post('/api/v1/admin/hours/corrections').set(p.web).send({
+        memberId: coach, date, reason: 'Test', items: [{ action: 'CHANGE', target: row.activityPeriods[1].endRef, at: at('13:00').toISOString() }],
+      }).expect(201);
+      expect((await p.hours(date)).rows[0]).toMatchObject({ paidSeconds: 6 * 3600, activityPeriods: [{ mark: 'LONG' }, { mark: null }] });
+      await http().patch(`/api/v1/admin/activities/${lunch.id}`).set(p.web).send({ archived: true, paid: true }).expect(200);
+      expect((await p.hours(date)).rows[0]).toMatchObject({ paidSeconds: 7 * 3600, unpaidSeconds: 0 });
+    });
+
+    it('an unpaid break still open ends at the OUT; an unknown reason is dropped and the tap kept', async () => {
+      const p = await makePlace();
+      const coach = (await p.add({ firstName: 'Cole', isStaff: true }).expect(201)).body.userId;
+      const errand = (await breaks(p))[3];
+      const out = p.tap(coach, at('17:00'));
+      const res = await p.push(p.tap(coach, at('08:00')), act(p, coach, errand.id, 'START', '16:00'), { ...out, payload: { ...out.payload, leaveReason: 'BORED' } });
+      expect(res.accepted).toHaveLength(3);
+      expect((await p.hours(date)).rows[0]).toMatchObject({ totalSeconds: 9 * 3600, paidSeconds: 8 * 3600, leaveReason: null, openActivity: false });
+      const taps = await prisma.event.findMany({ where: { memberId: coach, type: 'ACCESS_ALLOW' } });
+      expect(taps.every((e) => !('leaveReason' in (e.meta as object)))).toBe(true);
+    });
   });
 });

@@ -20,7 +20,7 @@ import { AuthGuard } from '../../core/auth/auth.guard';
 import { GetUser } from '../../core/auth/decorators/get-user.decorator';
 import { RBACGuard, RequiredRoles } from '../../core/guard/rbac.guard';
 import { placeOf } from '../../core/guard/tenant-scope';
-import { CreateActivityDto, ReorderActivitiesDto, UpdateActivityDto } from './dto/activities.dto';
+import { CreateActivityDto, CreateStaffBreakDto, ReorderActivitiesDto, UpdateActivityDto } from './dto/activities.dto';
 import { ActivitiesService } from './activities.service';
 
 /** Tablets are sent nothing bigger (sync-photos.service.ts). */
@@ -48,6 +48,19 @@ export class ActivitiesController {
   @RequiredRoles(Role.OWNER, Role.MANAGER)
   create(@Body() body: CreateActivityDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
     return this.activities.create(placeOf(user, picked), body.name, user.id);
+  }
+
+  /** Staff breaks: a list of its own (same rules, same PATCH). Empty at a place without staff. */
+  @Get('staff')
+  @RequiredRoles(Role.OWNER, Role.MANAGER)
+  listStaffBreaks(@GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.activities.listStaffBreaks(placeOf(user, picked));
+  }
+
+  @Post('staff')
+  @RequiredRoles(Role.OWNER, Role.MANAGER)
+  createStaffBreak(@Body() body: CreateStaffBreakDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.activities.createStaffBreak(placeOf(user, picked), body, user.id);
   }
 
   @Put('order')

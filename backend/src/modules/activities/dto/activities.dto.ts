@@ -1,7 +1,28 @@
-import { ArrayMaxSize, IsArray, IsBoolean, IsOptional, IsString, Length } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Length, Max, Min, ValidateIf } from 'class-validator';
 import { Transform } from 'class-transformer';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
+
+const MINUTES = { message: 'Minutes must be a whole number from 1 to 720' };
+
+/** Staff breaks only. Minutes: null = no limit. */
+class BreakRulesDto {
+  @ValidateIf((_, value) => value !== undefined)
+  @IsBoolean()
+  paid?: boolean;
+
+  @IsOptional()
+  @IsInt(MINUTES)
+  @Min(1, MINUTES)
+  @Max(720, MINUTES)
+  minMinutes?: number | null;
+
+  @IsOptional()
+  @IsInt(MINUTES)
+  @Min(1, MINUTES)
+  @Max(720, MINUTES)
+  maxMinutes?: number | null;
+}
 
 export class CreateActivityDto {
   @Transform(trim)
@@ -10,7 +31,14 @@ export class CreateActivityDto {
   name!: string;
 }
 
-export class UpdateActivityDto {
+export class CreateStaffBreakDto extends BreakRulesDto {
+  @Transform(trim)
+  @IsString()
+  @Length(1, 40, { message: 'Name must be 1 to 40 characters' })
+  name!: string;
+}
+
+export class UpdateActivityDto extends BreakRulesDto {
   @Transform(trim)
   @IsOptional()
   @IsString()

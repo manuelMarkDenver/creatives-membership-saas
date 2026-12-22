@@ -58,7 +58,7 @@ describe('HoursService activities and labels', () => {
       ],
     );
     const report = await new HoursService(prisma as any).getHours(caller, query);
-    expect(report.activities).toEqual([{ id: 'lunch-id', code: 'lunch', name: 'Long lunch', archived: true }]);
+    expect(report.activities).toEqual([{ id: 'lunch-id', code: 'lunch', name: 'Long lunch', archived: true, paid: true }]);
     expect(report.rows[0].activities).toEqual([{ activityId: 'lunch-id', name: 'Long lunch', seconds: 3600 }]);
   });
 
@@ -71,6 +71,6 @@ describe('HoursService activities and labels', () => {
       ],
     );
     const report = await new HoursService(prisma as any).getHours(caller, query);
-    expect(report.activities).toEqual([{ id: 'gone', code: null, name: 'Old one', archived: true }]);
+    expect(report.activities).toEqual([{ id: 'gone', code: null, name: 'Old one', archived: true, paid: true }]);
   });
 });

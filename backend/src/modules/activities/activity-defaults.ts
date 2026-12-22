@@ -1,4 +1,5 @@
 import type { PrismaClient } from '@prisma/client';
+import type { PlaceConfig } from '../place-types/place-types';
 
 /**
  * IN and OUT: what a plain tap in / tap out is called. Every tenant has both (kind DEFAULT). The
@@ -35,6 +36,45 @@ export async function ensureDefaultActivities(prisma: Db, tenantId: string): Pro
     skipDuplicates: true,
   });
   return true;
+}
+
+/** What someone at work can pick when they tap again. Every place can change them; the codes stay. */
+export const DEFAULT_STAFF_BREAKS = [
+  { code: 'staff-lunch', name: 'Lunch', paid: false, minMinutes: 60, maxMinutes: null },
+  { code: 'staff-coffee-break', name: 'Coffee break', paid: true, minMinutes: null, maxMinutes: 15 },
+  { code: 'staff-work-outside', name: 'Work outside', paid: true, minMinutes: null, maxMinutes: null },
+  { code: 'staff-personal-errand', name: 'Personal errand', paid: false, minMinutes: null, maxMinutes: null },
+] as const;
+
+/** Places with a staff break list: those with staff, and time clocks, where everyone is staff. */
+export const hasStaffBreaks = (place: PlaceConfig): boolean =>
+  place.features.staffHours || place.group === 'time-clock';
+
+/**
+ * Makes the default staff breaks, once per place. At a time clock without separate staff they start
+ * removed, so a list its people already use doesn't change until the owner brings them back.
+ */
+export async function ensureStaffBreaks(prisma: Db, tenantId: string, place: PlaceConfig): Promise<void> {
+  const all = await prisma.activity.findMany({
+    where: { tenantId },
+    select: { code: true, name: true, kind: true, forStaff: true },
+  });
+  if (all.some((a) => a.forStaff)) return;
+  const codes = all.map((a) => a.code);
+  const inOut = all.filter((a) => a.kind === 'DEFAULT').map((a) => a.name.trim().toLowerCase());
+  await prisma.activity.createMany({
+    data: DEFAULT_STAFF_BREAKS.map((d, i) => ({
+      ...d,
+      tenantId,
+      // The place may have an activity of its own called "Staff lunch".
+      code: uniqueCode(d.code, codes),
+      kind: 'CUSTOM' as const,
+      forStaff: true,
+      sortOrder: i,
+      archivedAt: place.features.staffHours && !inOut.includes(d.name.toLowerCase()) ? null : new Date(),
+    })),
+    skipDuplicates: true,
+  });
 }
 
 /** The current IN / OUT names of a tenant ("IN" / "OUT" until the owner renames them). */

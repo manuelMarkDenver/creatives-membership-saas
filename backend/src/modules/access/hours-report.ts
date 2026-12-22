@@ -13,6 +13,11 @@
  * - It closes at its END, at the next activity START (a switch), or at the OUT tap.
  * - An activity still open at the end of the day adds nothing (like a trailing IN) and is flagged.
  * - START while OUT, or END with nothing open, is ignored.
+ *
+ * Staff breaks are activities with rules: whether the time is paid and how long it should last.
+ * - Paid time is the total without the unpaid breaks. A break still open at the OUT tap ends there.
+ * - After a trailing IN nothing counts yet, so an unpaid break there takes nothing off either.
+ * - Too short or too long is only marked.
  */
 
 import { SHIFT_MAX_MS, shiftDays } from './shift-days';
@@ -25,6 +30,12 @@ export const HOURS_MAX_RANGE_DAYS = 62;
 const OFFSET_MS = HOURS_UTC_OFFSET_MINUTES * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+/** Why someone tapped out before the end of their shift. */
+export const LEAVE_REASONS = ['SICK', 'EMERGENCY', 'PERSONAL'] as const;
+export type LeaveReason = (typeof LEAVE_REASONS)[number];
+/** null for anything unknown. */
+export const leaveReasonOf = (value: unknown): LeaveReason | null => LEAVE_REASONS.find((r) => r === value) ?? null;
 
 export type TapDirection = 'IN' | 'OUT';
 
@@ -45,6 +56,14 @@ export interface HoursTapInput {
   ref?: string;
   edited?: boolean;
   originalAt?: Date | null;
+  leaveReason?: LeaveReason | null;
+}
+
+/** The rules of a staff break. A normal activity is paid and has no limits. */
+export interface BreakRules {
+  paid: boolean;
+  minMinutes: number | null;
+  maxMinutes: number | null;
 }
 
 export interface HoursActivityInput {
@@ -56,6 +75,7 @@ export interface HoursActivityInput {
   action: 'START' | 'END';
   ref?: string;
   edited?: boolean;
+  rules?: BreakRules;
 }
 
 export interface HoursActivityPeriod {
@@ -65,6 +85,9 @@ export interface HoursActivityPeriod {
   /** null = still open at the end of the day (adds no time). */
   end: string | null;
   seconds: number;
+  paid: boolean;
+  /** Outside the length the place set for it. null = fine, no limits, or not ended. */
+  mark: 'SHORT' | 'LONG' | null;
   /** The START event (a correction target). */
   startRef?: string;
   /** The END event, when an END closed it (not an OUT tap or the next START). */
@@ -94,6 +117,10 @@ export interface HoursDay {
   totalSeconds: number;
   /** The part of totalSeconds that is paid: without the staff breaks that aren't. */
   paidSeconds: number;
+  /** The rest of totalSeconds: the unpaid breaks in it. */
+  unpaidSeconds: number;
+  /** The day ended with someone leaving early, and why. */
+  leaveReason: LeaveReason | null;
   tapCount: number;
   missingTapOut: boolean;
   taps: HoursTap[];
@@ -171,13 +198,21 @@ export function summariseDay(
     });
   }
   const { periods, totals } = activityTime(labelled, activityEvents);
+  const last = sorted.at(-1);
+  const totalSeconds = Math.round(totalMs / 1000);
+  const unpaidMs = periods
+    .filter((p) => !p.paid && p.end && lastOut && p.end <= lastOut)
+    .reduce((sum, p) => sum + Date.parse(p.end as string) - Date.parse(p.start), 0);
+  const unpaidSeconds = Math.round(unpaidMs / 1000);
   return {
     memberId,
     date,
     firstIn: sorted.length ? sorted[0].at.toISOString() : null,
     lastOut,
-    totalSeconds: Math.round(totalMs / 1000),
-    paidSeconds: Math.round(totalMs / 1000),
+    totalSeconds,
+    paidSeconds: totalSeconds - unpaidSeconds,
+    unpaidSeconds,
+    leaveReason: sorted.length % 2 === 0 ? (last?.leaveReason ?? null) : null,
     tapCount: sorted.length,
     missingTapOut: sorted.length % 2 === 1,
     taps: labelled,
@@ -185,6 +220,14 @@ export function summariseDay(
     activityPeriods: periods,
     openActivity: periods.some((p) => p.end === null),
   };
+}
+
+/** Compared in whole minutes, as shown, so a break that reads 15m is never marked as over 15. */
+function markOf(seconds: number, rules?: BreakRules): HoursActivityPeriod['mark'] {
+  const minutes = Math.round(seconds / 60);
+  if (rules?.minMinutes && minutes < rules.minMinutes) return 'SHORT';
+  if (rules?.maxMinutes && minutes > rules.maxMinutes) return 'LONG';
+  return null;
 }
 
 /** Walks one person's day (IN/OUT taps already labelled) and cuts it into activity periods. */
@@ -211,12 +254,15 @@ function activityTime(
   });
   const close = (endMs: number, end?: HoursActivityInput) => {
     if (!open) return;
+    const seconds = Math.round((endMs - open.startMs) / 1000);
     periods.push({
       activityId: open.activityId,
       name: open.name,
       start: new Date(open.startMs).toISOString(),
       end: new Date(endMs).toISOString(),
-      seconds: Math.round((endMs - open.startMs) / 1000),
+      seconds,
+      paid: open.start.rules?.paid ?? true,
+      mark: markOf(seconds, open.start.rules),
       ...refs(open.start, end),
     });
     open = null;
@@ -245,6 +291,8 @@ function activityTime(
       start: new Date(still.startMs).toISOString(),
       end: null,
       seconds: 0,
+      paid: still.start.rules?.paid ?? true,
+      mark: null,
       ...refs(still.start),
     });
   }

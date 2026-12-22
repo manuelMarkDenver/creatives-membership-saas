@@ -173,3 +173,73 @@ describe('ActivitiesService', () => {
     expect((await svc.list('t1')).length).toBe(52);
   });
 });
+
+describe('staff breaks', () => {
+  const at = (placeType: string, seed: Parameters<typeof fakeActivityPrisma>[0] = [], featureOverrides = {}) => {
+    const fake = fakeActivityPrisma(seed);
+    const prisma = { ...fake.prisma, tenant: { findUnique: async () => ({ placeType, featureOverrides }) } };
+    return { rows: fake.rows, svc: new ActivitiesService(prisma as any, {} as any) };
+  };
+
+  it('a gym starts with the four, once; the normal list stays as it was', async () => {
+    const { svc, rows } = at('gym');
+    const list = await svc.listStaffBreaks('t1');
+    expect(list.map((b) => [b.code, b.name, b.paid, b.minMinutes, b.maxMinutes, b.archived])).toEqual([
+      ['staff-lunch', 'Lunch', false, 60, null, false],
+      ['staff-coffee-break', 'Coffee break', true, null, 15, false],
+      ['staff-work-outside', 'Work outside', true, null, null, false],
+      ['staff-personal-errand', 'Personal errand', false, null, null, false],
+    ]);
+    await svc.listStaffBreaks('t1');
+    expect(rows).toHaveLength(6);
+    expect((await svc.list('t1')).map((a) => a.code)).toEqual(['in', 'out']);
+  });
+
+  it('an office starts with them removed; a home has none and can add none', async () => {
+    expect((await at('office').svc.listStaffBreaks('t1')).map((b) => b.archived)).toEqual([true, true, true, true]);
+    const home = at('home');
+    expect(await home.svc.listStaffBreaks('t1')).toEqual([]);
+    await expect(home.svc.createStaffBreak('t1', { name: 'Lunch' })).rejects.toBeInstanceOf(BadRequestException);
+    expect(home.rows).toEqual([]);
+  });
+
+  it('a code the place already uses is left alone', async () => {
+    const { svc } = at('office', [{ code: 'staff-lunch', name: 'Staff lunch' }]);
+    expect((await svc.listStaffBreaks('t1')).map((b) => b.code)).toContain('staff-lunch-2');
+    expect((await svc.list('t1')).map((a) => a.code)).toEqual(['in', 'out', 'staff-lunch']);
+  });
+
+  it('names are unique inside each list, and IN / OUT count in both', async () => {
+    const { svc } = at('gym');
+    await svc.listStaffBreaks('t1');
+    const lunch = await svc.create('t1', 'Lunch'); // the staff list has one too
+    expect(lunch.code).toBe('lunch');
+    await expect(svc.createStaffBreak('t1', { name: 'lunch' })).rejects.toBeInstanceOf(BadRequestException);
+    await expect(svc.createStaffBreak('t1', { name: 'out' })).rejects.toBeInstanceOf(BadRequestException);
+    const nap = await svc.createStaffBreak('t1', { name: 'Nap', paid: false, maxMinutes: 30 });
+    expect(nap).toMatchObject({ code: 'staff-nap', paid: false, minMinutes: null, maxMinutes: 30 });
+    const [inRow] = await svc.list('t1');
+    await expect(svc.update('t1', inRow.id, { name: 'nap' })).rejects.toBeInstanceOf(BadRequestException);
+    await svc.update('t1', nap.id, { archived: true });
+    await svc.createStaffBreak('t1', { name: 'Nap' });
+    await expect(svc.update('t1', nap.id, { archived: false })).rejects.toBeInstanceOf(ConflictException);
+  });
+
+  it('changes pay and minutes, for staff breaks only, and never shortest over longest', async () => {
+    const { svc } = at('gym');
+    const [lunch] = await svc.listStaffBreaks('t1');
+    expect(await svc.update('t1', lunch.id, { paid: true, maxMinutes: 90 })).toMatchObject({ paid: true, minMinutes: 60, maxMinutes: 90 });
+    await expect(svc.update('t1', lunch.id, { maxMinutes: 45 })).rejects.toBeInstanceOf(BadRequestException);
+    expect(await svc.update('t1', lunch.id, { minMinutes: null, maxMinutes: 45 })).toMatchObject({ minMinutes: null, maxMinutes: 45 });
+    const normal = await svc.create('t1', 'Yoga');
+    await expect(svc.update('t1', normal.id, { paid: false })).rejects.toBeInstanceOf(BadRequestException);
+  });
+
+  it('each list has its own limit', async () => {
+    const { svc } = at('gym');
+    await svc.listStaffBreaks('t1');
+    for (let i = 0; i < 50; i++) await svc.create('t1', `A${i}`);
+    for (let i = 0; i < 46; i++) await svc.createStaffBreak('t1', { name: `S${i}` });
+    await expect(svc.createStaffBreak('t1', { name: 'one more' })).rejects.toBeInstanceOf(BadRequestException);
+  });
+});

@@ -253,7 +253,7 @@ export async function rebuildDemoHistory(
 
   await ensureDefaultActivities(db, tenantId);
   const activities = await db.activity.findMany({
-    where: { tenantId, kind: 'CUSTOM', archivedAt: null },
+    where: { tenantId, kind: 'CUSTOM', forStaff: false, archivedAt: null },
     orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
     select: { id: true, code: true, name: true },
   });

@@ -1,3 +1,4 @@
+import type { LeaveReason } from '../access/hours-report';
 import type { PlaceBilling } from '../billing/place-stop';
 import type { PlaceConfig } from '../place-types/place-types';
 /**
@@ -92,6 +93,9 @@ export type SyncActivity = {
   pictureVersion: string | null;
 };
 
+/** A break for people who work here. Outside its minutes it is only marked on Hours. */
+export type SyncStaffActivity = SyncActivity & { paid: boolean; minMinutes: number | null; maxMinutes: number | null };
+
 /** GET /sync/activity-pictures. `data` is base64; null = nothing to show for this version. */
 export type SyncActivityPicture = { activityId: string; version: string; type: string | null; data: string | null };
 
@@ -125,6 +129,11 @@ export type PullResult = {
      * older than activities. IN / OUT are never in here: a 0.1.23 tablet would show them as menu buttons.
      */
     activities: SyncActivity[];
+    /**
+     * Staff breaks, removed ones as archived: full list every time, whatever the activities switch says.
+     * Empty where nobody works shifts. Apart from `activities`: tablets up to 0.1.33 show those to members.
+     */
+    staffActivities: SyncStaffActivity[];
     /** IN and OUT (kind DEFAULT, codes "in" / "out") with their current names. Missing on servers before v2. */
     activityDefaults: SyncActivity[];
     /** Plans on sale and members with a frozen pass: full lists every time. New in tablet 0.1.29. */
@@ -154,6 +163,8 @@ export type TapPayload = {
   reason: string;
   tappedAt: number;
   deviceWallClockAt: number;
+  /** An OUT by someone leaving before the end of their shift. Older tablets leave it out; an unknown one is dropped. */
+  leaveReason?: LeaveReason;
 };
 
 /**

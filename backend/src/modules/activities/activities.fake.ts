@@ -11,6 +11,10 @@ export type FakeActivity = {
   sortOrder: number;
   archivedAt: Date | null;
   createdById: string | null;
+  forStaff: boolean;
+  paid: boolean;
+  minMinutes: number | null;
+  maxMinutes: number | null;
   createdAt: Date;
   updatedAt: Date;
 };
@@ -50,6 +54,10 @@ export function fakeActivityPrisma(seed: Partial<FakeActivity>[] = []) {
       sortOrder: 0,
       archivedAt: null,
       createdById: null,
+      forStaff: false,
+      paid: true,
+      minMinutes: null,
+      maxMinutes: null,
       createdAt: at,
       updatedAt: at,
       ...data,

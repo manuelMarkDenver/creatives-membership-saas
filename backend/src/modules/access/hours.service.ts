@@ -15,6 +15,7 @@ import {
   HoursActivityInput,
   HoursTapInput,
   HoursDay,
+  leaveReasonOf,
   localDateOf,
   rangeWindow,
   summariseDay,
@@ -92,7 +93,7 @@ export interface HoursReport {
    * Activities with time (or an open period) in these rows, in the place's order. Empty = no activity
    * columns. Keyed by id; `code` is the stable slug. Removed ones still show (archived).
    */
-  activities: { id: string; code: string | null; name: string; archived: boolean }[];
+  activities: { id: string; code: string | null; name: string; archived: boolean; paid: boolean }[];
   /** What the place calls a tap in / tap out (Settings → Activities → Defaults). "IN" / "OUT" by default. */
   labels: { in: string; out: string };
   rows: HoursRow[];
@@ -210,7 +211,7 @@ export class HoursService {
             memberId: memberId ?? { not: null },
             createdAt: { gte: loaded.start, lt: loaded.end },
           },
-          select: { id: true, memberId: true, gymId: true, createdAt: true },
+          select: { id: true, memberId: true, gymId: true, createdAt: true, meta: true },
           orderBy: { createdAt: 'asc' },
         })
       : [];
@@ -245,11 +246,14 @@ export class HoursService {
     const catalog = activityRows.length || correctionRows.some((c) => c.activityId)
       ? await this.prisma.activity.findMany({
           where: { tenantId, kind: 'CUSTOM' },
-          orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-          select: { id: true, code: true, name: true, archivedAt: true },
+          orderBy: [{ forStaff: 'asc' }, { sortOrder: 'asc' }, { createdAt: 'asc' }],
+          select: { id: true, code: true, name: true, archivedAt: true, paid: true, minMinutes: true, maxMinutes: true },
         })
       : [];
     const currentName = new Map(catalog.map((a) => [a.id, a.name]));
+    // Today's rules, also for earlier days: setting lunch to paid corrects them all.
+    const breakRules = new Map(catalog.map((a) => [a.id, a]));
+    const leaveReasons = new Map(events.map((e) => [eventRef(e.id), leaveReasonOf((e.meta as { leaveReason?: unknown } | null)?.leaveReason)]));
     const idByCode = new Map(catalog.map((a) => [a.code, a.id]));
     const originals: OriginalEvent[] = events.map((e) => ({
       id: e.id,
@@ -306,6 +310,7 @@ export class HoursService {
           ref: e.ref,
           edited: e.edited,
           originalAt: e.originalAt,
+          leaveReason: leaveReasons.get(e.ref),
         });
       } else {
         activityEvents.push({
@@ -316,6 +321,7 @@ export class HoursService {
           action: e.kind === 'ACTIVITY_START' ? 'START' : 'END',
           ref: e.ref,
           edited: e.edited,
+          rules: breakRules.get(e.activityId as string),
         });
       }
     }
@@ -390,11 +396,12 @@ export class HoursService {
         code: a.code,
         name: a.name,
         archived: !!a.archivedAt,
+        paid: a.paid,
       }));
     for (const d of days) {
       for (const p of d.activityPeriods) {
         if (!reportActivities.some((a) => a.id === p.activityId)) {
-          reportActivities.push({ id: p.activityId, code: null, name: p.name, archived: true });
+          reportActivities.push({ id: p.activityId, code: null, name: p.name, archived: true, paid: p.paid });
         }
       }
     }
