@@ -79,6 +79,9 @@ model Tenant {
   payThirteenthEarlier            PayThirteenthEarlier[]
   payThirteenthAmounts            PayThirteenthAmount[]
   payThirteenthPayments           PayThirteenthPayment[]
+  payTaxWages                     PayTaxWage[]
+  payTaxYears                     PayTaxYear[]
+  payPaydays                      PayPayday[]
   payBenefits                     PayBenefit[]
   payAmounts                      PayAmount[]
   payPeriodChoices                PayPeriodChoice[]
@@ -1318,6 +1321,8 @@ model PaySettings {
   firstDay        String?
   /// The place uses the 13th month page (src/modules/pay/pay-thirteenth.service.ts).
   thirteenthMonth Boolean     @default(false)
+  /// The place works out withholding tax (src/modules/pay/pay-tax.ts).
+  withholdingTax  Boolean     @default(false)
   updatedAt       DateTime    @updatedAt
   tenant          Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }
@@ -1522,6 +1527,69 @@ model PayThirteenthLine {
   @@index([memberId])
 }
 
+/// What an addition is for the withholding tax (AdditionTax in withholding-tax.ts). The place says so.
+enum PayAdditionTax {
+  /// A fixed allowance: taxed with the pay.
+  REGULAR
+  /// Commission and the like: taxed as extra pay.
+  EXTRA
+  /// Bonus, gift: free up to the yearly limit, together with the 13th month.
+  BENEFIT
+  /// Not taxed.
+  FREE
+}
+
+/// Whether someone is paid the minimum wage, from a day on. No row = nobody said, so the tax is asked for.
+model PayTaxWage {
+  tenantId    String
+  memberId    String
+  /// YYYY-MM-DD. The first answer has FIRST_DAY (pay-tax.service.ts).
+  startsOn    String
+  minimumWage Boolean
+  typedById   String
+  typedByName String
+  typedAt     DateTime @default(now())
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, memberId, startsOn])
+}
+
+/// What the tax of one person in one calendar year needs to know from before. Null = not answered.
+model PayTaxYear {
+  tenantId        String
+  year            Int
+  memberId        String
+  /// Worked for someone else before this place, this year.
+  earlierEmployer Boolean?
+  /// From the BIR Form 2316 of that employer.
+  otherTaxable    Int?
+  otherWithheld   Int?
+  otherBenefits   Int?
+  otherMonths     Int?
+  /// Paid by this place this year before the first payday with tax in it. `beforeDay` is that payday's first day.
+  beforeDay       String?
+  beforeTaxable   Int?
+  beforeWithheld  Int?
+  beforeBenefits  Int?
+  typedById       String
+  typedByName     String
+  typedAt         DateTime @default(now())
+  tenant          Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, year, memberId])
+}
+
+/// The day a period is paid, when it isn't its last day. The tax goes by it. Locked periods keep their own copy.
+model PayPayday {
+  tenantId String
+  from     String
+  to       String
+  paidOn   String
+  tenant   Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, from, to])
+}
+
 // ── Official rates of SSS, PhilHealth and Pag-IBIG (src/modules/official-rates): one list for all places.
 
 enum OfficialBenefit {
@@ -1619,6 +1687,8 @@ model PayBenefit {
   countsAsPay Boolean            @default(true)
   /// An addition this place counts as basic pay for the 13th month. The law leaves additions out.
   partOfBasic Boolean            @default(false)
+  /// What an addition is for the withholding tax. Null = nobody said, so the tax is asked for.
+  tax         PayAdditionTax?
   /// The official three are always on the list, switched off until the place turns them on.
   isOn        Boolean            @default(true)
   /// Taken off the list (a place's own only). Locked periods keep their own copy.

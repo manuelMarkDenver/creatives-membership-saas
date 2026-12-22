@@ -7,11 +7,12 @@ import type { HolidayDay } from '../work-days/holidays';
 import { HolidaysService } from '../work-days/holidays.service';
 import { aroundMonth, missingEids } from './eid';
 import { checkHolidays, shortDay, type Check } from './holiday-checks';
+import { TAX_RULES, TAX_SOURCES } from '../pay/tax-tables';
 import { HolidayWatchService } from './holiday-watch.service';
 
 export interface UpdateItem {
   /** What the buttons work on, together with `id`. */
-  kind: 'HOLIDAYS' | 'RATES' | 'STILL_VALID' | 'PROCLAMATION' | 'PROCLAMATION_LIST' | 'RATE_PAGE' | 'NO_HOLIDAYS' | 'EID';
+  kind: 'HOLIDAYS' | 'RATES' | 'STILL_VALID' | 'PROCLAMATION' | 'PROCLAMATION_LIST' | 'RATE_PAGE' | 'NO_HOLIDAYS' | 'EID' | 'TAX_TABLE';
   id: string;
   title: string;
   lines: string[];
@@ -33,6 +34,25 @@ const many = (n: number, one: string, more = `${one}s`) => `${n} ${n === 1 ? one
 const CHANGED = () => new ConflictException('Something changed since you opened this. Look at it again.');
 const NEEDS_LOOK = () => new BadRequestException('A check did not pass. Open the full page and compare it there.');
 
+/** The tax table is in the code, so this can only be looked at: after this day places type the tax themselves. */
+function taxItems(day: string): UpdateItem[] {
+  const last = TAX_RULES[TAX_RULES.length - 1];
+  const year = Number(last.through.slice(0, 4)) + 1;
+  if (day.slice(0, 7) < `${year - 1}-11`) return [];
+  const bill = TAX_SOURCES.bill10345;
+  return [
+    {
+      kind: 'TAX_TABLE', id: String(year), title: `Tax table of ${year}`,
+      lines: [
+        `Not confirmed yet. Pay that is paid from January ${year} on has no tax amount, and places type it themselves.`,
+        ...(year === 2027 ? ['A bill would make the first ₱350,000 a year free of tax from 2027. Look if it became a law, or if the table stays the same.'] : []),
+        'Tap1k has to change this in the app, so there is nothing to approve here.',
+      ],
+      checks: [], source: year === 2027 ? { name: bill.name, link: bill.url } : null, seen: null,
+    },
+  ];
+}
+
 /**
  * Only what waits for a decision, with what we could check ourselves. Approving goes through the same confirm
  * as the full pages, with its lock, its `seen` code and its record of who and when.
@@ -53,7 +73,7 @@ export class OfficialUpdatesService {
       Promise.all(KEYS.map((k) => this.pages.view(k, now))),
       this.watch.view(now),
     ]);
-    const items: UpdateItem[] = [...holidays.items, ...rates];
+    const items: UpdateItem[] = [...holidays.items, ...rates, ...taxItems(today(now))];
     for (const p of watch.news) {
       items.push({
         kind: 'PROCLAMATION', id: p.id, title: `New proclamation found: ${p.title}`,

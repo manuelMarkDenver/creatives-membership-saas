@@ -18,7 +18,7 @@ import {
   ValidatorConstraint,
   ValidatorConstraintInterface,
 } from 'class-validator';
-import { PayDirection, PaySchedule, PayTakes, PayUnit } from '@prisma/client';
+import { PayAdditionTax, PayDirection, PaySchedule, PayTakes, PayUnit } from '@prisma/client';
 import { OFFICIAL_KEYS, type OfficialKey } from './official-rules';
 import { HIGHEST_AMOUNT } from './pay-money';
 import { isDay } from './pay-periods';
@@ -132,6 +132,11 @@ export class BenefitChangeDto extends BenefitSettingsDto {
   @IsBoolean()
   partOfBasic?: boolean;
 
+  /** What it is for the withholding tax. Null = not said. */
+  @IsOptional()
+  @IsIn(Object.values(PayAdditionTax))
+  tax?: PayAdditionTax | null;
+
   @IsOptional()
   @Transform(trim)
   @IsString(NAME)
@@ -181,7 +186,7 @@ export class BenefitPersonDto {
   on!: boolean;
 }
 
-const AMOUNT = { message: 'Type an amount from ₱0 to ₱1,000,000' };
+export const AMOUNT = { message: 'Type an amount from ₱0 to ₱1,000,000' };
 
 /** Both null = back to the calculated amount. */
 export class AmountDto extends PeriodDto {
@@ -194,9 +199,10 @@ export class AmountDto extends PeriodDto {
   @MaxLength(80)
   what!: string;
 
+  /** Below zero only for the tax: given back (pay.service.ts). */
   @IsOptional()
   @IsInt(AMOUNT)
-  @Min(0, AMOUNT)
+  @Min(-HIGHEST_AMOUNT, AMOUNT)
   @Max(HIGHEST_AMOUNT, AMOUNT)
   employeeCentavos?: number | null;
 
@@ -324,4 +330,60 @@ export class ThirteenthFileDto extends YearDto {
   @IsString()
   @MaxLength(80)
   paymentId?: string;
+}
+
+class YearSoFarDto {
+  @IsInt(YEAR_AMOUNT) @Min(0, YEAR_AMOUNT) @Max(20 * HIGHEST_AMOUNT, YEAR_AMOUNT) taxableCentavos!: number;
+  @IsInt(YEAR_AMOUNT) @Min(0, YEAR_AMOUNT) @Max(20 * HIGHEST_AMOUNT, YEAR_AMOUNT) withheldCentavos!: number;
+  /** All 13th month pay and bonuses, free or not. */
+  @IsInt(YEAR_AMOUNT) @Min(0, YEAR_AMOUNT) @Max(20 * HIGHEST_AMOUNT, YEAR_AMOUNT) benefitsCentavos!: number;
+}
+
+const MONTHS = { message: 'Type the months, from 0 to 12' };
+class OtherEmployerDto extends YearSoFarDto {
+  /** Months paid there this year. Null = not known. */
+  @IsOptional() @IsInt(MONTHS) @Min(0, MONTHS) @Max(12, MONTHS) months!: number | null;
+}
+
+class BeforeTap1kDto extends YearSoFarDto {
+  /** TaxDetail.gap.day: everything before it. */
+  @Validate(IsDay)
+  day!: string;
+}
+
+/** Only what is sent changes; null takes it back. */
+export class TaxPersonDto extends YearDto {
+  @IsString()
+  @MaxLength(80)
+  memberId!: string;
+
+  @IsOptional()
+  @IsBoolean()
+  minimumWage?: boolean | null;
+
+  /** The first day of that answer. Left out = always. */
+  @IsOptional()
+  @Validate(IsDay)
+  startsOn?: string;
+
+  @IsOptional()
+  @IsBoolean()
+  earlierEmployer?: boolean | null;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => OtherEmployerDto)
+  other?: OtherEmployerDto | null;
+
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => BeforeTap1kDto)
+  before?: BeforeTap1kDto | null;
+}
+
+export class PaydayDto extends PeriodDto {
+  @Validate(IsDay)
+  paidOn!: string;
 }

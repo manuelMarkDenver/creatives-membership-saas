@@ -57,6 +57,7 @@ function fakePrisma(tenants: { id: string; isDemo: boolean; placeType?: string }
     payThirteenthPayment: { deleteMany: write('payThirteenthPayment.deleteMany') },
     payThirteenthAmount: { deleteMany: write('payThirteenthAmount.deleteMany') },
     payThirteenthEarlier: { deleteMany: write('payThirteenthEarlier.deleteMany') },
+    payPayday: { deleteMany: write('payPayday.deleteMany') },
     holidayList: { findMany: jest.fn(async () => []) },
     gymMemberProfile: {
       findMany: jest.fn(async () => [
@@ -125,6 +126,7 @@ describe('DemoService.reset', () => {
       'payThirteenthPayment.deleteMany',
       'payThirteenthAmount.deleteMany',
       'payThirteenthEarlier.deleteMany',
+      'payPayday.deleteMany',
       'eventCorrection.deleteMany',
       'event.deleteMany',
       'tapCooldown.deleteMany',

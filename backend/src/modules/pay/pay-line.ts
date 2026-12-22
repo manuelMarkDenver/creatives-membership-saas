@@ -13,6 +13,7 @@ import { MonthPlace, stretches } from './pay-month';
 import type { Period } from './pay-periods';
 import { personPremiums, PREMIUM, PremiumContext, PremiumLineDetail } from './pay-premiums';
 import { employedOn, MonthSplit, salaryIn, salaryOn } from './pay-salary';
+import { TAX, type TaxDetail, taxLine, type TaxPerson, type TaxPlace } from './pay-tax';
 import { dayRange, duration, pesos, unitName } from './pay-text';
 
 export interface PayDayView {
@@ -47,6 +48,8 @@ export interface LineDetail extends FinalPay, Partial<PremiumLineDetail> {
   items: PayItem[];
   /** Things to check about this person, in plain words. They don't hold up locking. */
   notes: string[];
+  /** Only where the place works out the tax. The amount itself is one of the items. */
+  tax?: TaxDetail;
 }
 
 export interface PayLine extends LineDetail {
@@ -87,6 +90,8 @@ export interface LineInput {
   premium?: PremiumContext;
   /** What someone typed an amount for: 'missed', benefits and premiums. */
   typedFor?: string[];
+  /** Undefined when the place doesn't work out the tax. */
+  tax?: { place: TaxPlace; person: TaxPerson };
 }
 
 /** "96h 20m x ₱80.00 an hour", "10 days x ₱610.00 a day" */
@@ -191,7 +196,7 @@ export function payLine(input: LineInput): PayLine {
       ),
     },
   );
-  return {
+  const line: PayLine = {
     memberId: person.memberId,
     name: person.name,
     nickname: person.nickname,
@@ -213,6 +218,12 @@ export function payLine(input: LineInput): PayLine {
     ...finalPay(grossCentavos, items),
     ...(extra && { premiums: extra.premiums, overtime: extra.overtime }),
   };
+  if (!input.tax) return line;
+  // Last: it goes by all the lines above, and none of them goes by it
+  const typed = input.typedOf(TAX);
+  const { item, tax } = taxLine(line, period, input.tax.place, input.tax.person, typed?.employeeCentavos != null ? { ...typed, centavos: typed.employeeCentavos } : null);
+  const withTax = [...items, item];
+  return { ...line, items: withTax, ...finalPay(grossCentavos, withTax), tax };
 }
 
 /**

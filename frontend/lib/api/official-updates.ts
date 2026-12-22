@@ -1,7 +1,7 @@
 import { apiClient } from './client'
 
 export interface UpdateItem {
-  kind: 'HOLIDAYS' | 'RATES' | 'STILL_VALID' | 'PROCLAMATION' | 'PROCLAMATION_LIST' | 'RATE_PAGE' | 'NO_HOLIDAYS' | 'EID'
+  kind: 'HOLIDAYS' | 'RATES' | 'STILL_VALID' | 'PROCLAMATION' | 'PROCLAMATION_LIST' | 'RATE_PAGE' | 'NO_HOLIDAYS' | 'EID' | 'TAX_TABLE'
   id: string
   title: string
   lines: string[]

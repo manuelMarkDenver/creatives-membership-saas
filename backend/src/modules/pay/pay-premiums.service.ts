@@ -57,9 +57,9 @@ export const settingsOf = (row: PayPremiumSettings | null): PremiumSettings => (
 export const anyOn = ({ rules }: PremiumSettings) => RULES.some((r) => rules[r]);
 
 /** What net pay leaves out, with these switches. */
-export function leftOut({ rules }: PremiumSettings): string {
+export function leftOut({ rules }: PremiumSettings, hasTax: boolean): string {
   const holidays = rules.restDay || rules.specialDay || rules.regularHoliday || rules.holidayNotWorked;
-  const out = ['tax', !rules.overtime && 'overtime', !rules.night && 'night pay', !holidays && 'holiday pay', '13th month'];
+  const out = [!hasTax && 'tax', !rules.overtime && 'overtime', !rules.night && 'night pay', !holidays && 'holiday pay', '13th month'];
   return `Not included: ${out.filter(Boolean).join(', ')}.`;
 }
 

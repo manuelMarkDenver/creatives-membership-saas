@@ -86,6 +86,7 @@ function premiumColumns(view: PeriodView) {
 export function peopleTable(view: PeriodView): Table {
   const benefits = benefitsIn(view);
   const premiums = premiumColumns(view);
+  const hasTax = view.people.some((p) => p.tax);
   const more = view.hasFinalPay
     ? [
         'Employee code', 'Start date', 'Last day', 'Pay by the rate (PHP)', 'Days without taps', 'Taken off for them (PHP)',
@@ -94,6 +95,7 @@ export function peopleTable(view: PeriodView): Table {
           `${b.name}, ${b.direction === 'ADD' ? 'added' : 'taken'} (PHP)`,
           ...(b.hasEmployer ? [`${b.name}, employer (PHP)`] : []),
         ]),
+        ...(hasTax ? ['Pay day', 'Taxed pay (PHP)'] : []),
         'Additions (PHP)', 'Deductions (PHP)', 'Net pay (PHP)', 'Employer share (PHP)', 'Still to type', 'Typed by hand',
       ]
     : [];
@@ -130,6 +132,7 @@ export function peopleTable(view: PeriodView): Table {
                 ...(b.hasEmployer ? [amount(own?.employerCentavos)] : []),
               ];
             }),
+            ...(hasTax ? [date(p.tax?.paidOn ?? null), amount(p.tax?.taxableCentavos)] : []),
             { centavos: p.additionsCentavos },
             { centavos: p.deductionsCentavos },
             amount(p.netCentavos),

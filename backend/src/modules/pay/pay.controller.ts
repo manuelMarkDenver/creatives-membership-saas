@@ -31,11 +31,13 @@ import {
   OfficialSwitchDto,
   OnOffDto,
   OvertimeTickDto,
+  PaydayDto,
   PeriodDto,
   PremiumSettingsDto,
   RateDto,
   ReopenDto,
   SettingsDto,
+  TaxPersonDto,
   ThirteenthFileDto,
   ThirteenthLockDto,
   VersionDto,
@@ -45,6 +47,7 @@ import {
 import { PayBenefitsService } from './pay-benefits.service';
 import { PayAccess, PlaceOnly } from './pay.guard';
 import { PayService } from './pay.service';
+import { PayTaxService } from './pay-tax.service';
 
 /**
  * Staff pay (add-on): pay periods, rates and pay from the hours. For the owner, logins the owner let in, and
@@ -58,6 +61,7 @@ export class PayController {
     private pay: PayService,
     private benefits: PayBenefitsService,
     private thirteenth: PayThirteenthService,
+    private tax: PayTaxService,
   ) {}
 
   @Get()
@@ -164,6 +168,32 @@ export class PayController {
   @Put('overtime')
   tickOvertime(@Body() body: OvertimeTickDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
     return this.pay.tickOvertime(user.id, placeOf(user, picked), body);
+  }
+
+  // ── Withholding tax. A super admin only looks; an amount is typed like any other (amounts, what = "tax") ──
+
+  @Get('tax')
+  taxSettings(@Query() query: YearDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.tax.view(placeOf(user, picked), query.year);
+  }
+
+  @Put('tax/switch')
+  @PlaceOnly()
+  switchTax(@Body() body: OnOffDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.tax.switch(placeOf(user, picked), body.isOn);
+  }
+
+  @Put('tax/people')
+  @PlaceOnly()
+  async saveTaxPerson(@Body() body: TaxPersonDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.tax.savePerson({ id: user.id, name: await this.pay.nameOf(user.id) }, placeOf(user, picked), body);
+  }
+
+  /** The day a period is paid: the tax goes by it. */
+  @Put('tax/payday')
+  @PlaceOnly()
+  savePayday(@Body() body: PaydayDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.tax.savePayday(placeOf(user, picked), body);
   }
 
   // ── 13th month. A super admin only looks ──

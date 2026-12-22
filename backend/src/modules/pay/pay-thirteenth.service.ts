@@ -52,6 +52,7 @@ export interface ThirteenthPaymentView extends PaymentView {
 
 /** Under the numbers and on every slip. */
 export const NO_TAX = 'No tax is worked out or taken here.';
+const TAX_LATER = 'No tax is taken here. What goes over the yearly tax-free limit is counted on the last payday of the year.';
 
 const CHANGED = 'The numbers changed since you opened this page. Check them again.';
 const paymentView = (p: PayThirteenthPayment & { lines: { centavos: number }[] }): PaymentView => ({
@@ -135,9 +136,9 @@ export class PayThirteenthService {
   }
 
   /** What a slip leaves out. */
-  // eslint-disable-next-line @typescript-eslint/require-await
-  private async notIncluded(_tenantId: string): Promise<string> {
-    return NO_TAX;
+  private async notIncluded(tenantId: string): Promise<string> {
+    const setting = await this.prisma.paySettings.findUnique({ where: { tenantId }, select: { withholdingTax: true } });
+    return setting?.withholdingTax ? TAX_LATER : NO_TAX;
   }
 
   private notices({ hasLocked, reopened, people }: Computed, open: Period[]): string[] {

@@ -5,6 +5,9 @@ import type { PayPremiumsService } from '../pay/pay-premiums.service';
 import type { PayService } from '../pay/pay.service';
 import type { PayThirteenthService } from '../pay/pay-thirteenth.service';
 import { addDays, dayNumber, DEFAULT_SETTING, Period, periodOf, recentPeriods } from '../pay/pay-periods';
+import { TAX } from '../pay/pay-tax';
+import { FIRST_DAY } from '../pay/pay-tax.service';
+import { withholdingTax } from '../pay/withholding-tax';
 import type { SamplePlace } from './demo-people';
 
 /**
@@ -57,6 +60,7 @@ export async function resetDemoPay(tx: Tx, tenantId: string, now: Date, place: S
   await tx.payThirteenthPayment.deleteMany({ where: { tenantId } });
   await tx.payThirteenthAmount.deleteMany({ where: { tenantId } });
   await tx.payThirteenthEarlier.deleteMany({ where: { tenantId } });
+  await tx.payPayday.deleteMany({ where: { tenantId } });
 
   const profiles = await tx.gymMemberProfile.findMany({
     where: { tenantId, deletedAt: null },
@@ -71,7 +75,9 @@ export async function resetDemoPay(tx: Tx, tenantId: string, now: Date, place: S
 
   await tx.payPeriodChoice.deleteMany({ where: { tenantId } });
   await tx.paySettings.deleteMany({ where: { tenantId } });
-  await tx.paySettings.create({ data: { tenantId, thirteenthMonth: true } });
+  await tx.paySettings.create({ data: { tenantId, thirteenthMonth: true, withholdingTax: true } });
+  await tx.payTaxWage.deleteMany({ where: { tenantId } });
+  await tx.payTaxYear.deleteMany({ where: { tenantId } });
   await tx.payRate.deleteMany({ where: { tenantId } });
   await tx.payBenefit.deleteMany({ where: { tenantId } });
   await tx.payPremiumSettings.deleteMany({ where: { tenantId } });
@@ -96,7 +102,7 @@ export async function resetDemoPay(tx: Tx, tenantId: string, now: Date, place: S
   await official('pagibig', 'Pag-IBIG');
   await tx.payBenefit.create({
     data: {
-      tenantId, name: 'Rice allowance', direction: 'ADD', takes: 'EVERY', countsAsPay: false,
+      tenantId, name: 'Rice allowance', direction: 'ADD', takes: 'EVERY', countsAsPay: false, tax: 'FREE',
       rules: { create: { startsIn: from.slice(0, 7), rule: { kind: 'FIXED', employeeCentavos: 1_000_00, employerCentavos: 0 } } },
     },
   });
@@ -124,14 +130,14 @@ export async function resetDemoPay(tx: Tx, tenantId: string, now: Date, place: S
       ...advances.flatMap((p) => typed([...ended, current], p.memberId, advance.id, p.cashAdvanceCentavos!, 0)),
     ],
   });
-  await typeEarlierBasic(tx, tenantId, from, paid, daysPerYear(!!place?.isGym), { id: place?.owner?.id ?? 'demo', name: place?.owner?.name ?? 'Sample' });
+  await typeYearSoFar(tx, tenantId, from, paid, daysPerYear(!!place?.isGym), { id: place?.owner?.id ?? 'demo', name: place?.owner?.name ?? 'Sample' });
 }
 
 /**
- * 13th month: what they earned in the year before the first period here, typed for all but one, so that is to be
- * seen too. As if they had worked every working day.
+ * The year before the first period here, as if they had worked every working day: basic pay for the 13th month, typed
+ * for all but one so that is to be seen too, and taxed pay with the tax taken from it. One person is on the minimum wage.
  */
-async function typeEarlierBasic(
+async function typeYearSoFar(
   tx: Tx,
   tenantId: string,
   before: string,
@@ -139,22 +145,48 @@ async function typeEarlierBasic(
   perYear: number,
   by: { id: string; name: string },
 ): Promise<void> {
-  const first = `${before.slice(0, 4)}-01-01`;
+  const typed = { typedById: by.id, typedByName: by.name };
+  const lowest = paid.find((p) => p.unit === 'DAY')?.memberId;
+  await tx.payTaxWage.createMany({
+    data: paid.map(({ memberId }) => ({ tenantId, memberId, startsOn: FIRST_DAY, minimumWage: memberId === lowest, ...typed })),
+  });
+  const year = Number(before.slice(0, 4));
+  const first = `${year}-01-01`;
   const earlier = paid.flatMap(({ memberId, startsOn, unit, centavos }) => {
     const from = startsOn && startsOn > first ? startsOn : first;
     if (from >= before) return [];
-    const year = unit === 'MONTH' ? centavos * 12 : centavos * (unit === 'HOUR' ? 8 : 1) * perYear;
+    const wholeYear = unit === 'MONTH' ? centavos * 12 : centavos * (unit === 'HOUR' ? 8 : 1) * perYear;
     const share = (dayNumber(before) - dayNumber(from)) / 365;
-    return [{ memberId, centavos: Math.round((year * share) / 100) * 100 }];
+    return [{ memberId, wholeYear, share, centavos: Math.round((wholeYear * share) / 100) * 100 }];
   });
   await tx.payThirteenthEarlier.createMany({
-    data: earlier.slice(0, Math.max(earlier.length - 1, 1)).map((e) => ({
-      ...e, tenantId, year: Number(before.slice(0, 4)), before, typedById: by.id, typedByName: by.name,
-    })),
+    data: earlier.slice(0, Math.max(earlier.length - 1, 1)).map(({ memberId, centavos }) => ({ tenantId, year, memberId, centavos, before, ...typed })),
+  });
+  await tx.payTaxYear.createMany({
+    data: paid.map(({ memberId }) => {
+      const e = earlier.find((x) => x.memberId === memberId);
+      const isTaxed = !!e && memberId !== lowest;
+      return {
+        tenantId, year, memberId, earlierEmployer: false, ...typed,
+        ...(e && {
+          beforeDay: before, beforeBenefits: 0,
+          // About 7% goes to SSS, PhilHealth and Pag-IBIG
+          beforeTaxable: isTaxed ? Math.round(e.centavos * 0.93) : 0,
+          beforeWithheld: isTaxed ? Math.round(taxGuess((e.wholeYear * 0.93) / 24) * 24 * e.share) : 0,
+        }),
+      };
+    }),
   });
 }
 
-/** Half of it, paid on the last payday that is over. The rest is still to pay. */
+/** About the tax of half a month, by the table of 2026: for the time before, and for years without a confirmed table. */
+const taxGuess = (halfMonth: number): number =>
+  withholdingTax({
+    schedule: 'TWICE_A_MONTH', paidOn: '2026-12-15', regularCentavos: Math.max(Math.round(halfMonth), 0), supplementaryCentavos: 0,
+    minimumWage: false, earlierEmployer: false, cumulativeBefore: false, yearSoFar: null,
+  }).centavos ?? 0;
+
+/** Half of it, a few days after the first payday. The rest is still to pay. */
 async function payHalfThirteenth(thirteenth: PayThirteenthService, userId: string, tenantId: string, paidOn: string): Promise<void> {
   const year = Number(paidOn.slice(0, 4));
   for (const p of (await thirteenth.view(tenantId, year)).people)
@@ -210,15 +242,22 @@ export async function finishDemoPay(
           await pay.saveAmount(id, tenantId, { ...period, memberId: p.memberId, what: i.key, employeeCentavos: premiumGuess(i, p.premiums ?? [], p.rates.at(-1), isGym) });
     for (const p of (await pay.period(tenantId, period)).people)
       for (const i of p.items) {
-        if (!i.missing.length || (!isOver && i.official === 'philhealth' && p.memberId === leftToType)) continue;
+        if (i.benefitId === TAX || !i.missing.length || (!isOver && i.official === 'philhealth' && p.memberId === leftToType)) continue;
         await pay.saveAmount(id, tenantId, { ...period, memberId: p.memberId, what: i.benefitId, ...benefitGuess(i.official, p.grossCentavos ?? 0) });
+      }
+
+    // Last, because it goes by all of them. Without a confirmed table for the year it is typed
+    for (const p of (await pay.period(tenantId, period)).people)
+      if (p.items.some((i) => i.benefitId === TAX && i.missing.length) && (isOver || p.memberId !== leftToType)) {
+        const employeeCentavos = p.tax?.minimumWage ? 0 : taxGuess(p.tax?.taxableCentavos ?? 0);
+        await pay.saveAmount(id, tenantId, { ...period, memberId: p.memberId, what: TAX, employeeCentavos });
       }
 
     if (!isOver) continue;
     const { fingerprint } = await pay.period(tenantId, period);
     await pay.lock(id, tenantId, period, { fingerprint });
+    if (period === ended[0]) await payHalfThirteenth(thirteenth, id, tenantId, addDays(period.to, 5));
   }
-  if (ended.length) await payHalfThirteenth(thirteenth, id, tenantId, ended.at(-1)!.to);
   return ended.length;
 }
 

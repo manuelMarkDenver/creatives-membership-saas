@@ -22,6 +22,8 @@ import type { EarlierPay, TypedAmount } from './pay-benefits';
 import { PayBenefitsService } from './pay-benefits.service';
 import { anyOn, leftOut, PayPremiumsService, type PremiumSettings } from './pay-premiums.service';
 import { PREMIUM } from './pay-premiums';
+import { TAX, type TaxPlace } from './pay-tax';
+import { PayTaxService } from './pay-tax.service';
 import { LineDetail, NO_DETAIL, PayDayView, PayLine, payLine } from './pay-line';
 import { HIGHEST_AMOUNT, isWorked, Rate } from './pay-money';
 import { placeInMonth } from './pay-month';
@@ -39,6 +41,7 @@ import {
   recentPeriods,
   without,
 } from './pay-periods';
+import { AMOUNT } from './pay.dto';
 import type { AmountDto, LastOfMonthDto, LockDto, OvertimeTickDto, PremiumSettingsDto, RateDto, SettingsDto } from './pay.dto';
 
 /** The add-on's price for now. Shown only: nobody is charged, billing doesn't know about it. */
@@ -58,6 +61,7 @@ const HIGHEST_RATE: Record<PayUnit, number> = {
 /** Said wherever net pay is shown. */
 export const NOT_INCLUDED =
   'Not included: tax, overtime, night and holiday pay, 13th month.';
+const NOT_INCLUDED_WITH_TAX = 'Not included: overtime, night and holiday pay, 13th month.';
 
 /** Kept with a locked period. */
 export interface RecordDetail {
@@ -71,6 +75,8 @@ export interface RecordDetail {
   /** Only when overtime, holidays, leave or lateness counted: the settings then, and what net pay leaves out. */
   premiums?: PremiumSettings;
   notIncluded?: string;
+  /** Only where the place works out the tax: the pay day, and what it counted on. */
+  tax?: TaxPlace;
 }
 
 export type { PayDayView, PayLine } from './pay-line';
@@ -130,6 +136,8 @@ export interface PeriodView extends Period {
   /** Sent back when locking, so nobody locks numbers they haven't seen. */
   fingerprint: string;
   changedSince: ChangedDay[];
+  /** Only where the place works out the tax, which goes by this day. */
+  paidOn?: string;
 }
 
 export interface PeriodItem extends Period {
@@ -214,6 +222,7 @@ export class PayService {
     private prisma: PrismaService,
     private benefits: PayBenefitsService,
     private premiums: PayPremiumsService,
+    private tax: PayTaxService,
   ) {}
 
   /** Not a 403: the website signs people out on some of those. */
@@ -229,7 +238,7 @@ export class PayService {
     const [setting, records, uses] = await Promise.all([
       this.setting(tenantId),
       this.records(tenantId),
-      this.prisma.paySettings.findUnique({ where: { tenantId }, select: { thirteenthMonth: true } }),
+      this.prisma.paySettings.findUnique({ where: { tenantId }, select: { thirteenthMonth: true, withholdingTax: true } }),
     ]);
     const today = todayInManila();
     const taken = this.taken(records);
@@ -249,6 +258,7 @@ export class PayService {
       price: PRICE,
       /** Switched on in the settings. */
       thirteenthMonth: uses?.thirteenthMonth ?? false,
+      withholdingTax: uses?.withholdingTax ?? false,
     };
   }
 
@@ -367,6 +377,7 @@ export class PayService {
       month: detail && { month: detail.month, isLast: detail.isLastOfMonth, canChange: false },
       notices: [
         ...(detail && isCurrent ? await this.monthChanged(tenantId, record, detail) : []),
+        ...(detail?.tax && isCurrent ? await this.taxChanged(tenantId, record, people, detail.tax) : []),
         ...missingText(people, (what) => `Locked without ${what}: not in net pay.`),
       ],
       problems: [],
@@ -376,6 +387,7 @@ export class PayService {
         isCurrent
           ? await this.changedSince(tenantId, record, people)
           : [],
+      ...(detail?.tax && { paidOn: detail.tax.paidOn }),
     };
   }
 
@@ -412,6 +424,13 @@ export class PayService {
       : [
           'An earlier period of this month changed after this one was locked. Amounts that go by the month may be off: reopen this period to work them out again.',
         ];
+  }
+
+  /** Only when someone's tax went by the year so far. */
+  private async taxChanged(tenantId: string, record: StoredRecord, people: PayLine[], tax: TaxPlace): Promise<string[]> {
+    if (!people.some((p) => p.tax?.method === 'YEAR_END' || p.tax?.method === 'CUMULATIVE' || p.tax?.benefitsCentavos)) return [];
+    const text = await this.tax.changedSince(tenantId, record, tax.paidOn, tax.isYearsLast, tax.basedOn);
+    return text ? [text] : [];
   }
 
   private async versions(tenantId: string, period: Period) {
@@ -473,14 +492,14 @@ export class PayService {
 
   private async openPeriod(tenantId: string, period: Period): Promise<PeriodView> {
     // What a locked period will keep is for the database, not for the page
-    const { detail: _, goesBy: __, ...view } = await this.draft(tenantId, period);
+    const { detail: _, goesBy: __, taxDigest: ___, ...view } = await this.draft(tenantId, period);
     return view;
   }
 
   private async draft(
     tenantId: string,
     period: Period,
-  ): Promise<PeriodView & { detail: RecordDetail; goesBy: { now: Date; digest: string } | null }> {
+  ): Promise<PeriodView & { detail: RecordDetail; goesBy: { now: Date; digest: string } | null; taxDigest: string | null }> {
     const { from, to } = period;
     const now = new Date();
     const [hours, rates, accepted, setting, records, benefits, amounts, choice, placeName] =
@@ -529,6 +548,7 @@ export class PayService {
     const place = placeInMonth(setting, period);
     const ownDates = setting.schedule === 'OWN_DATES';
     if (ownDates && choice) place.isLast = choice.isLastOfMonth;
+    const tax = await this.tax.forPeriod(tenantId, { from, to }, hours.people, setting, place.isLast);
     const earlierRecords = this.before(records, period);
     const earlierOf = await this.earlierPay(earlierRecords);
 
@@ -560,13 +580,14 @@ export class PayService {
           isLocked,
           premium: premiums?.of.get(person.memberId),
           typedFor: amounts.filter((a) => a.memberId === person.memberId).map((a) => a.what),
+          tax: tax ? { place: tax.place, person: tax.of.get(person.memberId)! } : undefined,
         }),
       )
       // Taken off the list, with no hours and no pay: often someone added by mistake
       .filter(
         (line, i) => !hours.people[i].isRemoved || line.days.length > 0 || line.netCentavos !== null,
       );
-    const notices = [...(premiums?.notices ?? []), ...this.notices(period, place.month, records, people)];
+    const notices = [...(premiums?.notices ?? []), ...(tax?.notices ?? []), ...this.notices(period, place.month, records, people)];
     const splits: RecordDetail['splits'] = {};
     for (const month of monthsIn(period)) splits[month] = splitFor(month);
     const detail: RecordDetail = {
@@ -575,7 +596,8 @@ export class PayService {
       isLastOfMonth: place.isLast,
       splits,
       basedOn: earlierRecords.map((r) => r.id),
-      ...(premiums && { premiums: settings, notIncluded: leftOut(settings) }),
+      ...(premiums && { premiums: settings, notIncluded: leftOut(settings, !!tax) }),
+      ...(tax && { tax: tax.place, ...(!premiums && { notIncluded: NOT_INCLUDED_WITH_TAX }) }),
     };
     return {
       from,
@@ -599,6 +621,8 @@ export class PayService {
       changedSince: [],
       detail,
       goesBy: premiums && { now, digest: premiums.digest },
+      taxDigest: tax?.digest ?? null,
+      ...(tax && { paidOn: tax.place.paidOn }),
     };
   }
 
@@ -791,6 +815,10 @@ export class PayService {
         const again = await this.premiums.forPeriod(tenantId, { from, to }, await readHours(tx, tenantId, { from, to }), { db: tx, now });
         if (again.premiums?.digest !== digest) throw new ConflictException(CHANGED);
       } else if (anyOn(await this.premiums.settings(tenantId, tx))) throw new ConflictException(CHANGED);
+      // An answer, the pay day, or an earlier payday of the year
+      const people = (await readHours(tx, tenantId, { from, to })).people;
+      const tax = await this.tax.forPeriod(tenantId, { from, to }, people, await this.setting(tenantId), draft.detail.isLastOfMonth, tx);
+      if ((tax?.digest ?? null) !== draft.taxDigest) throw new ConflictException(CHANGED);
       const last = await tx.payRecord.findFirst({
         where: { tenantId, from, to },
         orderBy: { version: 'desc' },
@@ -873,10 +901,13 @@ export class PayService {
     const clears = dto.employeeCentavos == null && dto.employerCentavos == null;
     if (isPremium && !clears && !(await this.hasPremium(tenantId, dto)))
       throw new NotFoundException('That line is not here any more. Look at the pay again.');
-    if (!isPremium && what !== 'missed' && !(await this.benefits.inUse(tenantId)).some((b) => b.id === what))
+    const isTax = what === TAX;
+    if (!isTax && ((dto.employeeCentavos ?? 0) < 0 || (dto.employerCentavos ?? 0) < 0)) throw new BadRequestException(AMOUNT.message);
+    if (isTax && !clears && !(await this.tax.isOn(tenantId))) throw new NotFoundException('The withholding tax is switched off');
+    if (!isPremium && !isTax && what !== 'missed' && !(await this.benefits.inUse(tenantId)).some((b) => b.id === what))
       throw new NotFoundException('Not on your list');
     const employeeCentavos = dto.employeeCentavos ?? null;
-    const employerCentavos = what === 'missed' || isPremium ? null : (dto.employerCentavos ?? null);
+    const employerCentavos = what === 'missed' || isPremium || isTax ? null : (dto.employerCentavos ?? null);
     const key = { tenantId, memberId, from, to, what };
     if (employeeCentavos === null && employerCentavos === null) {
       await this.prisma.payAmount.deleteMany({ where: key });

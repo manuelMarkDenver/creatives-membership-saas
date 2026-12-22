@@ -15,6 +15,7 @@ import { DemoService } from '../src/modules/demo/demo.service';
 import { endedPeriods } from '../src/modules/demo/demo-pay';
 import { DEFAULT_SETTING, periodOf } from '../src/modules/pay/pay-periods';
 import { PayService } from '../src/modules/pay/pay.service';
+import { PayThirteenthService } from '../src/modules/pay/pay-thirteenth.service';
 import { PHILIPPINE_HOLIDAYS } from '../src/modules/work-days/philippine-holidays';
 import { WorkDaysService } from '../src/modules/work-days/work-days.service';
 
@@ -214,6 +215,35 @@ describe('Reset demo data (e2e)', () => {
           expect(days.some(mark)).toBe(true);
         expect(open.view.people.flatMap((p) => p.days).filter((d) => d.missingTapOut && !d.inNow)).toHaveLength(1);
       });
+  });
+
+  it('has a 13th month half paid and the tax worked out, today and in January, and starts over each time', async () => {
+    await confirmHolidays();
+    const real = await office(false);
+    await prisma.paySettings.create({ data: { tenantId: real.id, thirteenthMonth: true } });
+    await prisma.payThirteenthPayment.create({ data: { tenantId: real.id, year: 2026, number: 1, paidOn: '2026-06-01', lockedById: 'x', lockedByName: 'x', detail: {} } });
+    for (const place of [await fullOffice(), await gym(true)])
+      for (const time of ['2026-12-22T15:00', '2027-01-10T15:00'])
+        await at(time, async (now) => {
+          await app.get(DemoService).reset(place.id, { now, seed: 3 });
+          const year = await app.get(PayThirteenthService).view(place.id, 2026);
+          expect(year.payments.map((p) => [p.number, p.status])).toEqual([[1, 'APPROVED']]);
+          expect(year.people.filter((p) => p.paidCentavos > 0 && p.now.centavos! > 0).length).toBeGreaterThanOrEqual(4);
+          expect(year.totals.missing).toBe(1); // one is left to show the question
+          const { view } = await checkPeriod(place.id, { from: '2026-12-01', to: '2026-12-15' }, true);
+          const tax = (p: (typeof view.people)[number]) => p.items.find((i) => i.benefitId === 'tax')!.employeeCentavos!;
+          expect(view.people.filter((p) => p.tax?.minimumWage)).toHaveLength(1);
+          expect(view.people.filter((p) => p.tax?.minimumWage).map(tax)).toEqual([0]);
+          expect(view.people.some((p) => tax(p) > 0)).toBe(true);
+          if (time < '2027') return;
+          const december = (await checkPeriod(place.id, { from: '2026-12-16', to: '2026-12-31' }, true)).view;
+          expect(december.people.every((p) => p.tax?.method === 'YEAR_END')).toBe(true);
+          // Nobody confirmed the table of 2027, so it is typed
+          const january = (await checkPeriod(place.id, { from: '2027-01-01', to: '2027-01-15' }, false)).view;
+          expect(january.people.filter((p) => p.items.find((i) => i.benefitId === 'tax')!.typed).length).toBeGreaterThanOrEqual(4);
+        });
+    await reset(real.id).expect(403);
+    expect(await prisma.payThirteenthPayment.count({ where: { tenantId: real.id } })).toBe(1);
   });
 
   it('switches on the leave page and makes its requests again, also when people changed, and never at a real place', async () => {

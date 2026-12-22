@@ -14,7 +14,7 @@ import { manilaDate } from '@/lib/utils/manila-day'
 const LINK = 'font-semibold text-accent-foreground underline'
 const RATES = '/admin/official-rates'
 const HOLIDAYS = '/admin/holidays'
-const FULL_PAGE: Record<UpdateItem['kind'], string> = {
+const FULL_PAGE: Record<Exclude<UpdateItem['kind'], 'TAX_TABLE'>, string> = {
   HOLIDAYS, NO_HOLIDAYS: HOLIDAYS, EID: HOLIDAYS, PROCLAMATION: HOLIDAYS, PROCLAMATION_LIST: HOLIDAYS, RATES, STILL_VALID: RATES, RATE_PAGE: RATES,
 }
 const CHECK = {
@@ -106,9 +106,11 @@ function Item({ item, onApprove }: { item: UpdateItem; onApprove: () => void }) 
             I looked
           </Button>
         )}
-        <Button variant="outline" asChild>
-          <Link href={FULL_PAGE[item.kind]}>{full}</Link>
-        </Button>
+        {item.kind !== 'TAX_TABLE' && (
+          <Button variant="outline" asChild>
+            <Link href={FULL_PAGE[item.kind]}>{full}</Link>
+          </Button>
+        )}
       </div>
       {!item.seen && item.checks.length > 0 && <p className="text-sm text-muted-foreground">A check did not pass, so approve this one on the full page.</p>}
     </section>

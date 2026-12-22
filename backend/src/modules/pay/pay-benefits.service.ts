@@ -4,7 +4,7 @@ import {
   Injectable,
   NotFoundException,
 } from '@nestjs/common';
-import type { PayBenefit, Prisma } from '@prisma/client';
+import type { PayAdditionTax, PayBenefit, Prisma } from '@prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { OFFICIAL_BENEFITS } from './contribution-tables';
 import { OFFICIAL_KEYS, OfficialKey, OfficialRules } from './official-rules';
@@ -22,6 +22,8 @@ export interface PlaceBenefit extends BenefitSetup {
   forEveryone: boolean;
   /** An addition that is basic pay for the 13th month at this place. */
   partOfBasic: boolean;
+  /** What an addition is for the withholding tax. Null = nobody said. */
+  tax: PayAdditionTax | null;
   /** Who differs from `forEveryone`. */
   people: { memberId: string; on: boolean }[];
 }
@@ -135,6 +137,7 @@ export class PayBenefitsService {
       isOn: b.isOn,
       forEveryone: b.forEveryone,
       partOfBasic: b.direction === 'ADD' && b.partOfBasic,
+      tax: b.direction === 'ADD' ? b.tax : null,
       people: b.people.map(({ memberId, on }) => ({ memberId, on })),
     });
     const official = await Promise.all(
@@ -153,6 +156,7 @@ export class PayBenefitsService {
           isOn: false,
           forEveryone: true,
           partOfBasic: false,
+          tax: null,
           people: [],
         };
       }),
@@ -238,7 +242,7 @@ export class PayBenefitsService {
         name: dto.name,
         takes: dto.takes,
         forEveryone: dto.forEveryone,
-        ...(benefit.direction === 'ADD' && { countsAsPay: dto.countsAsPay, partOfBasic: dto.partOfBasic }),
+        ...(benefit.direction === 'ADD' && { countsAsPay: dto.countsAsPay, partOfBasic: dto.partOfBasic, tax: dto.tax }),
       },
     });
     return this.list(tenantId);
