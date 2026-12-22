@@ -172,7 +172,7 @@ export function CompareDialog({ benefit, draft, onClose }: { benefit: BenefitRat
   const { data, isError } = useComparison(draft.id)
   const [compared, setCompared] = useState(false)
   const confirm = useRateAction((seen: string) => officialRatesApi.confirm(draft.id, seen), 'Confirmed. Every place uses it now.', onClose)
-  const cell = 'px-2 py-1.5 text-right tabular-nums'
+  const cell = 'px-1 py-1.5 sm:px-2 text-right tabular-nums'
   return (
     <Dialog open onOpenChange={(open) => !open && !confirm.isPending && onClose()}>
       <DialogContent className="max-h-[92dvh] overflow-y-auto sm:max-w-2xl">
@@ -208,26 +208,26 @@ export function CompareDialog({ benefit, draft, onClose }: { benefit: BenefitRat
                 </div>
               ))}
             </div>
-            <section>
+            <section className="min-w-0 overflow-x-auto">
               <h3 className="mb-1 font-semibold">For one month of this pay</h3>
-              <table className="w-full text-sm">
+              <table className="w-full text-xs sm:text-sm">
                 <thead className="text-muted-foreground">
                   <tr>
-                    <th className="px-2 py-1 text-left font-semibold">Pay</th>
-                    <th colSpan={2} className="px-2 py-1 text-right font-semibold">Employee</th>
-                    <th colSpan={2} className="px-2 py-1 text-right font-semibold">Employer</th>
+                    <th className="px-1 py-1 sm:px-2 text-left font-semibold">Pay</th>
+                    <th colSpan={2} className="px-1 py-1 sm:px-2 text-right font-semibold">Employee</th>
+                    <th colSpan={2} className="px-1 py-1 sm:px-2 text-right font-semibold">Employer</th>
                   </tr>
                   <tr className="border-b text-xs">
                     <th />
                     {['Now', 'New', 'Now', 'New'].map((t, i) => (
-                      <th key={i} className="px-2 pb-1 text-right font-normal">{t}</th>
+                      <th key={i} className="px-1 pb-1 sm:px-2 text-right font-normal">{t}</th>
                     ))}
                   </tr>
                 </thead>
                 <tbody>
                   {data.examples.map((e) => (
                     <tr key={e.payCentavos} className={cn('border-b last:border-0', e.big && 'bg-amber-50 text-amber-900 dark:bg-amber-950 dark:text-amber-100')}>
-                      <th scope="row" className="px-2 py-1.5 text-left font-semibold tabular-nums">
+                      <th scope="row" className="px-1 py-1.5 sm:px-2 text-left font-semibold tabular-nums">
                         {money(e.payCentavos)}
                         {e.big && <span className="block text-xs font-normal">Big change</span>}
                       </th>
