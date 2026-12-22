@@ -5,6 +5,7 @@ import {
   Clock,
   CreditCard,
   Home,
+  Landmark,
   ListChecks,
   MapPin,
   Monitor,
@@ -73,6 +74,7 @@ const ALL_PLACES: NavigationItem[] = [
   { name: 'Tablets', href: '/admin/terminals', icon: Monitor },
   { name: 'Card stock', href: '/admin/inventory-cards', icon: CreditCard },
   { name: 'Import people', href: '/admin/imports/members', icon: Upload },
+  { name: 'Official rates', href: '/admin/official-rates', icon: Landmark },
   { name: 'System settings', href: '/admin/settings', icon: SlidersHorizontal },
 ]
 
