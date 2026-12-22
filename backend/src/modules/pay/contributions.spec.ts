@@ -265,6 +265,16 @@ describe('the three official ones together', () => {
     expect(netCentavos).toBe(20_400_00);
   });
 
+  it('a fixed salary of 20,000 with only 17,000 earned: PhilHealth stays on the salary', () => {
+    expect(OFFICIAL_BENEFITS.sss.basis).toBe('EARNED');
+    expect(OFFICIAL_BENEFITS.philhealth.basis).toBe('BASIC_SALARY');
+    const { items } = at(17_000, [
+      official('sss'),
+      official('philhealth', { basisCentavos: 20_000_00 }),
+    ]);
+    expect(items.map((c) => c.employeeCentavos)).toEqual([850_00, 500_00]);
+  });
+
   it('net goes below zero when the minimums are more than the pay', () =>
     expect(at(400).netCentavos).toBe((400 - 250 - 250 - 4) * 100));
 });

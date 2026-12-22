@@ -141,8 +141,28 @@ const PAGIBIG_RULES: (PercentRule & OfficialRule)[] = [
   },
 ];
 
+/**
+ * What each official rule means by monthly pay. The caller works it out and passes it as `basisCentavos`.
+ * - EARNED: everything actually earned in the month. A fixed monthly salary does not replace it.
+ * - BASIC_SALARY: the fixed monthly basic salary, when someone has one. Hourly and daily staff need an
+ *   equivalent monthly rate, and which one is for an accountant to say.
+ * - BASIC_AND_ALLOWANCES: basic salary and allowances. From 10,000 it makes no difference: that is the cap.
+ */
+export type OfficialBasis = 'EARNED' | 'BASIC_SALARY' | 'BASIC_AND_ALLOWANCES';
+
 export const OFFICIAL_BENEFITS = {
-  sss: { name: 'SSS', rules: SSS_RULES },
-  philhealth: { name: 'PhilHealth', rules: PHILHEALTH_RULES },
-  pagibig: { name: 'Pag-IBIG', rules: PAGIBIG_RULES },
-};
+  sss: { name: 'SSS', basis: 'EARNED', rules: SSS_RULES },
+  philhealth: {
+    name: 'PhilHealth',
+    basis: 'BASIC_SALARY',
+    rules: PHILHEALTH_RULES,
+  },
+  pagibig: {
+    name: 'Pag-IBIG',
+    basis: 'BASIC_AND_ALLOWANCES',
+    rules: PAGIBIG_RULES,
+  },
+} satisfies Record<
+  string,
+  { name: string; basis: OfficialBasis; rules: OfficialRule[] }
+>;
