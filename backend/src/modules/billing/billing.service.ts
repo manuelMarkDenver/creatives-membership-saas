@@ -47,6 +47,7 @@ import {
   toDbDate,
 } from './billing-rules';
 import { MAX_BLOCKS } from './dto/billing.dto';
+import { BillingEventsService } from './events/billing-events.service';
 
 type Tx = Prisma.TransactionClient;
 
@@ -69,7 +70,10 @@ const PRICE_FIELDS: (keyof UnitPrices)[] = [
 export class BillingService {
   private readonly logger = new Logger(BillingService.name);
 
-  constructor(private prisma: PrismaService) {}
+  constructor(
+    private prisma: PrismaService,
+    private events: BillingEventsService,
+  ) {}
 
   // ---------------------------------------------------------------- reading
 
@@ -208,7 +212,7 @@ export class BillingService {
         await this.applyBlocks(tx, billing, quote.blocks, now);
         return { invoice: null, blocks: quote.blocks };
       }
-      const invoice = await this.createInvoice(tx, billing, {
+      const invoice = await this.createInvoice(tx, billing, now, {
         type: 'ADD_BLOCKS',
         amount: quote.amount,
         cycle: billing.cycle,
@@ -245,7 +249,7 @@ export class BillingService {
     return this.change(tenantId, now, async (tx, billing) => {
       await this.assertNothingUnpaid(tx, tenantId);
       const quote = await this.renewalQuote(tx, billing, cycle, blocks, now);
-      const invoice = await this.createInvoice(tx, billing, {
+      const invoice = await this.createInvoice(tx, billing, now, {
         type: 'RENEWAL',
         amount: quote.amount,
         cycle,
@@ -302,23 +306,23 @@ export class BillingService {
         throw new ConflictException('This invoice is already paid.');
       }
       if (invoice.status === 'CANCELLED') return this.invoiceView(invoice);
-      return this.invoiceView(
-        await tx.tenantInvoice.update({
-          where: { id: invoice.id },
-          data: {
-            status: 'CANCELLED',
-            cancelledAt: now,
-            cancelledById: userId,
-          },
-        }),
-      );
+      const cancelled = await tx.tenantInvoice.update({
+        where: { id: invoice.id },
+        data: {
+          status: 'CANCELLED',
+          cancelledAt: now,
+          cancelledById: userId,
+        },
+      });
+      await this.events.invoiceChanged(tx, 'cancelled', cancelled, now);
+      return this.invoiceView(cancelled);
     });
   }
 
   // ---------------------------------------------------------------- payment
 
   /**
-   * THE way an invoice becomes paid, by hand today and from a payment provider's webhook later.
+   * THE way an invoice becomes paid, by hand and from a payment provider's webhook.
    * All or nothing, and safe to call again: a paid invoice is returned as it is, and nothing is
    * applied twice.
    */
@@ -363,6 +367,7 @@ export class BillingService {
           ...period,
         },
       });
+      await this.events.invoiceChanged(tx, 'paid', paid, now);
       this.logger.log(
         `Invoice ${paid.id} (tenant ${paid.tenantId}, ${paid.amount} PHP) marked paid by ${payment.paidById ?? 'provider'}`,
       );
@@ -543,13 +548,15 @@ export class BillingService {
     work: (tx: Tx, billing: TenantBilling) => Promise<T>,
   ): Promise<T> {
     await this.ensure(this.prisma, tenantId, now);
-    return this.prisma.$transaction(async (tx) => {
+    const result = await this.prisma.$transaction(async (tx) => {
       await tx.$queryRaw`SELECT "id" FROM "TenantBilling" WHERE "tenantId" = ${tenantId} FOR UPDATE`;
       const billing = await tx.tenantBilling.findUniqueOrThrow({
         where: { tenantId },
       });
       return work(tx, billing);
     });
+    this.events.kick();
+    return result;
   }
 
   private addBlocksQuote(billing: TenantBilling, add: number, now: Date) {
@@ -696,6 +703,7 @@ export class BillingService {
   private async createInvoice(
     tx: Tx,
     billing: TenantBilling,
+    now: Date,
     data: Omit<
       Prisma.TenantInvoiceUncheckedCreateInput,
       'tenantId' | 'billingId' | 'number'
@@ -705,7 +713,7 @@ export class BillingService {
       where: { tenantId: billing.tenantId },
       _max: { number: true },
     });
-    return tx.tenantInvoice.create({
+    const invoice = await tx.tenantInvoice.create({
       data: {
         ...data,
         tenantId: billing.tenantId,
@@ -713,6 +721,8 @@ export class BillingService {
         number: (last._max.number ?? 0) + 1,
       },
     });
+    await this.events.invoiceChanged(tx, 'created', invoice, now);
+    return invoice;
   }
 
   private assertBilled(billing: TenantBilling) {
@@ -789,7 +799,10 @@ export class BillingService {
       paidAt: i.paidAt,
       paymentMethod: i.paymentMethod,
       paymentRef: i.paymentRef,
+      /** Its public pay page: /pay/<payToken>. */
+      payToken: i.payToken,
       ...(names && {
+        paymentLink: i.paymentLink,
         paidBy: i.paidById ? (names.get(i.paidById) ?? null) : null,
       }),
     };

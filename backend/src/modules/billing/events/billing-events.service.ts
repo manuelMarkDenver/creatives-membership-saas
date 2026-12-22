@@ -72,7 +72,11 @@ export class BillingEventsService {
 
   /** Sends what is waiting, without making the caller wait. For right after a change. */
   kick(): void {
-    if (this.enabled) setImmediate(() => void this.deliver());
+    if (!this.enabled) return;
+    setImmediate(() => {
+      // A run that is about to end may have missed the newest event: wait for it, then look again.
+      void (this.sending ?? Promise.resolve()).then(() => this.deliver());
+    });
   }
 
   /**

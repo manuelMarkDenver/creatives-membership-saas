@@ -29,6 +29,8 @@ export type CheckoutState = 'open' | 'processing' | 'paid' | 'closed';
 /** A payment that went through, read from a webhook whose signature was right. */
 export interface ReportedPayment {
   checkoutId: string;
+  /** It carries our own mark. The account is shared, so other products' payments come by too. */
+  ours: boolean;
   /** The invoice id we sent along when making the checkout, if it is there. */
   invoiceId: string | null;
   paymentId: string;

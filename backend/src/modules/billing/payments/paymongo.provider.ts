@@ -10,6 +10,13 @@ import {
   WebhookRefused,
 } from './payment-provider';
 
+/**
+ * The PayMongo account is shared with another product. Every checkout of ours says so in its
+ * metadata, which comes back in the webhook. This file only ever touches checkouts it made: never
+ * list, change or delete anything else in that account, its webhooks included.
+ */
+const APP = 'tap1k';
+
 const TIMEOUT_MS = 4000;
 /** Making a checkout may take longer than asking about one. */
 const CREATE_TIMEOUT_MS = 12000;
@@ -104,7 +111,7 @@ export class PaymongoProvider implements PaymentProvider {
             payment_method_types: methods.length ? methods : DEFAULT_METHODS,
             description: input.title,
             reference_number: input.reference,
-            metadata: { invoiceId: input.invoiceId },
+            metadata: { app: APP, invoiceId: input.invoiceId },
             success_url: input.successUrl,
             cancel_url: input.cancelUrl,
             send_email_receipt: false,
@@ -171,17 +178,21 @@ export class PaymongoProvider implements PaymentProvider {
       (p) => p.attributes?.status === 'paid',
     );
     const { amount, currency, source } = paid?.attributes ?? {};
+    const metadata = session?.attributes?.metadata;
+    const ours = metadata?.app === APP;
     if (
       !session?.id ||
       !paid?.id ||
       !Number.isInteger(amount) ||
       typeof currency !== 'string'
     ) {
+      if (!ours) return null;
       throw new WebhookRefused('The message has no paid payment in it');
     }
-    const invoiceId = session.attributes?.metadata?.invoiceId;
+    const invoiceId = ours ? metadata?.invoiceId : null;
     return {
       checkoutId: session.id,
+      ours,
       invoiceId: typeof invoiceId === 'string' ? invoiceId : null,
       paymentId: paid.id,
       amountMinor: amount as number,
