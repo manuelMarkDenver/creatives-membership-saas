@@ -7,8 +7,9 @@ import { Button } from '@/components/ui/button'
 import type { PayItem, PayLine, PayPeriodView, PremiumItem } from '@/lib/api/staff-pay'
 import { manilaDate } from '@/lib/utils/manila-day'
 import { cn } from '@/lib/utils'
-import { daysText, duration, fullDay, money, periodText, rateText, shortDay } from './format'
+import { count, daysText, duration, fullDay, money, periodText, rateText, shortDay } from './format'
 import { aboutPremium, signed } from './premiums'
+import { aboutTime, addUp, type Cell, type PaySheet, paySheet, plain, type SheetColumn } from './sheet-columns'
 
 /** The summary of the place, everyone's payslip, or one person's. */
 export type ToPrint = 'summary' | 'payslips' | PayLine
@@ -21,6 +22,7 @@ const CSS = `
 .pay-print .paper { background: #fff; color: #000; }
 .pay-print .paper * { border-color: #000; color: #000; }
 .pay-print .paper .quiet { color: #333; }
+.pay-print .paper .soft { border-color: #999; }
 @media print {
   @page { size: A4; margin: 14mm; }
   html, body { background: #fff !important; }
@@ -30,16 +32,16 @@ const CSS = `
   .pay-print .papers { padding: 0 !important; }
   .pay-print .paper { width: auto !important; max-width: none !important; margin: 0 !important; padding: 0 !important; box-shadow: none !important; break-after: page; }
   .pay-print .paper:last-child { break-after: auto; }
-  .pay-print tr, .pay-print tbody.one, .pay-print .keep { break-inside: avoid; }
+  .pay-print tr, .pay-print .keep { break-inside: avoid; }
   .pay-print thead { display: table-header-group; }
 }`
 
-/** Room for a line under each person. Only where there is something to put on it. */
+/** Only when the payroll sheet has more columns than fit on a standing page. */
 const WIDE = '@media print { @page { size: A4 landscape; margin: 10mm; } }'
 
 export function PrintView({ view, what, onClose }: { view: PayPeriodView; what: ToPrint; onClose: () => void }) {
   const isSummary = what === 'summary'
-  const isWide = isSummary && usesPremiums(view)
+  const sheet = isSummary ? paySheet(view) : null
   // Without pay there is nothing to put on a payslip
   const isPaid = (p: PayLine) => (view.hasFinalPay ? p.netCentavos : p.grossCentavos) !== null
   const people = what === 'payslips' ? view.people.filter(isPaid) : isSummary ? [] : [what]
@@ -50,8 +52,8 @@ export function PrintView({ view, what, onClose }: { view: PayPeriodView; what: 
       : `Payslips ${view.from} to ${view.to}`
 
   return (
-    <PrintShell title={title} isWide={isWide} canPrint={isSummary || people.length > 0} onClose={onClose}>
-      {isSummary && <Summary view={view} />}
+    <PrintShell title={title} isWide={sheet?.isWide} canPrint={isSummary || people.length > 0} onClose={onClose}>
+      {sheet && <Summary view={view} sheet={sheet} />}
       {people.map((p) => (
         <Payslip key={p.memberId} view={view} person={p} />
       ))}
@@ -102,8 +104,6 @@ export function PrintShell(props: { title: string; isWide?: boolean; canPrint: b
 export const Paper = ({ wide, children }: { wide?: boolean; children: React.ReactNode }) => (
   <section className={cn('paper mx-auto w-full p-5 shadow sm:p-10', wide ? 'max-w-[297mm]' : 'max-w-[210mm]')}>{children}</section>
 )
-
-const usesPremiums = (view: PayPeriodView) => view.people.some((p) => p.premiums?.length)
 
 /** Under a line of overtime, holidays, leave or lateness: days, hours and percentage. */
 const premiumNote = (i: PremiumItem) =>
@@ -244,9 +244,9 @@ function Payslip({ view, person: p }: { view: PayPeriodView; person: PayLine }) 
 }
 
 export const Signatures = ({ names }: { names: string[] }) => (
-  <div className="keep mt-12 grid grid-cols-2 gap-10">
+  <div className="keep mt-10 grid grid-cols-2 gap-10">
     {names.map((n) => (
-      <div key={n} className="flex justify-between gap-4 border-t pt-1 text-[11px]">
+      <div key={n} className="flex justify-between gap-4 border-t pt-1 text-xs">
         <span>{n}</span>
         <span className="pr-10">Date</span>
       </div>
@@ -254,172 +254,186 @@ export const Signatures = ({ names }: { names: string[] }) => (
   </div>
 )
 
-/** Under a person on the sheet: every line that makes their pay differ from the rate, with its small note. */
-function linesUnder(p: PayLine): { key: string; name: string; amount: string; note: string | null }[] {
-  return [
-    ...(p.missed?.centavos
-      ? [{ key: 'missed', name: 'Days without taps', amount: money(-p.missed.centavos), note: daysText(p.missed.days) }]
-      : []),
-    ...(p.premiums ?? []).map((i) => ({ key: i.key, name: i.name, amount: i.missing ? '—' : money(signed(i)), note: premiumNote(i) })),
-    ...p.items.filter(says).map((i) => ({
-      key: i.benefitId,
-      name: i.name,
-      amount: i.employeeCentavos === null ? '—' : money(i.direction === 'TAKE' ? -i.employeeCentavos || 0 : i.employeeCentavos),
-      note: i.employeeCentavos === null ? 'not known yet' : i.typed?.employee ? 'Typed by hand' : null,
-    })),
-  ]
-}
-
-type Money = Pick<PayLine, 'grossCentavos' | 'additionsCentavos' | 'deductionsCentavos' | 'netCentavos' | 'employerCentavos'>
 export const TH = 'border-b py-1 pl-2 text-right font-bold first:pl-0 first:text-left'
 export const TD = 'whitespace-nowrap py-1 pl-2 text-right align-top tabular-nums first:whitespace-normal first:pl-0 first:text-left'
 
-function Summary({ view }: { view: PayPeriodView }) {
-  const { people, totals, hasFinalPay } = view
-  const isWide = usesPremiums(view)
-  const cells = (p: Money) =>
-    (hasFinalPay
-      ? [p.grossCentavos, p.additionsCentavos, p.deductionsCentavos, p.netCentavos, p.employerCentavos]
-      : [p.grossCentavos]
-    ).map((centavos, i) => (
-      <td key={i} className={TD}>
-        {centavos === null ? '—' : money(centavos)}
-      </td>
-    ))
-  /** Pay by the rate, what was taken off for days without taps, and overtime, holidays, leave and lateness. */
-  const partsOf = (p: PayLine) => [
-    p.basicCentavos,
-    (p.premiums ?? []).reduce((sum, i) => sum + signed(i), 0) - (p.missed?.centavos ?? 0),
-  ]
-  const parts = (list: PayLine[]) =>
-    isWide &&
-    [0, 1].map((n) => {
-      const known = list.map((p) => partsOf(p)[n]).filter((c) => c !== null)
-      return (
-        <td key={n} className={TD}>
-          {known.length ? money(known.reduce((sum, c) => sum + c, 0)) : '—'}
-        </td>
-      )
-    })
-  const kinds = new Map<string, { name: string; people: number; minutes: number; centavos: number; unknown: number }>()
-  for (const p of people)
-    for (const [n, i] of (p.premiums ?? []).entries()) {
-      const k = kinds.get(i.kind) ?? { name: i.name, people: 0, minutes: 0, centavos: 0, unknown: 0 }
-      if (p.premiums!.findIndex((x) => x.kind === i.kind) === n) k.people++
-      k.minutes += i.minutes
-      k.centavos += signed(i)
-      k.unknown += i.missing ? 1 : 0
-      kinds.set(i.kind, k)
-    }
-  const benefits = new Map<string, { name: string; isAdded: boolean; employee: number; employer: number; unknown: number }>()
-  for (const i of people.flatMap((p) => p.items).filter(says)) {
-    const b = benefits.get(i.benefitId) ?? { name: i.name, isAdded: i.direction === 'ADD', employee: 0, employer: 0, unknown: 0 }
-    b.employee += i.employeeCentavos ?? 0
-    b.employer += i.employerCentavos ?? 0
-    b.unknown += i.missing.length ? 1 : 0
-    benefits.set(i.benefitId, b)
-  }
-  const head = (names: string[]) => (
-    <thead>
-      <tr>
-        {names.map((h) => (
-          <th key={h} className={TH}>
-            {h}
-          </th>
-        ))}
-      </tr>
-    </thead>
-  )
+const GROUPS = { EARNED: 'Earned', TAKEN: 'Taken off' }
+/** The line between what is earned, what is taken off, and the net pay. */
+const EDGE = 'border-l pl-1.5'
+const HEAD = 'border-b-2 px-1 pb-1 align-bottom font-bold leading-tight'
+const CELL = 'whitespace-nowrap px-1 py-1 text-right align-top tabular-nums'
+
+/** An amount, a quiet dash for nothing, and in words what someone still has to type. */
+function Amount({ cell }: { cell: Cell }) {
+  if (cell.unknown && !cell.centavos) return <b>to type</b>
+  if (!cell.centavos) return <span className="quiet">–</span>
   return (
-    <Paper wide={isWide}>
-      <Heading view={view} title="Staff pay, summary" />
+    <>
+      {plain(cell.centavos)}
+      {cell.unknown > 0 && <b className="block">+ {cell.unknown} to type</b>}
+    </>
+  )
+}
+
+/** The payroll register: one line for each person, one column for each thing, and room to sign. */
+function Summary({ view, sheet }: { view: PayPeriodView; sheet: PaySheet }) {
+  const { people, totals, hasFinalPay } = view
+  const { columns, widths, others, employer } = sheet
+  const isStart = (i: number) => i > 0 && columns[i].group !== columns[i - 1].group
+  const groups = (['EARNED', 'TAKEN'] as const).map((g) => ({ name: GROUPS[g], span: columns.filter((c) => c.group === g).length })).filter((g) => g.span)
+  const hasUnknown = [...columns.flatMap((c) => people.map(c.of)), ...employer.map((e) => e.cell)].some((c) => c.unknown)
+  const width = widths.name + widths.columns.reduce((n, w) => n + w, 0) + widths.net + widths.signature
+  const payOf = (p: PayLine, c: SheetColumn) => {
+    const hasNoPay = c.key === 'pay' && (hasFinalPay ? p.basicCentavos : p.grossCentavos) === null
+    return (
+      <>
+        {hasNoPay ? <b>no rate</b> : <Amount cell={c.of(p)} />}
+        {c.key === 'pay' && !hasNoPay && p.daysWithoutRate > 0 && <b className="block whitespace-normal">{count(p.daysWithoutRate, 'day')} no rate</b>}
+      </>
+    )
+  }
+  return (
+    <Paper wide={sheet.isWide}>
+      <Heading view={view} title="Payroll sheet" />
       <div className="overflow-x-auto print:overflow-visible">
-        <table className="w-full border-collapse text-[11px]">
-          {head(['Name', 'Days', 'Hours', ...(hasFinalPay ? [...(isWide ? ['Pay', 'Overtime, leave, late'] : []), 'Gross', 'Added', 'Taken', 'Net pay', 'Employer share'] : ['Estimated gross'])])}
-          {people.map((p) => {
-            const lines = isWide ? linesUnder(p) : []
-            return (
-              <tbody key={p.memberId} className="one">
-                <tr className={lines.length ? '' : 'border-b'}>
-                  <td className={TD}>
-                    <span className={isWide ? 'font-bold' : undefined}>{p.name}</span>
-                    {p.employeeCode && <span className={cn('quiet', isWide && 'whitespace-nowrap')}> {p.employeeCode}</span>}
-                  </td>
-                  <td className={TD}>{p.daysWorked}</td>
-                  <td className={TD}>{duration(p.paidSeconds)}</td>
-                  {parts([p])}
-                  {cells(p)}
-                </tr>
-                {lines.length > 0 && (
-                  <tr className="border-b">
-                    <td colSpan={10} className="quiet pb-1.5 pl-3 text-[10px] leading-snug">
-                      {lines.map((l) => (
-                        <span key={l.key} className="mr-4 inline-block">
-                          {l.name} <b className="tabular-nums">{l.amount}</b>
-                          {l.note && ` (${l.note})`}
-                        </span>
-                      ))}
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            )
-          })}
+        <table className="w-full table-fixed border-collapse text-xs" style={{ minWidth: width }}>
+          <colgroup>
+            <col style={{ width: widths.name }} />
+            {columns.map((c, i) => (
+              <col key={c.key} style={{ width: widths.columns[i] }} />
+            ))}
+            {hasFinalPay && <col style={{ width: widths.net }} />}
+            <col />
+          </colgroup>
+          <thead>
+            {hasFinalPay && (
+              <tr>
+                <td />
+                {groups.map((g, i) => (
+                  <th key={g.name} scope="colgroup" colSpan={g.span} className={cn('px-1 pb-1 text-left text-[13px] font-bold', i > 0 && EDGE)}>
+                    {g.name}
+                  </th>
+                ))}
+                <td className={EDGE} />
+                <td className="border-l" />
+              </tr>
+            )}
+            <tr>
+              <th scope="col" className={cn(HEAD, 'pl-0 text-left')}>
+                Name
+              </th>
+              {columns.map((c, i) => (
+                <th key={c.key} scope="col" className={cn(HEAD, 'break-words text-right', isStart(i) && EDGE)}>
+                  {c.label}
+                </th>
+              ))}
+              {hasFinalPay && (
+                <th scope="col" className={cn(HEAD, EDGE, 'text-right text-[13px]')}>
+                  Net pay
+                </th>
+              )}
+              <th scope="col" className={cn(HEAD, 'border-l pl-2 text-left')}>
+                Signature
+              </th>
+            </tr>
+          </thead>
           <tbody>
-            <tr className="border-b-2 font-bold">
-              <td className={TD}>Everyone ({people.length})</td>
-              <td className={TD}>{totals.daysWorked}</td>
-              <td className={TD}>{duration(totals.paidSeconds)}</td>
-              {parts(people)}
-              {cells(totals)}
+            {people.map((p) => (
+              <tr key={p.memberId} className="soft border-b">
+                <td className="break-words py-1 pr-1 align-top">
+                  <span className="font-bold">{p.name}</span>
+                  <span className="quiet block">
+                    {aboutTime(p)}
+                  </span>
+                </td>
+                {columns.map((c, i) => (
+                  <td key={c.key} className={cn(CELL, isStart(i) && EDGE, c.isTotal && 'font-bold')}>
+                    {payOf(p, c)}
+                  </td>
+                ))}
+                {hasFinalPay && (
+                  <td className={cn(CELL, EDGE, 'text-[13px] font-bold')}>{p.netCentavos === null ? 'not known' : plain(p.netCentavos)}</td>
+                )}
+                <td className="border-l" />
+              </tr>
+            ))}
+            <tr className="border-y-2 font-bold">
+              <td className="py-1 pr-1 align-top">
+                Everyone ({people.length})
+                <span className="quiet block font-normal">{aboutTime(totals)}</span>
+              </td>
+              {columns.map((c, i) => (
+                <td key={c.key} className={cn(CELL, isStart(i) && EDGE)}>
+                  <Amount cell={addUp(people.map(c.of))} />
+                </td>
+              ))}
+              {hasFinalPay && <td className={cn(CELL, EDGE, 'text-[13px]')}>{plain(totals.netCentavos)}</td>}
+              <td className="border-l" />
             </tr>
           </tbody>
         </table>
       </div>
-      <div className={isWide ? 'mt-6 flex flex-wrap items-start gap-x-10 [&>table]:mt-0' : 'contents'}>
-        {kinds.size > 0 && (
-          <table className="keep w-full max-w-md border-collapse text-[11px]">
-            {head(['Overtime, holidays, leave and lateness', 'People', 'Hours', 'Amount'])}
-            <tbody>
-              {[...kinds].map(([kind, k]) => (
-                <tr key={kind} className="border-b">
-                  <td className={TD}>
-                    {k.name}
-                    {k.unknown > 0 && <span className="quiet block">{k.unknown} not known yet</span>}
-                  </td>
-                  <td className={TD}>{k.people}</td>
-                  <td className={TD}>{k.minutes ? duration(k.minutes * 60) : ''}</td>
-                  <td className={TD}>{money(k.centavos)}</td>
+      {/* Never the lines to sign alone on a page */}
+      <div className="keep">
+        <div className="mt-4 flex flex-wrap items-start justify-between gap-x-10 gap-y-4 text-xs">
+          {employer.length > 0 && (
+            <table className="border-collapse">
+              <thead>
+                <tr>
+                  <th colSpan={2} className="border-b pb-1 text-left font-bold">
+                    The office also pays
+                    <span className="quiet block font-normal">On top of the pay, not taken from anyone</span>
+                  </th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
-        {benefits.size > 0 && (
-          <table className="keep mt-6 w-full max-w-md border-collapse text-[11px]">
-            {head(['Benefits and deductions', 'Employees', 'Employer', 'Together'])}
-            <tbody>
-              {[...benefits].map(([id, b]) => (
-                <tr key={id} className="border-b">
-                  <td className={TD}>
-                    {b.name}
-                    {b.isAdded && ' (added)'}
-                    {b.unknown > 0 && <span className="quiet block">Not known yet for {b.unknown}</span>}
-                  </td>
-                  <td className={TD}>{money(b.employee)}</td>
-                  <td className={TD}>{money(b.employer)}</td>
-                  <td className={TD}>{money(b.employee + b.employer)}</td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        )}
+              </thead>
+              <tbody>
+                {employer.map((e) => (
+                  <tr key={e.name} className="soft border-b">
+                    <td className="py-0.5 pr-8">{e.name}</td>
+                    <td className="whitespace-nowrap py-0.5 text-right tabular-nums">
+                      <Amount cell={e.cell} />
+                    </td>
+                  </tr>
+                ))}
+                {employer.length > 1 && (
+                  <tr className="font-bold">
+                    <td className="py-0.5 pr-8">Total</td>
+                    <td className="whitespace-nowrap py-0.5 text-right tabular-nums">
+                      <Amount cell={addUp(employer.map((e) => e.cell))} />
+                    </td>
+                  </tr>
+                )}
+              </tbody>
+            </table>
+          )}
+          <div className="min-w-64 max-w-xl flex-1 space-y-1">
+            {others.map((o) => (
+              <p key={o.group}>
+                <b>Other, {GROUPS[o.group].toLowerCase()}:</b>{' '}
+                {o.items
+                  .map((i) => `${i.name} ${[i.cell.centavos && plain(i.cell.centavos), i.cell.unknown && `${i.cell.unknown} to type`].filter(Boolean).join(' + ')} (${count(i.people, 'person', 'people')})`)
+                  .join(', ')}
+                . Each person&apos;s own is on the payslip.
+              </p>
+            ))}
+            {hasUnknown && (
+              <p>
+                <b>to type:</b> the amount is not known yet, so it is not in the totals{hasFinalPay && ' or the net pay'}.
+              </p>
+            )}
+            <p className="quiet">
+              Amounts are in pesos.
+              {columns.some((c) => c.group === 'TAKEN') && ' Net pay is what is earned, less what is taken off.'}
+              {!hasFinalPay && ' Before deductions.'}
+            </p>
+            <p className="quiet">
+              {hasFinalPay && `${view.notIncluded} `}
+              {PREPARED}
+            </p>
+          </div>
+        </div>
+        <Signatures names={['Prepared by', 'Checked by']} />
       </div>
-      <p className="quiet mt-4 text-[11px]">
-        {hasFinalPay && `Net pay. ${view.notIncluded} `}
-        {PREPARED}
-      </p>
-      <Signatures names={['Prepared by', 'Checked by']} />
     </Paper>
   )
 }
