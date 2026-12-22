@@ -41,12 +41,17 @@ This account is shared with our other product, and the same person can be a cont
 - Never change the other product's fields, tags or workflows.
 - Never overwrite a contact's first or last name. Use `contact.ownerName` from the event in the email.
 
+**The workflow already exists**, as a draft named `Tap1k — Billing emails` in the folder Tap1k. All five emails were
+tested end to end on December 22, 2026. Don't build a second one. Left to do: set the sender, publish, then set
+`BILLING_EVENTS_URL`. The steps below are for building it again from nothing.
+
 Steps:
 
 1. **Automation, Workflows, Create Workflow, Start from scratch.** Name it `Tap1k billing emails`.
 2. **Add trigger, Inbound Webhook.** Copy its address.
 3. Send the samples to that address (see below), then pick one as the **mapping reference** in the trigger and
-   save. Every event has the same fields, so one sample is enough.
+   save. Every event has the same fields, so one sample is enough. This only fills the field picker: with the
+   fields typed in by hand, as `{{inboundWebhookRequest.data.payUrl}}`, the emails work without it.
 4. **Add action, Create Contact** (it finds the contact again by email). Map only:
    - Email: `contact.email`
    - `Tap1k Place`: `contact.placeName`
@@ -59,7 +64,8 @@ Steps:
    `tap1k.taps.stopping`. Everything else ends there.
 6. In each branch **add action, Send Email.** Put in the fields with the picker, from the Inbound Webhook
    trigger. For a button, use `data.payUrl` as its link: it is never empty.
-7. In the workflow's settings, **allow re-entry**, or each person gets only one email ever.
+7. In the workflow's settings, **allow re-entry**, or each person gets only one email ever. Set the **sender name
+   and address** there too. The address must be on a domain that is verified in GoHighLevel.
 8. **Save and Publish.** Then set `BILLING_EVENTS_URL` on the server.
 
 Billing emails are not marketing, so don't put them behind a marketing opt-in.
@@ -100,6 +106,9 @@ picture in samples don't lead anywhere real.
 
 - Who gets them: the first owner added to the place. An owner with no email gets nothing.
 - Free and demo places send nothing.
+- GoHighLevel adds an unsubscribe link to these emails. An owner who uses it may stop getting them.
+- While the workflow is a draft, its address still answers 200, but nothing runs and no email goes out. So the
+  server would count those events as sent: publish first, then set `BILLING_EVENTS_URL`.
 - If GoHighLevel doesn't answer, Tap1k tries again after 1, 5 and 15 minutes, then 1, 3, 6, 12 and 24 hours,
   and then gives up. The tries need the server to be awake. Billing itself never waits for any of this.
 - A waiting "invoice" email is dropped if the invoice was paid or cancelled in the meantime.
