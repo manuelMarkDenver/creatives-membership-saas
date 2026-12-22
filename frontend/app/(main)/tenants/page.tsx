@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { LogIn, MoreVertical, Pencil, Plus, Receipt } from 'lucide-react'
+import { Eye, LogIn, MoreVertical, Pencil, Plus, Receipt } from 'lucide-react'
 import { SuperOnly } from '@/components/admin/super-only'
 import { BillingPill } from '@/components/billing/billing-pill'
 import { PaymentProblems } from '@/components/billing/payment-problems'
@@ -15,6 +15,7 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { Input } from '@/components/ui/input'
 import { useBillingList } from '@/lib/hooks/use-billing'
 import { useTenants } from '@/lib/hooks/use-tenants'
+import { useViewAsOwner } from '@/lib/hooks/use-view-as'
 import { useTenantContext } from '@/lib/providers/tenant-context'
 import { manilaDate } from '@/lib/utils/manila-day'
 import type { Tenant } from '@/types'
@@ -34,6 +35,7 @@ function Places() {
   const { data: billing } = useBillingList()
   const [search, setSearch] = useState('')
   const [adding, setAdding] = useState(false)
+  const viewAs = useViewAsOwner()
 
   const places = (data ?? []) as Tenant[]
   const typed = search.trim().toLowerCase()
@@ -97,6 +99,10 @@ function Places() {
                     <DropdownMenuItem onSelect={() => open(place)}>
                       <LogIn />
                       Open {place.placeConfig?.words.people.toLowerCase() ?? 'people'}
+                    </DropdownMenuItem>
+                    <DropdownMenuItem disabled={viewAs.isPending} onSelect={() => viewAs.mutate(place)}>
+                      <Eye />
+                      View as owner
                     </DropdownMenuItem>
                     <DropdownMenuItem onSelect={() => router.push(`/tenants/${place.id}`)}>
                       <Pencil />

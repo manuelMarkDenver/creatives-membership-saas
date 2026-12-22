@@ -107,6 +107,13 @@ apiClient.interceptors.response.use(
       return Promise.reject(new Error('Network error - unable to reach server. Please check your connection.'))
     }
 
+    // Viewing a place as its owner: what the session may not do is not a reason to sign out
+    const code = error.response.data?.code
+    if (code === 'VIEW_ONLY' || code === 'VIEW_AS_BLOCKED') {
+      error.message = error.response.data.message
+      return Promise.reject(error)
+    }
+
     // A wrong password is not an ended session: say what the server said and stay here
     if (error.response?.status === 401 && /\/auth\/(login|change-password)$/.test(error.config?.url || '')) {
       return Promise.reject(new Error(error.response.data?.message || 'Wrong email or password'))

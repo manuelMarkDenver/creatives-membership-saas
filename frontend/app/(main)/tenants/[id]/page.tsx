@@ -1,8 +1,8 @@
 'use client'
 
-import { useState } from 'react'
+import { Suspense, useState } from 'react'
 import Link from 'next/link'
-import { useParams, useRouter } from 'next/navigation'
+import { useParams, useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
 import { PlaceTypeFields } from '@/components/admin/place-type-fields'
@@ -27,6 +27,7 @@ import {
   useUpdateTenant,
   useUpdateTenantOwner,
 } from '@/lib/hooks/use-tenants'
+import { useViewAsOwner } from '@/lib/hooks/use-view-as'
 import { useTenantContext } from '@/lib/providers/tenant-context'
 import type { PlaceFeatures } from '@/lib/place-types'
 import type { Tenant } from '@/types'
@@ -43,13 +44,17 @@ type Place = Tenant & {
 export default function PlacePage() {
   return (
     <SuperOnly>
-      <PlaceDetails />
+      <Suspense>
+        <PlaceDetails />
+      </Suspense>
     </SuperOnly>
   )
 }
 
 function PlaceDetails() {
   const { id } = useParams<{ id: string }>()
+  const viewingEnded = useSearchParams()?.get('viewing') === 'ended'
+  const viewAs = useViewAsOwner()
   const router = useRouter()
   const { setCurrentTenant } = useTenantContext()
   const { data, isLoading, isError } = useTenants()
@@ -79,6 +84,9 @@ function PlaceDetails() {
             <Button variant="outline" asChild>
               <Link href={`/billing?tenantId=${place.id}`}>Billing</Link>
             </Button>
+            <Button variant="outline" disabled={viewAs.isPending} onClick={() => viewAs.mutate(place)}>
+              {viewAs.isPending ? 'Opening...' : 'View as owner'}
+            </Button>
             <Button
               onClick={() => {
                 setCurrentTenant(place)
@@ -90,6 +98,11 @@ function PlaceDetails() {
           </div>
         }
       />
+      {viewingEnded && (
+        <p role="status" className="rounded-xl border bg-card px-4 py-3 text-sm">
+          Viewing as owner ended. It stops after 15 minutes without activity.
+        </p>
+      )}
       <Details place={place} />
       <Kind place={place} />
       <Owner place={place} />

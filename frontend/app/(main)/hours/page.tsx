@@ -11,6 +11,7 @@ import { Badge } from '@/components/ui/badge'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { hoursApi, HoursRow } from '@/lib/api/hours'
 import { activitiesApi } from '@/lib/api/activities'
+import { usePlaceConfig } from '@/lib/place-types'
 import { cn } from '@/lib/utils'
 import { CorrectionDialog, EditSpec, HistoryDialog } from './corrections'
 
@@ -66,6 +67,13 @@ function csvCell(value: string | number): string {
 }
 
 export default function HoursPage() {
+  const { tenantId } = usePlaceConfig()
+  // A super admin picks the place in the menu. The filters belong to one place, so they start over.
+  if (!tenantId) return <p className="text-muted-foreground">Pick a place first.</p>
+  return <Hours key={tenantId} tenantId={tenantId} />
+}
+
+function Hours({ tenantId }: { tenantId: string }) {
   const [range, setRange] = useState(() => lastSevenDays(DEFAULT_TIMEZONE))
   const [branchFilter, setBranchFilter] = useState('all')
   const [personFilter, setPersonFilter] = useState('all')
@@ -75,7 +83,7 @@ export default function HoursPage() {
   const [historyRow, setHistoryRow] = useState<HoursRow | null>(null)
 
   const { data, isLoading, isError, error } = useQuery({
-    queryKey: ['hours', range.from, range.to, branchFilter, personFilter],
+    queryKey: ['hours', tenantId, range.from, range.to, branchFilter, personFilter],
     queryFn: () =>
       hoursApi.get({
         from: range.from,
@@ -89,7 +97,7 @@ export default function HoursPage() {
 
   // Activities that can be added in a correction (custom, not removed).
   const { data: activityList } = useQuery({
-    queryKey: ['activities'],
+    queryKey: ['activities', tenantId],
     queryFn: activitiesApi.list,
     refetchOnWindowFocus: false,
   })

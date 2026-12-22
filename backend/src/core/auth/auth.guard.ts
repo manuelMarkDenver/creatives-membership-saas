@@ -8,7 +8,13 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuthenticatedUser } from '../guard/rbac.guard';
 import { Role } from '@prisma/client';
 import { hasAuthBypassHeader, isAuthBypassAllowed } from './auth-bypass';
-import { LoginTokenClaims, verifyLoginToken } from './auth-tokens';
+import {
+  LoginTokenClaims,
+  readViewAsToken,
+  verifyLoginToken,
+  ViewAsTokenClaims,
+} from './auth-tokens';
+import { assertViewAsMay, viewAsEnded } from '../view-as/view-as';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
@@ -103,8 +109,10 @@ export class AuthGuard implements CanActivate {
     }
 
     let claims: LoginTokenClaims;
+    let viewAs: ViewAsTokenClaims | null = null;
     try {
-      claims = verifyLoginToken(token);
+      viewAs = readViewAsToken(token);
+      claims = viewAs ?? verifyLoginToken(token);
     } catch {
       throw new UnauthorizedException('Authentication failed');
     }
@@ -127,6 +135,16 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException('Authentication failed');
     }
 
+    if (viewAs) {
+      request.user = await this.ownerForViewAs(
+        context,
+        request.method,
+        viewAs,
+        targetUser.role,
+      );
+      return true;
+    }
+
     const authenticatedUser: AuthenticatedUser = {
       id: targetUser.id,
       email: targetUser.email,
@@ -143,6 +161,43 @@ export class AuthGuard implements CanActivate {
 
     request.user = authenticatedUser;
     return true;
+  }
+
+  /**
+   * A super admin viewing a place: the place's owner to every check that follows, with the admin's
+   * own id, so what they change is under their name. The session is read on every request.
+   */
+  private async ownerForViewAs(
+    context: ExecutionContext,
+    method: string,
+    claims: ViewAsTokenClaims,
+    role: Role | null,
+  ): Promise<AuthenticatedUser> {
+    const session = await this.prisma.viewAsSession.findUnique({
+      where: { id: claims.sessionId },
+    });
+    if (
+      role !== Role.SUPER_ADMIN ||
+      !session ||
+      session.adminUserId !== claims.userId ||
+      session.endedAt ||
+      session.expiresAt <= new Date()
+    ) {
+      throw viewAsEnded();
+    }
+    assertViewAsMay(context, method, session.mode);
+    return {
+      id: claims.userId,
+      email: claims.email,
+      role: Role.OWNER,
+      tenantId: session.tenantId,
+      branchAccess: [],
+      viewAs: {
+        sessionId: session.id,
+        mode: session.mode,
+        expiresAt: session.expiresAt,
+      },
+    };
   }
 
   private extractTokenFromHeader(request: any): string | undefined {

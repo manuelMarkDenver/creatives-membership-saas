@@ -17,6 +17,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import ChangePasswordModal from '@/components/modals/change-password-modal'
 import { authManager } from '@/lib/auth/auth-utils'
+import { getViewAs } from '@/lib/auth/view-as'
 import { cn } from '@/lib/utils'
 import type { User } from '@/types'
 
@@ -74,10 +75,12 @@ export function AccountMenu({ profile, compact = false }: { profile: User; compa
               </Link>
             </DropdownMenuItem>
           )}
-          <DropdownMenuItem onSelect={() => setPasswordOpen(true)}>
-            <KeyRound />
-            Change password
-          </DropdownMenuItem>
+          {!getViewAs() && (
+            <DropdownMenuItem onSelect={() => setPasswordOpen(true)}>
+              <KeyRound />
+              Change password
+            </DropdownMenuItem>
+          )}
           <DropdownMenuSeparator />
           <DropdownMenuRadioGroup value={theme} onValueChange={setTheme}>
             <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>

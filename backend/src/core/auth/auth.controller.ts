@@ -17,6 +17,7 @@ import { SupabaseService } from '../supabase/supabase.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from './auth.service';
 import { AuthEventsService } from './auth-events.service';
+import { ReadOnlyInViewAs } from '../view-as/view-as';
 import { AuthGuard } from './auth.guard';
 import { RegisterTenantDto } from './dto/register-tenant.dto';
 import { SetInitialPasswordDto } from './dto/set-initial-password.dto';
@@ -339,7 +340,16 @@ export class AuthController {
     let effectiveTenantId = user.tenantId;
     let effectiveTenant = user.tenant;
 
-    if (user.role === 'SUPER_ADMIN') {
+    let role = user.role;
+
+    if (authenticatedUser.viewAs) {
+      // Viewing a place as its owner
+      role = authenticatedUser.role;
+      effectiveTenantId = authenticatedUser.tenantId;
+      effectiveTenant = await this.prisma.tenant.findUnique({
+        where: { id: authenticatedUser.tenantId },
+      });
+    } else if (user.role === 'SUPER_ADMIN') {
       // Super Admins should always have null tenantId for global access
       effectiveTenantId = null;
       effectiveTenant = null;
@@ -354,7 +364,7 @@ export class AuthController {
           `${user.firstName || ''} ${user.lastName || ''}`.trim() || user.email,
         firstName: user.firstName,
         lastName: user.lastName,
-        role: user.role, // Return platform role
+        role, // Return platform role
         authProvider: user.authProvider, // Include auth provider for onboarding logic
         tenantId: effectiveTenantId,
         tenant: effectiveTenant,
@@ -372,6 +382,7 @@ export class AuthController {
    * POST /auth/change-password
    */
   @Post('change-password')
+  @ReadOnlyInViewAs()
   @UseGuards(AuthGuard)
   async changePassword(
     @Req() request: Request,
@@ -472,6 +483,7 @@ export class AuthController {
    * POST /auth/set-google-password
    */
   @Post('set-google-password')
+  @ReadOnlyInViewAs()
   @UseGuards(AuthGuard)
   async setGoogleUserPassword(
     @Req() request: Request,

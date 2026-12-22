@@ -9,6 +9,7 @@ import {
 import { Reflector } from '@nestjs/core';
 import { PrismaService } from '../prisma/prisma.service';
 import { Role, AccessLevel, BusinessCategory } from '@prisma/client';
+import type { ViewAs } from '../view-as/view-as';
 
 // Decorators for RBAC
 export const RequiredRoles = (...roles: Role[]) => SetMetadata('roles', roles);
@@ -30,6 +31,8 @@ export interface AuthenticatedUser {
     permissions?: Record<string, boolean>;
     isPrimary: boolean;
   }[];
+  /** Set while a super admin views this place as its owner. */
+  viewAs?: ViewAs;
 }
 
 @Injectable()
@@ -69,7 +72,11 @@ export class RBACGuard implements CanActivate {
       request.headers?.['x-branch-id'];
 
     // Load user's full RBAC info if not already loaded
-    if (!user.branchAccess || user.branchAccess.length === 0) {
+    // (not while viewing as a place: the admin's own record would undo it)
+    if (
+      !user.viewAs &&
+      (!user.branchAccess || user.branchAccess.length === 0)
+    ) {
       await this.loadUserRBACInfo(user);
     }
 

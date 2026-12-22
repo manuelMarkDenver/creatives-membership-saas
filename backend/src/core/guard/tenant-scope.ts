@@ -1,4 +1,4 @@
-import { NotFoundException } from '@nestjs/common';
+import { BadRequestException, NotFoundException } from '@nestjs/common';
 import { Role } from '@prisma/client';
 
 /** The signed-in user, as far as tenant checks need to know them. */
@@ -20,4 +20,18 @@ export function assertSameTenant(
   if (!caller?.tenantId || recordTenantId !== caller.tenantId) {
     throw new NotFoundException(notFoundMessage);
   }
+}
+
+/**
+ * The place a request is about: the caller's own, always. A super admin has none of their own and
+ * works on the one picked in the menu (x-tenant-id).
+ */
+export function placeOf(
+  caller: TenantCaller,
+  pickedPlace: string | undefined,
+): string {
+  const place =
+    caller.role === Role.SUPER_ADMIN ? pickedPlace : caller.tenantId;
+  if (!place) throw new BadRequestException('Pick a place first');
+  return place;
 }

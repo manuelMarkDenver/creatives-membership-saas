@@ -1,5 +1,6 @@
 // Authentication utilities for session management and validation
 import { devAuth } from './dev-auth'
+import { forgetViewAs, getViewAs, isLeavingViewAs, leaveViewAs } from './view-as'
 
 // Utility to safely serialize objects
 function safeStringify(obj: any): string {
@@ -348,6 +349,18 @@ export class AuthManager {
    */
   async logout(redirectToLogin = true): Promise<void> {
     if (typeof window === 'undefined') return
+    // Already on the way back to the admin's own sign-in, which must stay
+    if (isLeavingViewAs()) return
+
+    // Logging out while viewing a place ends that too
+    if (getViewAs()) {
+      void fetch(`${API_URL}/admin/view-as/end`, {
+        method: 'POST',
+        keepalive: true,
+        headers: { Authorization: `Bearer ${this.getAuthToken()}` },
+      }).catch(() => {})
+      forgetViewAs()
+    }
 
     // Get user data BEFORE clearing localStorage for logout event logging
     const user = this.getCurrentUser()
@@ -390,6 +403,8 @@ export class AuthManager {
    */
   handleAuthFailure(reason: string): void {
     console.warn(`Authentication failure: ${reason}`)
+    // The viewed place's session ended, not the admin's own
+    if (leaveViewAs(true)) return
     this.logout()
   }
   
@@ -398,6 +413,7 @@ export class AuthManager {
    */
   handleTenantFailure(): void {
     console.warn('Tenant validation failed - organization may no longer exist')
+    if (leaveViewAs(true)) return
     this.logout()
   }
   

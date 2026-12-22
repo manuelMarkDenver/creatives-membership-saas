@@ -5,6 +5,7 @@ import {
   Clock,
   CreditCard,
   Home,
+  ListChecks,
   MapPin,
   Monitor,
   Receipt,
@@ -39,6 +40,12 @@ const OVERVIEW: NavigationItem = { name: 'Overview', href: '/dashboard', icon: H
 const PEOPLE: NavigationItem = { name: 'People', href: '/members', icon: Users, peopleWord: true }
 const WALK_INS: NavigationItem = { name: 'Walk-ins', href: '/daily', icon: CalendarDays, feature: 'walkIns' }
 const HOURS: NavigationItem = { name: 'Hours', href: '/hours', icon: Clock, feature: 'hours' }
+const ACTIVITIES: NavigationItem = {
+  name: 'Activities',
+  href: '/settings/activities',
+  icon: ListChecks,
+  feature: 'activities',
+}
 const PLANS: NavigationItem = {
   name: 'Plans',
   href: '/membership-plans',
@@ -89,7 +96,7 @@ function groupsFor(role: Role, placeName?: string): NavigationGroup[] {
       return [
         { title: 'All places', items: ALL_PLACES },
         // The rest works on one place, so it needs one to be picked.
-        ...(placeName ? [{ title: placeName, items: [PEOPLE, BRANCHES, BILLING] }] : []),
+        ...(placeName ? [{ title: placeName, items: [PEOPLE, HOURS, ACTIVITIES, BRANCHES, BILLING] }] : []),
       ]
     case 'OWNER':
     case 'MANAGER':

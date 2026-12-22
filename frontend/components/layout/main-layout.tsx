@@ -21,9 +21,11 @@ import { useTenantValidation } from '@/lib/hooks/use-auth-validation'
 import { usePlaceConfig } from '@/lib/place-types'
 import { APP_NAME, APP_WORDMARK_DARK, APP_WORDMARK_LIGHT } from '@/lib/branding'
 import { cn } from '@/lib/utils'
+import { getViewAs } from '@/lib/auth/view-as'
 import { AccountMenu } from './account-menu'
 import { DemoResetButton } from './demo-reset-button'
 import TenantSwitcher from './tenant-switcher'
+import { ViewAsBanner } from './view-as-banner'
 
 interface MainLayoutProps {
   children: React.ReactNode
@@ -148,6 +150,9 @@ export default function MainLayout({ children }: MainLayoutProps) {
         <AccountMenu profile={profile} compact />
       </header>
 
+      <div className="lg:sticky lg:top-0 lg:z-30 lg:ml-64">
+        <ViewAsBanner />
+      </div>
       <div className="lg:ml-64">
         <BillingBanner enabled={profile.role !== 'SUPER_ADMIN'} />
       </div>
@@ -227,8 +232,8 @@ export default function MainLayout({ children }: MainLayoutProps) {
     </div>
   )
 
-  // First-time steps are for owners only
-  if (profile.role === 'OWNER' && profile.tenantId) {
+  // First-time steps are for owners only, not for an admin looking at the place
+  if (!getViewAs() && profile.role === 'OWNER' && profile.tenantId) {
     return <FirstSteps tenantId={profile.tenantId}>{layoutContent}</FirstSteps>
   }
 

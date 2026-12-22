@@ -1,9 +1,10 @@
-import { Body, Controller, Get, Post, Query, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, Headers, Post, Query, UseGuards } from '@nestjs/common';
 import type { User } from '@prisma/client';
 import { Role } from '@prisma/client';
 import { AuthGuard } from '../../core/auth/auth.guard';
 import { GetUser } from '../../core/auth/decorators/get-user.decorator';
 import { RBACGuard, RequiredRoles } from '../../core/guard/rbac.guard';
+import { placeOf } from '../../core/guard/tenant-scope';
 import { CreateHoursCorrectionsDto, GetHoursQueryDto } from './dto/hours.dto';
 import { HoursCorrectionsService } from './hours-corrections.service';
 import { HoursService } from './hours.service';
@@ -12,7 +13,7 @@ import { buildPresenceDashboard, presenceRange } from './presence-dashboard';
 
 /**
  * Hours per person per day, built from successful card taps (ACCESS_ALLOW).
- * Scoped to the caller's own tenant; managers only see their assigned branches.
+ * Scoped to the caller's own tenant (a super admin: the place picked in the menu); managers only see their assigned branches.
  * Corrections (add / change / cancel a tap or activity time) are made here, on the web only;
  * the tablet never edits. The original taps are never changed.
  */
@@ -26,9 +27,13 @@ export class HoursController {
 
   @Get()
   @RequiredRoles(Role.OWNER, Role.MANAGER)
-  async getHours(@Query() query: GetHoursQueryDto, @GetUser() user: User) {
+  async getHours(
+    @Query() query: GetHoursQueryDto,
+    @GetUser() user: User,
+    @Headers('x-tenant-id') picked?: string,
+  ) {
     return this.hoursService.getHours(
-      { id: user.id, role: user.role, tenantId: user.tenantId },
+      { id: user.id, role: user.role, tenantId: placeOf(user, picked) },
       query,
     );
   }
@@ -43,10 +48,11 @@ export class HoursController {
   async getDashboard(
     @Query('branchId') branchId: string | undefined,
     @GetUser() user: User,
+    @Headers('x-tenant-id') picked?: string,
   ) {
     const today = localDateOf(new Date());
     const report = await this.hoursService.getHours(
-      { id: user.id, role: user.role, tenantId: user.tenantId },
+      { id: user.id, role: user.role, tenantId: placeOf(user, picked) },
       { ...presenceRange(today), branchId },
     );
     return buildPresenceDashboard(report, today);
@@ -58,10 +64,11 @@ export class HoursController {
   async createCorrections(
     @Body() body: CreateHoursCorrectionsDto,
     @GetUser() user: User,
+    @Headers('x-tenant-id') picked?: string,
   ) {
     return {
       corrections: await this.corrections.create(
-        { id: user.id, role: user.role, tenantId: user.tenantId },
+        { id: user.id, role: user.role, tenantId: placeOf(user, picked) },
         body,
       ),
     };

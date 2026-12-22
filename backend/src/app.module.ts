@@ -24,6 +24,7 @@ import { DailyModule } from './modules/daily/daily.module';
 import { ActivitiesModule } from './modules/activities/activities.module';
 import { DemoModule } from './modules/demo/demo.module';
 import { PlaceTypesModule } from './modules/place-types/place-types.module';
+import { ViewAsModule } from './core/view-as/view-as.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { PlanEndedInterceptor } from './modules/billing/plan-ended.interceptor';
 
@@ -53,6 +54,7 @@ import { PlanEndedInterceptor } from './modules/billing/plan-ended.interceptor';
     DemoModule,
     PlaceTypesModule,
     BillingModule,
+    ViewAsModule,
   ],
   controllers: [AppController],
   providers: [

@@ -15,9 +15,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { useProfile } from '@/lib/hooks/use-gym-users'
+import { usePlaceConfig } from '@/lib/place-types'
 import { activitiesApi, Activity, isNameTaken } from '@/lib/api/activities'
-
-const QUERY_KEY = ['activities']
 
 function apiError(error: unknown, fallback: string): string {
   const message = (error as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message
@@ -25,6 +25,15 @@ function apiError(error: unknown, fallback: string): string {
 }
 
 export default function ActivitiesSettingsPage() {
+  const { tenantId } = usePlaceConfig()
+  // A super admin picks the place in the menu
+  if (!tenantId) return <p className="text-muted-foreground">Pick a place first.</p>
+  return <Activities key={tenantId} tenantId={tenantId} />
+}
+
+function Activities({ tenantId }: { tenantId: string }) {
+  const QUERY_KEY = ['activities', tenantId]
+  const isSuper = (useProfile().data?.role as string) === 'SUPER_ADMIN'
   const queryClient = useQueryClient()
   const [newName, setNewName] = useState('')
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null)
@@ -143,7 +152,7 @@ export default function ActivitiesSettingsPage() {
       <PageHeader
         title="Activities"
         about="Big buttons on the tablet for someone who is already in. One tap starts an activity, the next tap ends it."
-        back={{ name: 'Settings', href: '/settings' }}
+        back={isSuper ? { name: 'Place', href: `/tenants/${tenantId}` } : { name: 'Settings', href: '/settings' }}
       />
 
       {isLoading ? (

@@ -69,6 +69,7 @@ model Tenant {
   eventCorrections                EventCorrection[]
   billing                         TenantBilling?
   tenantInvoices                  TenantInvoice[]
+  viewAsSessions                  ViewAsSession[]
 }
 
 model Branch {
@@ -238,6 +239,7 @@ model User {
   createdActivities         Activity[]                @relation("ActivityCreatedBy")
   correctionsAbout          EventCorrection[]         @relation("EventCorrectionMember")
   correctionsMade           EventCorrection[]         @relation("EventCorrectionCreatedBy")
+  viewAsSessions            ViewAsSession[]
 }
 
 model GymUserBranch {
@@ -691,6 +693,29 @@ model AuthEvent {
   @@index([tenantId, createdAt])
   @@index([userId, createdAt])
   @@index([type])
+}
+
+enum ViewAsMode {
+  VIEW_ONLY
+  FULL
+}
+
+/// A super admin looking at a place as its owner (src/core/view-as). Starts view only; full access
+/// needs a reason. Over when endedAt is set or expiresAt (idle time) has passed.
+model ViewAsSession {
+  id          String     @id @default(uuid())
+  adminUserId String
+  tenantId    String
+  mode        ViewAsMode @default(VIEW_ONLY)
+  reason      String?
+  startedAt   DateTime   @default(now())
+  expiresAt   DateTime
+  endedAt     DateTime?
+  admin       User       @relation(fields: [adminUserId], references: [id], onDelete: Cascade)
+  tenant      Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([adminUserId, endedAt])
+  @@index([tenantId, startedAt])
 }
 
 enum BusinessCategory {

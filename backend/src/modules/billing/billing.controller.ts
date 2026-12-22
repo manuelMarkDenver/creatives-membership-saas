@@ -17,6 +17,7 @@ import { AuthGuard } from '../../core/auth/auth.guard';
 import { GetUser } from '../../core/auth/decorators/get-user.decorator';
 import { RBACGuard, RequiredRoles } from '../../core/guard/rbac.guard';
 import type { AuthenticatedUser } from '../../core/guard/rbac.guard';
+import { ReadOnlyInViewAs } from '../../core/view-as/view-as';
 import { BillingService } from './billing.service';
 import { PaymentsService } from './payments/payments.service';
 import { AddBlocksDto, NextBlocksDto, RenewalDto } from './dto/billing.dto';
@@ -28,6 +29,7 @@ const OptionalUuid = new ParseUUIDPipe({ optional: true });
  * with ?tenantId=. The x-tenant-id header is never used here.
  */
 @Controller('billing')
+@ReadOnlyInViewAs()
 @UseGuards(AuthGuard, RBACGuard)
 @RequiredRoles(Role.OWNER, Role.SUPER_ADMIN)
 export class BillingController {

@@ -3,6 +3,7 @@ import { getJwtSecret } from './jwt-secret';
 
 const ALGORITHM = 'HS256';
 const LOGIN_TYPE = 'login';
+const VIEW_AS_TYPE = 'view_as';
 const EMAIL_VERIFICATION_TYPE = 'email_verification';
 
 export const LOGIN_TOKEN_LIFETIME = '7d';
@@ -42,6 +43,42 @@ export function verifyLoginToken(token: string): LoginTokenClaims {
     throw new jwt.JsonWebTokenError('Not a login token');
   }
   return { userId: claims.userId, email: claims.email };
+}
+
+export interface ViewAsTokenClaims extends LoginTokenClaims {
+  sessionId: string;
+}
+
+/** For a super admin viewing a place as its owner. Works only while that session is open. */
+export function signViewAsToken(
+  admin: { id: string; email: string | null },
+  sessionId: string,
+): string {
+  return jwt.sign(
+    { type: VIEW_AS_TYPE, userId: admin.id, email: admin.email, sessionId },
+    getJwtSecret(),
+    { algorithm: ALGORITHM, expiresIn: '12h' },
+  );
+}
+
+/** The claims, or null when it is another kind of token. Throws when ours but no longer valid. */
+export function readViewAsToken(token: string): ViewAsTokenClaims | null {
+  const unverified = jwt.decode(token);
+  if (
+    !unverified ||
+    typeof unverified === 'string' ||
+    unverified.type !== VIEW_AS_TYPE
+  ) {
+    return null;
+  }
+  const claims = jwt.verify(token, getJwtSecret(), {
+    algorithms: [ALGORITHM],
+  }) as jwt.JwtPayload & ViewAsTokenClaims;
+  return {
+    userId: claims.userId,
+    email: claims.email,
+    sessionId: claims.sessionId,
+  };
 }
 
 export function signEmailVerificationToken(email: string): string {
