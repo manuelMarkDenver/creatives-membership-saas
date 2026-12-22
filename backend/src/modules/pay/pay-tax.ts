@@ -161,7 +161,7 @@ export function taxLine(line: PayLine, period: Period, place: TaxPlace, person: 
     asks: null,
     gap,
   };
-  const done = (centavos: number | null, note: string | null, how: string[], more: Partial<TaxDetail> = {}): TaxLine => ({
+  const done = (centavos: number | null, note: string | null, how: string[], more: Partial<TaxDetail> = {}, short = how.join('. ')): TaxLine => ({
     tax: { ...detail, ...more },
     item: {
       benefitId: TAX, name: 'Withholding tax', direction: 'TAKE', official: null, takes: 'EVERY', countsAsPay: false,
@@ -171,7 +171,7 @@ export function taxLine(line: PayLine, period: Period, place: TaxPlace, person: 
       typed: typed && { employee: true, employer: false, by: typed.by, at: typed.at },
       missing: (typed?.centavos ?? centavos) === null ? ['employee'] : [],
       note: typed ? null : note,
-      short: how.length ? how.join('. ') : null,
+      short: short || null,
       how,
       basisCentavos: detail.taxableCentavos,
       rule: rule && {
@@ -258,5 +258,9 @@ export function taxLine(line: PayLine, period: Period, place: TaxPlace, person: 
     monthsMissing: [],
     leaves,
   });
-  return done(end.differenceCentavos, end.missing, end.missing === null ? end.how : pay.how, { method: 'YEAR_END', asks: end.missing === null ? null : needsPerson });
+  if (end.missing !== null) return done(null, end.missing, pay.how, { method: 'YEAR_END', asks: needsPerson });
+  return done(
+    end.differenceCentavos, null, [...pay.how, ...end.how], { method: 'YEAR_END' },
+    `Check of the whole year: ${pesos(end.dueCentavos!)} tax on ${pesos(end.taxableCentavos!)} taxed pay, ${pesos(end.dueCentavos! - end.differenceCentavos!)} taken before`,
+  );
 }

@@ -172,7 +172,7 @@ describe('Withholding tax in Staff pay (e2e)', () => {
     expect((await p.tax(ana, DEC2)).employeeCentavos).toBeNull();
     await p.lock(DEC1);
     // 6 x 25,000 = 150,000 is under 250,000, so the 5 x 2,604.10 comes back
-    expect(await p.tax(ana, DEC2)).toMatchObject({ employeeCentavos: -13_020_50, short: expect.stringContaining('Taken too much') });
+    expect(await p.tax(ana, DEC2)).toMatchObject({ employeeCentavos: -13_020_50, short: expect.stringContaining('₱13,020.50 taken before') });
     expect(await p.line(ana, DEC2)).toMatchObject({ netCentavos: 38_020_50, tax: { method: 'YEAR_END' } });
     await p.lock(DEC2);
     const locked = await p.view(DEC2);
