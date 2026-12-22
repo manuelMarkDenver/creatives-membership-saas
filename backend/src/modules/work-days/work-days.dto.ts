@@ -1,5 +1,6 @@
+import { HolidayKind } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { IsArray, IsBoolean, IsInt, IsOptional, IsString, Length, Max, Min, ValidateIf } from 'class-validator';
+import { Equals, IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Length, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 export const Trim = () => Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value));
 /** Left out is fine, null isn't. */
@@ -60,4 +61,48 @@ export class PersonScheduleDto extends UsualDto {
   @IsOptional()
   @IsBoolean()
   followsUsual?: boolean;
+}
+
+export class HolidayDraftDto {
+  @IsInt()
+  year: number;
+
+  /** Checked day by day in holidays.ts. */
+  @IsArray()
+  days: unknown[];
+
+  /** The proclamation, by number. */
+  @Trim()
+  @IsString()
+  @Length(3, 200, { message: 'Type the name or number of the proclamation' })
+  issuance: string;
+
+  @IsString()
+  @MaxLength(1000)
+  source: string;
+}
+
+export class ConfirmHolidaysDto {
+  @IsString()
+  @IsNotEmpty()
+  seen: string;
+
+  /** Ticked: "I compared these with the proclamation". */
+  @Equals(true, { message: 'Compare the days with the proclamation first' })
+  compared: boolean;
+}
+
+export class PlaceHolidayDto {
+  @IsString()
+  date: string;
+
+  @Trim()
+  @IsString()
+  @Length(1, 100, { message: 'Type a name of at most 100 characters' })
+  name: string;
+
+  /** Left out: this day of the list doesn't count here. */
+  @Optional()
+  @IsIn(Object.values(HolidayKind))
+  kind?: HolidayKind;
 }

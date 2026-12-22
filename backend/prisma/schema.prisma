@@ -79,6 +79,7 @@ model Tenant {
   payPeriodChoices                PayPeriodChoice[]
   workSchedules                   WorkSchedule[]
   workScheduleUses                WorkScheduleUse[]
+  placeHolidays                   PlaceHoliday[]
 }
 
 model Branch {
@@ -1582,4 +1583,57 @@ model WorkScheduleUse {
   schedule      WorkSchedule? @relation(fields: [scheduleId], references: [id], onDelete: NoAction)
 
   @@index([tenantId, memberId, startsOn])
+}
+
+enum HolidayKind {
+  REGULAR
+  /// Special non-working day.
+  SPECIAL
+  /// Special working day: an ordinary day of work.
+  SPECIAL_WORKING
+}
+
+enum HolidayListStatus {
+  DRAFT
+  CONFIRMED
+}
+
+/// The holidays of one year, for every place (src/modules/work-days). Only confirmed lists count, and of
+/// several for a year the one confirmed last. The database refuses to change or delete a confirmed one.
+model HolidayList {
+  id              String            @id @default(uuid())
+  year            Int
+  status          HolidayListStatus @default(DRAFT)
+  /// [{ date, name, kind }], by date.
+  days            Json
+  /// The proclamation, by number, and where it is.
+  issuance        String
+  source          String
+  createdById     String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  confirmedById   String?
+  confirmedByName String?
+  confirmedAt     DateTime?
+
+  @@index([year, status])
+}
+
+/// A place's own change to the list: a day it adds, or one it leaves out.
+model PlaceHoliday {
+  id            String       @id @default(uuid())
+  tenantId      String
+  /// YYYY-MM-DD
+  date          String
+  name          String
+  /// Null = the place leaves out this day of the list.
+  kind          HolidayKind?
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime     @default(now())
+  removedAt     DateTime?
+  removedByName String?
+  tenant        Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, date])
 }
