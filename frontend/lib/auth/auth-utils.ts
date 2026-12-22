@@ -258,7 +258,7 @@ export class AuthManager {
       return await this.validateTokenOnly(token)
     }
     
-    // All other roles (OWNER, MANAGER, STAFF, CLIENT) need tenant validation
+    // All other roles (OWNER, MANAGER, STAFF, ACCOUNTANT, CLIENT) need tenant validation
     if (!user.tenantId) {
       return { isValid: false, reason: 'Missing tenant assignment for non-super-admin user' }
     }
@@ -327,6 +327,10 @@ export class AuthManager {
         case 'STAFF':
           // Owners/managers/staff should be able to access gym users for their tenant
           validationEndpoint = `/gym/users/tenant/${tenantId}?limit=1`
+          break
+        case 'ACCOUNTANT':
+          // Can't list people; this one also answers 404 when the place is gone
+          validationEndpoint = `/place-types/current`
           break
         case 'CLIENT':
           // Clients should be able to access their own profile

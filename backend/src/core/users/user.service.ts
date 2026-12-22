@@ -23,6 +23,7 @@ import { UpdateUserDto } from './dto/update-user.dto';
 import { Prisma, Role } from '@prisma/client';
 import { STORAGE_PROVIDER } from '../storage/storage.module';
 import { BillingService } from '../../modules/billing/billing.service';
+import { lostWith, recordLoginChange } from '../auth/login-changes';
 import { assertSameTenant, TenantCaller } from '../guard/tenant-scope';
 import {
   lockMember,
@@ -71,19 +72,29 @@ export class UsersService {
     if (!role || caller.role === Role.SUPER_ADMIN) return;
     if (
       role === Role.SUPER_ADMIN ||
-      (role === Role.OWNER && caller.role !== Role.OWNER)
+      ((role === Role.OWNER || role === Role.ACCOUNTANT) &&
+        caller.role !== Role.OWNER)
     ) {
       throw new ForbiddenException('You cannot give this role');
     }
   }
 
-  /** Nobody can change the account of someone above them: a manager can't touch the owner's. */
+  /**
+   * Nobody can change the account of someone above them: a manager can't touch the owner's, an accountant's,
+   * or one that is let into Staff pay (with a new email they could sign in as them and see pay).
+   */
   async assertCanChangeUser(id: string, caller: TenantCaller): Promise<void> {
     if (caller.role === Role.SUPER_ADMIN) return;
     const user = await this.prisma.user.findUnique({
       where: { id },
-      select: { role: true },
+      select: { role: true, canManagePay: true },
     });
+    const ownersOnly = user?.role === Role.ACCOUNTANT || user?.canManagePay;
+    if (ownersOnly && caller.role !== Role.OWNER && caller.id !== id) {
+      throw new ForbiddenException(
+        'Access denied: only the owner can change this login',
+      );
+    }
     if (
       user?.role === Role.SUPER_ADMIN ||
       (user?.role === Role.OWNER && caller.role !== Role.OWNER)
@@ -112,7 +123,11 @@ export class UsersService {
     }
   }
 
-  async createUser(data: CreateUserDto, tenantId?: string | null) {
+  async createUser(
+    data: CreateUserDto,
+    tenantId?: string | null,
+    createdBy?: string,
+  ) {
     try {
       // Validate required fields
       if (!data.firstName?.trim()) {
@@ -152,8 +167,18 @@ export class UsersService {
         businessData: data.businessData || null,
       };
 
-      const user = await this.prisma.user.create({
-        data: userData,
+      const user = await this.prisma.$transaction(async (tx) => {
+        const created = await tx.user.create({ data: userData });
+        if (created.role && created.role !== Role.CLIENT) {
+          await recordLoginChange(tx, {
+            type: 'LOGIN_ROLE',
+            tenantId: created.tenantId,
+            byUserId: createdBy,
+            loginId: created.id,
+            meta: { from: null, to: created.role },
+          });
+        }
+        return created;
       });
 
       this.logger.log(
@@ -229,7 +254,7 @@ export class UsersService {
     }
   }
 
-  async updateUser(id: string, data: UpdateUserDto) {
+  async updateUser(id: string, data: UpdateUserDto, changedBy?: string) {
     try {
       // Validate user ID format
       if (!this.isValidUUID(id)) {
@@ -307,6 +332,9 @@ export class UsersService {
       // Update user, and the gym member profile if profile fields are provided. All or nothing.
       const { updatedUser, profileChanged } = await this.prisma.$transaction(
         async (tx) => {
+          await tx.$queryRaw`SELECT 1 FROM "User" WHERE "id" = ${id} FOR UPDATE`;
+          const before = await tx.user.findUniqueOrThrow({ where: { id } });
+          const lost = lostWith(before, data);
           if (Object.keys(workDetails).length > 0)
             Object.assign(
               gymProfileUpdateData,
@@ -316,6 +344,7 @@ export class UsersService {
             where: { id },
             data: {
               ...userUpdateData,
+              ...lost,
               updatedAt: new Date(),
             },
             include: {
@@ -329,6 +358,21 @@ export class UsersService {
               gymMemberProfile: true,
             },
           });
+          const by = {
+            tenantId: before.tenantId,
+            byUserId: changedBy,
+            loginId: id,
+          };
+          if (updatedUser.role !== before.role) {
+            await recordLoginChange(tx, {
+              ...by,
+              type: 'LOGIN_ROLE',
+              meta: { from: before.role, to: updatedUser.role },
+            });
+          }
+          if (before.canManagePay && lost.canManagePay === false) {
+            await recordLoginChange(tx, { ...by, type: 'PAY_ACCESS_TAKEN' });
+          }
           const profileChanged = Object.keys(gymProfileUpdateData).length > 0;
           if (profileChanged) {
             await tx.gymMemberProfile.upsert({

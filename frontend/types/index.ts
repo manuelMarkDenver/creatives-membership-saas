@@ -10,6 +10,7 @@ export enum Role {
   OWNER = 'OWNER', 
   MANAGER = 'MANAGER',
   STAFF = 'STAFF',
+  ACCOUNTANT = 'ACCOUNTANT',
   CLIENT = 'CLIENT'
 }
 
@@ -130,6 +131,8 @@ export interface User {
   email?: string
   phoneNumber?: string
   role: Role
+  /** The owner lets this login into Staff pay (lib/pay-access.ts). */
+  canManagePay?: boolean
   photoUrl?: string // Member photo URL
   notes?: string
   deletedAt?: string

@@ -16,7 +16,9 @@ import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from './auth.service';
 import { AuthEventsService } from './auth-events.service';
 import { ReadOnlyInViewAs } from '../view-as/view-as';
+import { AccountantMay } from '../guard/accountant-access';
 import { AuthGuard } from './auth.guard';
+import { placeForLogin } from './place-for-login';
 import { RegisterTenantDto } from './dto/register-tenant.dto';
 import { SetInitialPasswordDto } from './dto/set-initial-password.dto';
 import { SystemSettingsService } from '../system-settings/system-settings.service';
@@ -50,6 +52,9 @@ function checkRateLimit(identifier: string): boolean {
   record.count++;
   return true;
 }
+
+/** What the website reports by itself. */
+const WEBSITE_EVENTS = ['LOGIN', 'LOGOUT', 'LOGIN_FAILED', 'TOKEN_EXPIRED'];
 
 class LoginDto {
   @IsEmail()
@@ -160,7 +165,8 @@ export class AuthController {
             lastName: user.lastName,
             role: user.role, // Platform role
             tenantId: user.tenantId,
-            tenant: user.tenant,
+            canManagePay: user.canManagePay,
+            tenant: placeForLogin(user.role, user.tenant),
           },
           token,
         },
@@ -260,6 +266,7 @@ export class AuthController {
    * GET /auth/me (requires Authorization header or x-bypass-auth header)
    */
   @Get('me')
+  @AccountantMay()
   @UseGuards(AuthGuard)
   async getMe(@Req() request: Request) {
     // The AuthGuard has already authenticated the user and attached it to the request
@@ -311,7 +318,9 @@ export class AuthController {
         role, // Return platform role
         authProvider: user.authProvider, // Include auth provider for onboarding logic
         tenantId: effectiveTenantId,
-        tenant: effectiveTenant,
+        tenant: placeForLogin(role, effectiveTenant),
+        // From the guard, which read it for this request
+        canManagePay: authenticatedUser.canManagePay,
         created_at: user.createdAt,
         // Include verification token if user hasn't set initial password (for onboarding)
         emailVerificationToken: !user.initialPasswordSet
@@ -326,6 +335,7 @@ export class AuthController {
    * POST /auth/change-password
    */
   @Post('change-password')
+  @AccountantMay()
   @ReadOnlyInViewAs()
   @UseGuards(AuthGuard)
   async changePassword(
@@ -427,6 +437,7 @@ export class AuthController {
    * POST /auth/set-google-password
    */
   @Post('set-google-password')
+  @AccountantMay()
   @ReadOnlyInViewAs()
   @UseGuards(AuthGuard)
   async setGoogleUserPassword(
@@ -473,6 +484,10 @@ export class AuthController {
       meta?: any;
     },
   ) {
+    // Anyone can call this, so it can't write what only the server records (pay permission, view as owner)
+    if (!WEBSITE_EVENTS.includes(body.type)) {
+      return { success: false, error: 'Unknown event' };
+    }
     // Get real client IP from request headers
     const clientIP =
       req.ip ||

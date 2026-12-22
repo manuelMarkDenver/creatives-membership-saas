@@ -14,6 +14,7 @@ import {
   verifyLoginToken,
   ViewAsTokenClaims,
 } from './auth-tokens';
+import { assertAccountantMay } from '../guard/accountant-access';
 import { assertViewAsMay, viewAsEnded } from '../view-as/view-as';
 
 @Injectable()
@@ -51,6 +52,7 @@ export class AuthGuard implements CanActivate {
             id: targetUser.id,
             email: targetUser.email || bypassUserEmail,
             role: (targetUser.role as Role) || Role.CLIENT,
+            canManagePay: targetUser.canManagePay,
             tenantId:
               targetUser.tenantId ||
               targetUser.gymMemberProfile?.tenantId ||
@@ -82,6 +84,7 @@ export class AuthGuard implements CanActivate {
             id: ownerUser.id,
             email: ownerUser.email || 'owner@muscle-mania.com',
             role: (ownerUser.role as Role) || Role.OWNER,
+            canManagePay: ownerUser.canManagePay,
             tenantId:
               ownerUser.tenantId ||
               ownerUser.gymMemberProfile?.tenantId ||
@@ -98,6 +101,7 @@ export class AuthGuard implements CanActivate {
         }
       }
 
+      assertAccountantMay(context, bypassUser.role);
       request.user = bypassUser;
       return true;
     }
@@ -117,7 +121,8 @@ export class AuthGuard implements CanActivate {
       throw new UnauthorizedException('Authentication failed');
     }
 
-    // The token only identifies the user: role, tenant and branches always come from the database.
+    // The token only identifies the user: role, pay permission, tenant and branches always come from
+    // the database, so taking one away works on the next request.
     const targetUser = await this.prisma.user.findUnique({
       where: { id: claims.userId },
       include: {
@@ -149,6 +154,7 @@ export class AuthGuard implements CanActivate {
       id: targetUser.id,
       email: targetUser.email,
       role: targetUser.role as Role,
+      canManagePay: targetUser.canManagePay,
       tenantId:
         targetUser.tenantId || targetUser.gymMemberProfile?.tenantId || null,
       branchAccess: targetUser.gymUserBranches.map((ub) => ({
@@ -159,6 +165,7 @@ export class AuthGuard implements CanActivate {
       })),
     };
 
+    assertAccountantMay(context, authenticatedUser.role);
     request.user = authenticatedUser;
     return true;
   }
@@ -189,7 +196,9 @@ export class AuthGuard implements CanActivate {
     return {
       id: claims.userId,
       email: claims.email,
+      // An owner may use Staff pay by role; the admin's own record has no say in it
       role: Role.OWNER,
+      canManagePay: false,
       tenantId: session.tenantId,
       branchAccess: [],
       viewAs: {

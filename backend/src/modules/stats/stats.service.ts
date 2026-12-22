@@ -264,8 +264,8 @@ export class StatsService {
    * Get detailed staff statistics across all tenants (Super Admin only)
    */
   async getSystemStaffStats() {
-    // Staff roles: OWNER, MANAGER, STAFF, and other non-member roles
-    const staffRoles = [Role.OWNER, Role.MANAGER, Role.STAFF];
+    // Everyone who signs in for a place
+    const staffRoles = [Role.OWNER, Role.MANAGER, Role.STAFF, Role.ACCOUNTANT];
 
     const staff = await this.prisma.user.findMany({
       where: {

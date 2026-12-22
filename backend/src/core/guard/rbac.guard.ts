@@ -10,6 +10,7 @@ import { Reflector } from '@nestjs/core';
 import { PrismaService } from '../prisma/prisma.service';
 import { Role, AccessLevel, BusinessCategory } from '@prisma/client';
 import type { ViewAs } from '../view-as/view-as';
+import { canUsePay, isPayRoute } from './pay-access';
 
 // Decorators for RBAC
 export const RequiredRoles = (...roles: Role[]) => SetMetadata('roles', roles);
@@ -24,6 +25,8 @@ export interface AuthenticatedUser {
   id: string;
   email: string;
   role: Role;
+  /** The owner lets this login into Staff pay. Ask canUsePay(), never this alone. */
+  canManagePay: boolean;
   tenantId: string | null;
   branchAccess?: {
     branchId: string;
@@ -102,6 +105,12 @@ export class RBACGuard implements CanActivate {
       }
     }
 
+    if (isPayRoute(context) && !canUsePay(user)) {
+      throw new ForbiddenException(
+        'Access denied: the owner has not let this login into staff pay',
+      );
+    }
+
     // Check access level (for both branch and tenant operations)
     const requiredAccessLevel = this.reflector.getAllAndOverride<AccessLevel>(
       'accessLevel',
@@ -173,6 +182,7 @@ export class RBACGuard implements CanActivate {
 
     // Use role for platform-level permissions
     user.role = (dbUser.role as Role) || Role.CLIENT;
+    user.canManagePay = dbUser.canManagePay;
     // Use User.tenantId first, fallback to gymMemberProfile.tenantId for gym members
     user.tenantId =
       dbUser.tenantId || dbUser.gymMemberProfile?.tenantId || null;

@@ -6,6 +6,7 @@ import {
   CreditCard,
   Home,
   IdCard,
+  Landmark,
   ListChecks,
   MapPin,
   Monitor,
@@ -47,7 +48,7 @@ const PEOPLE: NavigationItem = { name: 'People', href: '/members', icon: Users, 
 const STAFF: NavigationItem = { name: 'Staff', href: '/team', icon: IdCard, staffPage: true }
 const WALK_INS: NavigationItem = { name: 'Walk-ins', href: '/daily', icon: CalendarDays, feature: 'walkIns' }
 const HOURS: NavigationItem = { name: 'Hours', href: '/hours', icon: Clock, feature: 'hours' }
-/** An add-on, for owners only: managers never see pay. */
+/** An add-on, only for logins that may see pay (lib/pay-access.ts). */
 const STAFF_PAY: NavigationItem = { name: 'Staff pay', href: '/staff-pay', icon: Wallet, feature: 'staffPay', addOn: true }
 const ACTIVITIES: NavigationItem = {
   name: 'Activities',
@@ -77,6 +78,7 @@ const ALL_PLACES: NavigationItem[] = [
   { name: 'Tablets', href: '/admin/terminals', icon: Monitor },
   { name: 'Card stock', href: '/admin/inventory-cards', icon: CreditCard },
   { name: 'Import people', href: '/admin/imports/members', icon: Upload },
+  { name: 'Official rates', href: '/admin/official-rates', icon: Landmark },
   { name: 'System settings', href: '/admin/settings', icon: SlidersHorizontal },
 ]
 
@@ -111,7 +113,9 @@ function groupsFor(role: Role, placeName?: string): NavigationGroup[] {
     case 'OWNER':
       return [{ items: [OVERVIEW, PEOPLE, STAFF, WALK_INS, HOURS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
     case 'MANAGER':
-      return [{ items: [OVERVIEW, PEOPLE, STAFF, WALK_INS, HOURS] }, { items: [PLANS, CARDS, SETTINGS] }]
+      return [{ items: [OVERVIEW, PEOPLE, STAFF, WALK_INS, HOURS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
+    case 'ACCOUNTANT':
+      return [{ items: [HOURS, STAFF_PAY] }]
     case 'STAFF':
       return [{ items: [OVERVIEW, PEOPLE, STAFF, WALK_INS, BRANCHES] }]
     default:
@@ -124,13 +128,20 @@ function groupsFor(role: Role, placeName?: string): NavigationGroup[] {
  * the people page uses the place's word. `phoneItems` is what fits in the bar on a phone; the
  * rest goes under More.
  */
-export function useRoleNavigation(userRole?: Role, place?: PlaceConfig, placeName?: string, hasStaffPage = false) {
+export function useRoleNavigation(
+  userRole?: Role,
+  place?: PlaceConfig,
+  placeName?: string,
+  hasStaffPage = false,
+  mayPay = false,
+) {
   const { groups, phoneItems, moreItems } = useMemo(() => {
     const visible = (userRole ? groupsFor(userRole, placeName) : [])
       .map((group) => ({
         ...group,
         items: group.items
           .filter((item) => !item.staffPage || hasStaffPage)
+          .filter((item) => item !== STAFF_PAY || mayPay)
           .filter((item) => !item.feature || (place ? hasPageFor(place, item.feature) : !item.addOn))
           .map((item) => {
             if (place && item.peopleWord) return { ...item, name: place.words.people }
@@ -146,7 +157,7 @@ export function useRoleNavigation(userRole?: Role, place?: PlaceConfig, placeNam
         ? all.filter((item) => ['/tenants', '/dashboard', '/members', '/locations'].includes(item.href))
         : (visible[0]?.items ?? []).filter((item) => !item.staffPage).slice(0, 4) // Staff is under More
     return { groups: visible, phoneItems: phone, moreItems: all.filter((item) => !phone.includes(item)) }
-  }, [userRole, place, placeName, hasStaffPage])
+  }, [userRole, place, placeName, hasStaffPage, mayPay])
 
   return {
     groups,

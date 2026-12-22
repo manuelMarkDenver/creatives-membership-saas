@@ -18,6 +18,7 @@ import type { User } from '@prisma/client';
 import { Role } from '@prisma/client';
 import { AuthGuard } from '../../core/auth/auth.guard';
 import { GetUser } from '../../core/auth/decorators/get-user.decorator';
+import { AccountantMay } from '../../core/guard/accountant-access';
 import { RBACGuard, RequiredRoles } from '../../core/guard/rbac.guard';
 import { placeOf } from '../../core/guard/tenant-scope';
 import { CreateActivityDto, CreateStaffBreakDto, ReorderActivitiesDto, UpdateActivityDto } from './dto/activities.dto';
@@ -39,7 +40,8 @@ export class ActivitiesController {
   constructor(private activities: ActivitiesService) {}
 
   @Get()
-  @RequiredRoles(Role.OWNER, Role.MANAGER)
+  @AccountantMay() // to pick from when correcting hours
+  @RequiredRoles(Role.OWNER, Role.MANAGER, Role.ACCOUNTANT)
   list(@GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
     return this.activities.list(placeOf(user, picked));
   }
@@ -52,7 +54,8 @@ export class ActivitiesController {
 
   /** Staff breaks: a list of its own (same rules, same PATCH). Empty at a place without staff. */
   @Get('staff')
-  @RequiredRoles(Role.OWNER, Role.MANAGER)
+  @AccountantMay() // to pick from when correcting hours
+  @RequiredRoles(Role.OWNER, Role.MANAGER, Role.ACCOUNTANT)
   listStaffBreaks(@GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
     return this.activities.listStaffBreaks(placeOf(user, picked));
   }

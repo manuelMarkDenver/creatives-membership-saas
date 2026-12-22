@@ -9,6 +9,7 @@ import {
 import type { User } from '@prisma/client';
 import { Role } from '@prisma/client';
 import { AuthGuard } from '../../core/auth/auth.guard';
+import { AccountantMay } from '../../core/guard/accountant-access';
 import { GetUser } from '../../core/auth/decorators/get-user.decorator';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import {
@@ -38,6 +39,7 @@ export class PlaceTypesController {
    * with ?tenantId=; anyone else always gets their own place, whatever they pass.
    */
   @Get('current')
+  @AccountantMay()
   @UseGuards(AuthGuard)
   async current(@GetUser() user: User, @Query('tenantId') tenantId?: string) {
     const id =

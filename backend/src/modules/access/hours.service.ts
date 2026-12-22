@@ -114,7 +114,7 @@ export interface Caller {
 
 /**
  * Branches of the caller's tenant they may see: OWNER all of them,
- * MANAGER only the ones assigned to them (GymUserBranch).
+ * ACCOUNTANT too (pay is for the whole place), MANAGER only the ones assigned to them (GymUserBranch).
  */
 export function visibleBranches(
   prisma: Pick<PrismaService, 'branch'>,
@@ -122,7 +122,7 @@ export function visibleBranches(
   tenantId: string,
 ) {
   const where =
-    caller.role === Role.OWNER || caller.role === Role.SUPER_ADMIN
+    caller.role === Role.OWNER || caller.role === Role.ACCOUNTANT || caller.role === Role.SUPER_ADMIN
       ? { tenantId, deletedAt: null }
       : {
           tenantId,

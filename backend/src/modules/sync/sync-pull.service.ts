@@ -370,7 +370,8 @@ export class SyncPullService {
     const users = await this.prisma.user.findMany({
       where: {
         tenantId,
-        role: { in: [...STAFF_ROLES] },
+        // An accountant has no PIN. Sent as disabled, for a tablet that knew them in another role.
+        role: { in: since ? [...STAFF_ROLES, 'ACCOUNTANT'] : [...STAFF_ROLES] },
         // Incremental pulls also send users whose PIN was removed or who were deleted, as disabled.
         ...(since ? { updatedAt: { gt: since } } : { kioskPinHash: { not: null }, deletedAt: null }),
       },
@@ -380,9 +381,9 @@ export class SyncPullService {
       id: u.id,
       tenantId,
       name: `${u.firstName} ${u.lastName}`.trim(),
-      role: u.role as SyncStaff['role'],
-      pinHash: u.kioskPinHash ?? '',
-      disabled: !!u.deletedAt || !u.kioskPinHash,
+      role: u.role === 'ACCOUNTANT' ? 'STAFF' : (u.role as SyncStaff['role']),
+      pinHash: u.role === 'ACCOUNTANT' ? '' : (u.kioskPinHash ?? ''),
+      disabled: !!u.deletedAt || !u.kioskPinHash || u.role === 'ACCOUNTANT',
     }));
   }
 }
