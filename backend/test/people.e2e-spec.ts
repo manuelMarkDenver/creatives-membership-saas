@@ -271,6 +271,24 @@ describe('People who work here (e2e)', () => {
       expect((await p.hours(date)).rows[0].tapCount).toBe(2);
     });
 
+    it('a locked pay period stays as it is', async () => {
+      const p = await makePlace();
+      await prisma.tenant.update({ where: { id: p.id }, data: { featureOverrides: { staffPay: true } } });
+      const cole = await p.added({ firstName: 'Cole', isStaff: true });
+      const items = [tapAt(p.branchId, at('08:00')), tapAt(p.branchId, at('17:00'))];
+      const record = await prisma.payRecord.create({
+        data: {
+          tenantId: p.id, from: date, to: date, version: 1, approvedById: 'x', approvedByName: 'Test',
+          lines: { create: { memberId: cole, name: 'Cole', daysWorked: 0, paidSeconds: 0, daysWithoutRate: 0, rates: [], days: [] } },
+        },
+      });
+      const refused = await p.fix({ memberId: cole, date, newDay: true, items }).expect(409);
+      expect(refused.body.message).toContain('locked');
+      expect(await prisma.eventCorrection.count({ where: { memberId: cole } })).toBe(0);
+      await prisma.payRecord.update({ where: { id: record.id }, data: { status: 'REOPENED' } });
+      await p.fix({ memberId: cole, date, newDay: true, items }).expect(201);
+    });
+
     it('a night shift works, and times that run into another shift are refused', async () => {
       const p = await makePlace();
       const [gus, dan, fay] = [await p.added({ firstName: 'Gus', isStaff: true }), await p.added({ firstName: 'Dan', isStaff: true }), await p.added({ firstName: 'Fay', isStaff: true })];
