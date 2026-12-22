@@ -32,13 +32,57 @@ const tidy = (line: string) =>
     .trim()
     .slice(0, MAX_LENGTH);
 
+/** Their insides are not text a person reads. */
+const UNSEEN = new Set(['script', 'style', 'noscript', 'template', 'svg']);
+/** Inside a line, so they don't cut it in two. */
+const INLINE = new Set(['b', 'i', 'u', 'em', 'strong', 'span', 'a', 'small', 'sup', 'sub', 'font']);
+
+/**
+ * The text and the PDF addresses. Goes through the page once with indexOf and never back: patterns like
+ * <[^>]*> take minutes on a page made to be slow, and that would stop the whole server.
+ */
+function take(html: string) {
+  const lower = html.toLowerCase();
+  const text: string[] = [];
+  const files: string[] = [];
+  let at = 0;
+  while (at < html.length) {
+    const open = html.indexOf('<', at);
+    if (open < 0) {
+      text.push(html.slice(at));
+      break;
+    }
+    text.push(html.slice(at, open));
+    if (html.startsWith('<!--', open)) {
+      const end = html.indexOf('-->', open + 4);
+      if (end < 0) break;
+      at = end + 3;
+      continue;
+    }
+    const end = html.indexOf('>', open);
+    if (end < 0) break;
+    const tag = html.slice(open + 1, end);
+    at = end + 1;
+    const name = /^\/?([a-z0-9]{1,12})/i.exec(tag)?.[1].toLowerCase() ?? '';
+    if (UNSEEN.has(name) && tag[0] !== '/') {
+      const close = lower.indexOf(`</${name}`, at);
+      if (close < 0) break;
+      at = close;
+      continue;
+    }
+    if (!INLINE.has(name)) text.push('\n');
+    if (name === 'a' && tag.length < 3_000) {
+      const href = /\shref\s{0,5}=\s{0,5}(?:"([^"]*)"|'([^']*)'|([^\s"']+))/i.exec(tag);
+      const file = (href?.[1] ?? href?.[2] ?? href?.[3] ?? '').split(/[?#]/)[0].trim();
+      if (/\.pdf$/i.test(file)) files.push(`File: ${decode(file)}`);
+    }
+  }
+  return { text: text.join(''), files };
+}
+
 export function linesOf(html: string): string[] {
-  const visible = html
-    .replace(/<!--[\s\S]*?(-->|$)/g, ' ')
-    .replace(/<(script|style|noscript|template|svg)\b[\s\S]*?(<\/\1\s*>|$)/gi, ' ');
-  const files = [...visible.matchAll(/\bhref\s*=\s*["']?([^"'\s>]+?\.pdf)\b/gi)].map((m) => `File: ${decode(m[1])}`);
-  const text = visible.replace(/<\/?(b|i|u|em|strong|span|a|small|sup|sub|font)\b[^>]*>/gi, '').replace(/<[^>]*>/g, '\n');
-  const lines = [...decode(text).split('\n'), ...files]
+  const { text, files } = take(html);
+  const lines = [...decode(text).split('\n').map((l) => l.slice(0, 5_000)), ...files]
     .map(tidy)
     .filter((l) => /\p{L}/u.test(l) && !ONLY_A_DATE.test(l));
   return [...new Set(lines)].sort().slice(0, MAX_LINES);
