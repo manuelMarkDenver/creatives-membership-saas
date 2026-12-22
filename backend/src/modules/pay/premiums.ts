@@ -36,6 +36,9 @@ import {
  * - Late and left early never take more than the hours missing from the schedule. Overtime that is paid doesn't
  *   make up for them (Labor Code art. 88); time that isn't paid as overtime does.
  *
+ * - Someone who worked that day, but at no time during their schedule: only the time past 8 hours can be overtime,
+ *   and being late isn't taken off by itself. It asks, because the schedule or the hours are probably wrong.
+ *
  * Rounding: every line once, `rounded`, the same way as `roundedShare`. Before that everything is exact.
  *
  * What the law or the facts leave open is a line without an amount and with the reason: someone types it.
@@ -149,7 +152,7 @@ export interface PremiumLine {
 export interface Premiums {
   lines: PremiumLine[];
   /** Time that can be overtime, whether it is ticked or not. */
-  possibleOvertime: { date: string; minutes: number; counted: boolean }[];
+  possibleOvertime: { date: string; minutes: number; seconds: number; counted: boolean }[];
   /** What was decided without an amount, such as a holiday that isn't paid. */
   notes: string[];
 }
@@ -425,11 +428,19 @@ class Calculation {
   // ---- time worked ----
 
   private overtimeOf(shift: Shift): number {
-    const end = this.days.get(shift.date)?.schedule?.endsAt;
-    const endsAt = end ? secondOf(end) : Infinity;
+    const schedule = this.days.get(shift.date)?.schedule;
+    const endsAt = schedule && !this.isOutside(shift) ? secondOf(schedule.endsAt) : Infinity;
     const past = shift.parts.reduce((n, p) => n + Math.max(0, p.to - Math.max(p.from, endsAt)), 0);
     const seconds = Math.max(past, shift.seconds - EIGHT_HOURS);
     return seconds < MINUTE ? 0 : seconds;
+  }
+
+  /** They have a schedule that day and worked at no time during it. */
+  private isOutside(shift: Shift): boolean {
+    const schedule = this.days.get(shift.date)?.schedule;
+    if (!schedule) return false;
+    const [from, to] = [secondOf(schedule.startsAt), secondOf(schedule.endsAt)];
+    return shift.parts.every((p) => p.to <= from || p.from >= to);
   }
 
   private counts(shift: Shift) {
@@ -443,7 +454,7 @@ class Calculation {
     const possible = this.overtimeOf(shift);
     const counted = possible > 0 && this.counts(shift);
     if (rules.overtime && possible)
-      this.result.possibleOvertime.push({ date, minutes: Math.round(possible / MINUTE), counted });
+      this.result.possibleOvertime.push({ date, minutes: Math.round(possible / MINUTE), seconds: possible, counted });
     if (!counted && !rules.night && !rules.restDay && !rules.specialDay && !rules.regularHoliday) return;
 
     const pay = this.payOn(date);
@@ -685,6 +696,8 @@ class Calculation {
     if (day.missingTapOut)
       return this.ask('LATE', date, 'Late, but a tap out is missing, so whether the time was made up is not known');
     if (!shift) return;
+    if (this.isOutside(shift))
+      return this.ask('LATE', date, 'Worked that day, but not during their schedule. Check the hours and the schedule, and type what to take off, or 0');
     const overtime = this.counts(shift) ? this.overtimeOf(shift) : 0;
     const missing = length * (1 - (leave?.share ?? 0)) - (shift.seconds - overtime);
     const seconds = Math.min(marked, Math.max(0, missing));

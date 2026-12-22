@@ -225,7 +225,7 @@ describe('overtime', () => {
   const work = [shift(D, '08:00', '12:00'), shift(D, '13:00', '18:30')];
 
   it('counts only when ticked, and is shown either way', () => {
-    expect(run({ work, days, overtime: [] })).toEqual({ lines: [], possibleOvertime: [{ date: D, minutes: 90, counted: false }], notes: [] });
+    expect(run({ work, days, overtime: [] })).toEqual({ lines: [], possibleOvertime: [{ date: D, minutes: 90, seconds: 5400, counted: false }], notes: [] });
     // 537 / 8 x 1.25 x 1.5 = 125.859375
     expect(lines({ work, days, overtime: [D] })).toEqual([['OVERTIME', 125, 125_86]]);
   });
@@ -360,6 +360,17 @@ describe('late, left early and absent', () => {
     const work = [shift(D, '10:00', '12:00'), shift(D, '13:00', '17:00'), shift(next, '08:00', '12:00'), shift(next, '13:00', '19:00')];
     const days = [...on({ lateMinutes: 120 }), day(next, { schedule: schedule(next) })];
     expect(lines({ rates: [perDay(640_00)], work, days })).toEqual([['LATE', null, -160_00], ['OVERTIME', 125, 200_00]]);
+  });
+
+  it('worked, but only outside the schedule: it asks, and the whole time is not overtime', () => {
+    // The day's marks say late for all 8 hours
+    const work = [shift(D, '18:00', '22:00')];
+    for (const rate of [{ rates: [perDay(640_00)] }, salary])
+      expect(run({ ...rate, work, days: on({ lateMinutes: 480 }) })).toMatchObject({
+        lines: [{ kind: 'LATE', centavos: null, how: expect.stringContaining('not during their schedule') }],
+        possibleOvertime: [],
+      });
+    expect(lines({ rates: [perHour(80_00)], work, days: on({ lateMinutes: 480 }) })).toEqual([]);
   });
 
   it('absent takes a day off a salary only, and never on a holiday, rest day or paid leave', () => {
