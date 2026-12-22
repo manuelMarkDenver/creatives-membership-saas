@@ -84,6 +84,7 @@ export class AccessService {
     }
 
     // The place's plan ended: nothing works here, waiting card jobs included, except admin cards.
+    // Same result as the tablet app gives by itself, so both are stored as ACCESS_DENY_STOPPED.
     const tenantId = terminal.tenantId ?? terminal.gym.tenantId;
     if (await isPlaceStopped(this.prisma, tenantId)) {
       const card = await this.prisma.card.findUnique({
@@ -94,12 +95,12 @@ export class AccessService {
         await this.eventsService.logEvent({
           gymId,
           terminalId,
-          type: 'ACCESS_DENY_PLAN_ENDED',
+          type: 'ACCESS_DENY_STOPPED',
           cardUid,
           memberId: card?.memberId || undefined,
         });
         return {
-          result: 'DENY_PLAN_ENDED',
+          result: 'DENY_STOPPED',
           message: "This place's plan has ended",
         };
       }

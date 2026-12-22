@@ -170,7 +170,7 @@ describe('Places that do not pay (e2e)', () => {
 
       const ended = await makePlace(type, 7);
       expect((await ended.check(ended.memberCard)).body).toEqual({
-        result: 'DENY_PLAN_ENDED',
+        result: 'DENY_STOPPED',
         message: "This place's plan has ended",
       });
       await expectBlocked(addBranch(ended));
@@ -179,7 +179,7 @@ describe('Places that do not pay (e2e)', () => {
 
     it('a trial that ended stops too; a free place never does', async () => {
       const trial = await makePlace(type, 7, { trialEndsOn: toDbDate(addDays(today(), -7)) });
-      expect((await trial.check(trial.memberCard)).body.result).toBe('DENY_PLAN_ENDED');
+      expect((await trial.check(trial.memberCard)).body.result).toBe('DENY_STOPPED');
       await expectBlocked(addBranch(trial));
 
       const free = await makePlace(type, 400, { complimentary: true });
@@ -210,7 +210,7 @@ describe('Places that do not pay (e2e)', () => {
     await addBranch(place).expect(201);
     expect((await call('get', '/billing/status', place.staff)).body.state).toBe('grace');
     at(stopsAt);
-    expect((await place.check(other)).body.result).toBe('DENY_PLAN_ENDED');
+    expect((await place.check(other)).body.result).toBe('DENY_STOPPED');
     await expectBlocked(addBranch(place));
     expect((await call('get', '/billing/status', place.staff)).body.state).toBe('ended');
   });
@@ -221,7 +221,7 @@ describe('Places that do not pay (e2e)', () => {
       const daily = await place.card('DAILY', null);
       const admin = await place.card('SUPER_ADMIN', null);
       for (const uid of [place.memberCard, daily, '999000111']) {
-        expect((await place.check(uid)).body.result).toBe('DENY_PLAN_ENDED');
+        expect((await place.check(uid)).body.result).toBe('DENY_STOPPED');
       }
       expect((await place.check(admin)).body.result).toBe('SUPER_ADMIN');
       expect(await prisma.dailyEntry.count({ where: { gymId: place.branchId } })).toBe(0);
@@ -231,9 +231,9 @@ describe('Places that do not pay (e2e)', () => {
         select: { type: true, cardUid: true, memberId: true },
       });
       expect(events).toEqual([
-        { type: 'ACCESS_DENY_PLAN_ENDED', cardUid: place.memberCard, memberId: place.memberId },
-        { type: 'ACCESS_DENY_PLAN_ENDED', cardUid: daily, memberId: null },
-        { type: 'ACCESS_DENY_PLAN_ENDED', cardUid: '999000111', memberId: null },
+        { type: 'ACCESS_DENY_STOPPED', cardUid: place.memberCard, memberId: place.memberId },
+        { type: 'ACCESS_DENY_STOPPED', cardUid: daily, memberId: null },
+        { type: 'ACCESS_DENY_STOPPED', cardUid: '999000111', memberId: null },
         { type: 'SUPER_ADMIN_ACCESS', cardUid: admin, memberId: null },
       ]);
     });
@@ -250,7 +250,7 @@ describe('Places that do not pay (e2e)', () => {
           expiresAt: new Date(Date.now() + 60_000),
         },
       });
-      expect((await place.check(uid)).body.result).toBe('DENY_PLAN_ENDED');
+      expect((await place.check(uid)).body.result).toBe('DENY_STOPPED');
       expect(await prisma.card.findUnique({ where: { uid } })).toBeNull();
     });
   });
@@ -289,6 +289,34 @@ describe('Places that do not pay (e2e)', () => {
       expect(res.body.rejected).toEqual([]);
       expect(res.body.accepted).toHaveLength(2);
       expect((await place.pull()).body.placeBilling.peopleCount).toBe(11);
+    });
+
+    it('a tap the tablet itself refused is accepted and stored, and is not a visit', async () => {
+      const place = await makePlace('office', 7);
+      const at = Date.now() - 1000;
+      const id = randomUUID();
+      const res = await place.push([
+        {
+          id, type: 'TAP', entityId: place.memberCard, createdAt: at, deviceCreatedAt: at,
+          payload: {
+            id, tenantId: place.id, branchId: place.branchId, deviceId: 'd', cardUid: place.memberCard,
+            memberId: place.memberId, result: 'DENY_STOPPED', reason: 'PLACE_STOPPED', tappedAt: at, deviceWallClockAt: at,
+          },
+        },
+      ]);
+      expect(res.body).toMatchObject({ accepted: [id], rejected: [] });
+      const events = await prisma.event.findMany({ where: { gymId: place.branchId } });
+      expect(events).toEqual([
+        expect.objectContaining({
+          type: 'ACCESS_DENY_STOPPED',
+          cardUid: place.memberCard,
+          memberId: place.memberId,
+          createdAt: new Date(at),
+          meta: expect.objectContaining({ reason: 'PLACE_STOPPED', source: 'device-sync' }),
+        }),
+      ]);
+      const profile = await prisma.gymMemberProfile.findUniqueOrThrow({ where: { userId: place.memberId } });
+      expect(profile.totalVisits).toBe(0);
     });
 
     it('a billing problem leaves the field out and never fails the sync', async () => {
