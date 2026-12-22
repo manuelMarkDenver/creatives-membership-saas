@@ -5,7 +5,7 @@ import { fakeActivityPrisma } from './activities.fake';
 
 const setup = (seed: Parameters<typeof fakeActivityPrisma>[0] = []) => {
   const fake = fakeActivityPrisma(seed);
-  return { ...fake, svc: new ActivitiesService(fake.prisma as any) };
+  return { ...fake, svc: new ActivitiesService(fake.prisma as any, {} as any) };
 };
 
 describe('slugify / uniqueCode', () => {

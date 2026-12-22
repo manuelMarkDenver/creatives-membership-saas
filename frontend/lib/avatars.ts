@@ -95,6 +95,97 @@ export const AVATARS: Record<string, { name: string; svg: string }> = {
       `<path d="M18 100 C18 86 32 82 50 82 C68 82 82 86 82 100 Z" fill="#37474f"/><circle cx="50" cy="52" r="28" fill="#e0ac84"/><path d="M22 48 C22 24 38 16 50 16 C62 16 78 24 78 48 C68 38 60 40 50 34 C42 40 32 38 22 48 Z" fill="#212121"/><path d="M18 54 C16 6 84 6 82 54" stroke="#7e57c2" stroke-width="6" fill="none"/><rect x="11" y="46" width="13" height="22" rx="6" fill="#7e57c2"/><rect x="76" y="46" width="13" height="22" rx="6" fill="#7e57c2"/><path d="M20 66 C24 76 32 78 38 76" stroke="#7e57c2" stroke-width="3.5" fill="none" stroke-linecap="round"/><circle cx="40" cy="75" r="3.5" fill="#212121"/>${eyes(54, 11, 4)}${smile(65, 8)}`,
     ),
   },
+  battle: {
+    name: 'Battle',
+    svg: face(
+      '#b71c1c',
+      '<g transform="rotate(45 50 50)"><path d="M46 12 L50 4 L54 12 V64 H46 Z" fill="#eceff1"/><path d="M50 6 V64" stroke="#90a4ae" stroke-width="2"/><rect x="36" y="64" width="28" height="7" rx="3" fill="#ffb300"/><rect x="46" y="71" width="8" height="16" rx="3" fill="#4e342e"/></g><g transform="rotate(-45 50 50)"><path d="M46 12 L50 4 L54 12 V64 H46 Z" fill="#eceff1"/><path d="M50 6 V64" stroke="#90a4ae" stroke-width="2"/><rect x="36" y="64" width="28" height="7" rx="3" fill="#ffb300"/><rect x="46" y="71" width="8" height="16" rx="3" fill="#4e342e"/></g>',
+    ),
+  },
+  princess: {
+    name: 'Princess',
+    svg: face(
+      '#fce4ec',
+      `<path d="M18 94 C10 44 24 20 50 20 C76 20 90 44 82 94 Z" fill="#f6c453"/><path d="M24 100 C24 88 36 84 50 84 C64 84 76 88 76 100 Z" fill="#ab47bc"/><circle cx="50" cy="56" r="26" fill="#f0c19a"/><path d="M24 54 C26 36 40 32 50 32 C60 32 74 36 76 54 C66 50 58 44 50 38 C42 44 34 50 24 54 Z" fill="#f6c453"/><path d="M30 30 L27 12 L39 21 L50 8 L61 21 L73 12 L70 30 Z" fill="#ffb300"/><circle cx="50" cy="23" r="3.2" fill="#ec407a"/>${eyes(57, 11, 4)}${smile(67, 8, '#c2185b')}`,
+    ),
+  },
+  prince: {
+    name: 'Prince',
+    svg: face(
+      '#c8e6c9',
+      `<path d="M18 100 C18 86 32 82 50 82 C68 82 82 86 82 100 Z" fill="#c62828"/><path d="M42 82 L50 92 L58 82 Z" fill="#ffffff"/><circle cx="50" cy="55" r="27" fill="#e0ac84"/><path d="M23 54 C21 34 36 28 50 28 C64 28 79 34 77 54 C70 44 60 42 50 42 C40 42 30 44 23 54 Z" fill="#4e342e"/><path d="M30 30 L27 12 L39 21 L50 8 L61 21 L73 12 L70 30 Z" fill="#ffb300"/><circle cx="50" cy="23" r="3.2" fill="#1e88e5"/>${eyes(57, 11, 4)}${smile(67, 8)}`,
+    ),
+  },
+  crown: {
+    name: 'Crown',
+    svg: face(
+      '#5e35b1',
+      `<path d="M20 72 L14 32 L34 48 L50 22 L66 48 L86 32 L80 72 Z" fill="#ffca28"/><rect x="20" y="72" width="60" height="10" rx="3" fill="#ffb300"/><circle cx="14" cy="31" r="5" fill="#ffca28"/><circle cx="50" cy="21" r="5" fill="#ffca28"/><circle cx="86" cy="31" r="5" fill="#ffca28"/><circle cx="50" cy="60" r="5.5" fill="#e53935"/><circle cx="32" cy="62" r="4" fill="#29b6f6"/><circle cx="68" cy="62" r="4" fill="#29b6f6"/>`,
+    ),
+  },
+  chess: {
+    name: 'Chess',
+    svg: face(
+      '#d7ccc8',
+      `<path d="M34 76 C34 58 48 54 48 44 C42 50 34 54 27 54 C22 52 21 46 24 42 C30 34 34 24 44 20 L46 10 L55 19 C72 24 78 44 72 76 Z" fill="#3e2723"/><path d="M58 24 C70 34 72 54 67 74" stroke="#8d6e63" stroke-width="3.5" fill="none" stroke-linecap="round"/><circle cx="43" cy="32" r="3" fill="#ffffff"/><rect x="28" y="76" width="50" height="8" rx="3" fill="#3e2723"/><rect x="22" y="84" width="62" height="8" rx="3" fill="#3e2723"/>`,
+    ),
+  },
+  queen: {
+    name: 'Chess queen',
+    svg: face(
+      '#b0bec5',
+      `<path d="M32 74 L20 32 L37 50 L41 24 L50 48 L59 24 L63 50 L80 32 L68 74 Z" fill="#fafafa"/><circle cx="20" cy="30" r="5" fill="#fafafa"/><circle cx="41" cy="22" r="5" fill="#fafafa"/><circle cx="59" cy="22" r="5" fill="#fafafa"/><circle cx="80" cy="30" r="5" fill="#fafafa"/><path d="M34 66 H66" stroke="#78909c" stroke-width="3"/><rect x="28" y="74" width="44" height="8" rx="3" fill="#fafafa"/><rect x="22" y="83" width="56" height="8" rx="3" fill="#fafafa"/>`,
+    ),
+  },
+  unicorn: {
+    name: 'Unicorn',
+    svg: face(
+      '#e1bee7',
+      `<path d="M44 26 L50 2 L56 26 Z" fill="#ffca28"/>${pointed('#ffffff', '#f8bbd0')}${head('#ffffff')}<path d="M50 20 C34 18 20 30 16 54 C26 50 34 42 38 32 C42 38 48 36 50 20 Z" fill="#f06292"/><path d="M50 20 C62 18 74 26 78 38 C68 38 56 34 50 20 Z" fill="#7e57c2"/><ellipse cx="50" cy="73" rx="17" ry="12" fill="#f8bbd0"/>${eyes(54)}<circle cx="44" cy="71" r="2.2" fill="#ad1457"/><circle cx="56" cy="71" r="2.2" fill="#ad1457"/>${smile(76, 7, '#ad1457')}`,
+    ),
+  },
+  lion: {
+    name: 'Lion',
+    svg: face(
+      '#ffecb3',
+      `<circle cx="50" cy="53" r="42" fill="#bf6516"/>${ears('#ffb74d', '#bf6516')}<circle cx="50" cy="55" r="29" fill="#ffb74d"/><ellipse cx="50" cy="68" rx="14" ry="11" fill="#fff3e0"/>${eyes(50, 12)}${nose('#5d4037')}${mouth}`,
+    ),
+  },
+  rabbit: {
+    name: 'Rabbit',
+    svg: face(
+      '#b3e5fc',
+      `<ellipse cx="36" cy="24" rx="9" ry="22" fill="#ffffff"/><ellipse cx="64" cy="24" rx="9" ry="22" fill="#ffffff"/><ellipse cx="36" cy="25" rx="4.5" ry="15" fill="#f8bbd0"/><ellipse cx="64" cy="25" rx="4.5" ry="15" fill="#f8bbd0"/><circle cx="50" cy="62" r="29" fill="#ffffff"/>${eyes(57, 12)}${nose('#ec407a', 66)}<rect x="45" y="75" width="10" height="9" rx="2" fill="#ffffff" stroke="#90a4ae" stroke-width="1.6"/><path d="M50 75 V84" stroke="#90a4ae" stroke-width="1.6"/><path d="M42 72 Q46 77 50 72 Q54 77 58 72" stroke="#22272e" stroke-width="3" fill="none" stroke-linecap="round"/>`,
+    ),
+  },
+  ninja: {
+    name: 'Ninja',
+    svg: face(
+      '#ffcdd2',
+      `<path d="M76 40 L96 30 L90 46 L98 56 L76 50 Z" fill="#c62828"/>${head('#263238')}<rect x="21" y="44" width="58" height="19" rx="9.5" fill="#f0c19a"/><path d="M19 43 C28 38 72 38 81 43 L80 34 C68 29 32 29 20 34 Z" fill="#c62828"/>${eyes(53, 13)}<path d="M29 46 L42 49 M71 46 L58 49" stroke="#22272e" stroke-width="3" stroke-linecap="round"/>`,
+    ),
+  },
+  hero: {
+    name: 'Hero',
+    svg: face(
+      '#ffe082',
+      `<path d="M14 100 C14 84 30 80 50 80 C70 80 86 84 86 100 Z" fill="#d32f2f"/><path d="M50 84 L53 90 L60 91 L55 95 L56 100 H44 L45 95 L40 91 L47 90 Z" fill="#ffca28"/><circle cx="50" cy="50" r="28" fill="#f0c19a"/><path d="M22 46 C22 24 36 14 54 16 C70 18 80 30 78 46 C68 40 62 36 56 28 C48 38 34 38 22 46 Z" fill="#212121"/><path d="M21 48 C32 42 42 46 50 50 C58 46 68 42 79 48 C78 62 62 64 50 57 C38 64 22 62 21 48 Z" fill="#1565c0"/><ellipse cx="37" cy="52" rx="6" ry="4.5" fill="#ffffff"/><ellipse cx="63" cy="52" rx="6" ry="4.5" fill="#ffffff"/>${eyes(52, 13, 2.8)}${smile(66, 8)}`,
+    ),
+  },
+  astronaut: {
+    name: 'Astronaut',
+    svg: face(
+      '#1a237e',
+      `<circle cx="16" cy="20" r="2" fill="#ffffff"/><circle cx="84" cy="14" r="2.4" fill="#ffffff"/><circle cx="91" cy="38" r="1.8" fill="#ffffff"/><path d="M16 100 C16 86 32 82 50 82 C68 82 84 86 84 100 Z" fill="#eceff1"/><circle cx="50" cy="50" r="36" fill="#eceff1"/><rect x="9" y="42" width="9" height="18" rx="4" fill="#ef6c00"/><rect x="82" y="42" width="9" height="18" rx="4" fill="#ef6c00"/><rect x="22" y="28" width="56" height="44" rx="21" fill="#263238"/><circle cx="50" cy="51" r="18" fill="#e0ac84"/>${eyes(49, 7, 3)}${smile(57, 6)}`,
+    ),
+  },
+  football: {
+    name: 'Football',
+    svg: face(
+      '#81c784',
+      `<circle cx="50" cy="50" r="36" fill="#ffffff" stroke="#22272e" stroke-width="3"/><path d="M50 36 L63 46 L58 61 H42 L37 46 Z" fill="#22272e"/><path d="M50 36 V20 M63 46 L79 41 M58 61 L68 75 M42 61 L32 75 M37 46 L21 41" stroke="#22272e" stroke-width="3"/><path d="M40 16 L50 22 L60 16 M85 42 L79 41 L78 54 M74 77 L68 75 L58 84 M26 77 L32 75 L42 84 M15 42 L21 41 L22 54" stroke="#22272e" stroke-width="5" fill="none" stroke-linejoin="round"/>`,
+    ),
+  },
 }
 
 /** The drawing for a name; the plain one for none, or one this version doesn't know. */

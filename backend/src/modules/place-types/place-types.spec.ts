@@ -63,7 +63,7 @@ describe('place types registry', () => {
       revenue: true,
       expiry: true,
       hours: true,
-      activities: true,
+      activities: false,
     });
     expect(gym.dashboard).toEqual([
       'business-overview',
@@ -100,6 +100,16 @@ describe('place types registry', () => {
   it('maps the old category', () => {
     expect(placeTypeForCategory('GYM')).toBe('gym');
     expect(placeTypeForCategory('OTHER')).toBe('general');
+  });
+});
+
+describe('activities by default', () => {
+  it('are off where people pay to get in, on everywhere else', () => {
+    for (const t of PLACE_TYPES)
+      expect([t.key, t.features.activities]).toEqual([
+        t.key,
+        t.memberBilling === 'NONE' || t.key === 'general',
+      ]);
   });
 });
 

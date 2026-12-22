@@ -49,6 +49,12 @@ export class SyncController {
     return this.photosService.photos(terminalTenantId(req.terminal), String(ids ?? '').split(',').filter(Boolean));
   }
 
+  /** Same rules as photos. */
+  @Get('activity-pictures')
+  activityPictures(@Req() req: any, @Query('ids') ids?: string) {
+    return this.photosService.activityPictures(terminalTenantId(req.terminal), String(ids ?? '').split(',').filter(Boolean));
+  }
+
   @Get('pull')
   pull(@Req() req: any, @Query('cursor') cursor?: string): Promise<PullResult> {
     return this.pullService.pull(terminalTenantId(req.terminal), cursor || null);

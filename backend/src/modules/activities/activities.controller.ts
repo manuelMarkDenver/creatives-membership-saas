@@ -1,4 +1,19 @@
-import { Body, Controller, Get, Headers, Param, Patch, Post, Put, UseGuards } from '@nestjs/common';
+import {
+  BadRequestException,
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Headers,
+  Param,
+  Patch,
+  Post,
+  Put,
+  UploadedFile,
+  UseGuards,
+  UseInterceptors,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
 import type { User } from '@prisma/client';
 import { Role } from '@prisma/client';
 import { AuthGuard } from '../../core/auth/auth.guard';
@@ -7,6 +22,10 @@ import { RBACGuard, RequiredRoles } from '../../core/guard/rbac.guard';
 import { placeOf } from '../../core/guard/tenant-scope';
 import { CreateActivityDto, ReorderActivitiesDto, UpdateActivityDto } from './dto/activities.dto';
 import { ActivitiesService } from './activities.service';
+
+/** Tablets are sent nothing bigger (sync-photos.service.ts). */
+const MAX_PICTURE_BYTES = 1024 * 1024;
+const PICTURE_TYPES = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
 /**
  * Settings → Activities: the defaults IN / OUT (renamable, never removed) and the custom
@@ -48,5 +67,25 @@ export class ActivitiesController {
   @RequiredRoles(Role.OWNER, Role.MANAGER)
   revert(@Param('id') id: string, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
     return this.activities.revertToDefault(placeOf(user, picked), id);
+  }
+
+  /** Shown on its button on the tablet. The website makes it small first. */
+  @Post(':id/picture')
+  @RequiredRoles(Role.OWNER, Role.MANAGER)
+  @UseInterceptors(FileInterceptor('picture', { limits: { fileSize: MAX_PICTURE_BYTES, files: 1 } }))
+  setPicture(
+    @Param('id') id: string,
+    @UploadedFile() file: Express.Multer.File | undefined,
+    @GetUser() user: User,
+    @Headers('x-tenant-id') picked?: string,
+  ) {
+    if (!file || !PICTURE_TYPES.includes(file.mimetype)) throw new BadRequestException('Pick a JPG, PNG, GIF or WebP picture');
+    return this.activities.setPicture(placeOf(user, picked), id, file);
+  }
+
+  @Delete(':id/picture')
+  @RequiredRoles(Role.OWNER, Role.MANAGER)
+  removePicture(@Param('id') id: string, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.activities.removePicture(placeOf(user, picked), id);
   }
 }

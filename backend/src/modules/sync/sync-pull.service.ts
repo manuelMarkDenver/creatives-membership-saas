@@ -106,7 +106,8 @@ export class SyncPullService {
         members,
         cards,
         payments,
-        activities: allActivities.filter((a) => a.kind === 'CUSTOM'),
+        // Switched off: no buttons, on tablets of any version. They come back when it is switched on.
+        activities: placeType.features.activities ? allActivities.filter((a) => a.kind === 'CUSTOM') : [],
         activityDefaults: allActivities.filter((a) => a.kind === 'DEFAULT'),
         plans,
         frozenMemberIds,
@@ -321,6 +322,7 @@ export class SyncPullService {
       sortOrder: a.sortOrder,
       archived: !!a.archivedAt,
       updatedAt: ms(a.updatedAt),
+      pictureVersion: a.pictureVersion,
     }));
   }
 

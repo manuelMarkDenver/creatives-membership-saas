@@ -978,6 +978,8 @@ model Activity {
   sortOrder   Int          @default(0)
   /// "Removed" (CUSTOM only): hidden on tablets, restorable. Rows are never deleted; past time stays on Hours.
   archivedAt  DateTime?
+  /// Changes with every new picture (kept in photo storage). Null = no picture.
+  pictureVersion String?
   /// Who added it. Null for the defaults (made by the system).
   createdById String?
   createdAt   DateTime     @default(now())

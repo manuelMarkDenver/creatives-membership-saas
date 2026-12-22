@@ -109,7 +109,8 @@ const PASSES: PlaceFeatures = {
   revenue: true,
   expiry: true,
   hours: true,
-  activities: true,
+  // People who pay to get in just tap in and out. A super admin can switch activities on for a place.
+  activities: false,
 };
 const PASSES_WALK_INS: PlaceFeatures = { ...PASSES, walkIns: true };
 const NO_MONEY: PlaceFeatures = {
@@ -315,7 +316,7 @@ const ENTRIES: [string, Entry][] = [
     payForAccess(
       'Monthly parking',
       w('Pass holder', 'Pass holders'),
-      { ...PASSES, activities: false },
+      PASSES,
       [GATE_HARDWARE, 'Vehicle readers'],
     ),
   ],
@@ -348,7 +349,10 @@ const ENTRIES: [string, Entry][] = [
   [
     'general',
     {
-      ...payForAccess('General', w('Person', 'People'), PASSES_WALK_INS),
+      ...payForAccess('General', w('Person', 'People'), {
+        ...PASSES_WALK_INS,
+        activities: true, // could be any kind of place
+      }),
       group: 'general',
     },
   ],

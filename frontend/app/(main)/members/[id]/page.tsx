@@ -8,7 +8,7 @@ import { PageHeader } from '@/components/layout/page-header'
 import { BranchAccessEditor } from '@/components/members/branch-access-editor'
 import { CardDialog, CardJob } from '@/components/members/card-dialog'
 import { EditPersonDialog, fieldsOf } from '@/components/members/edit-person-dialog'
-import MemberAvatar from '@/components/members/member-avatar'
+import { FaceButton } from '@/components/members/face-button'
 import { SellDialog } from '@/components/members/pass-dialogs'
 import { Payments } from '@/components/members/payments'
 import { ReasonDialog } from '@/components/members/reason-dialog'
@@ -199,7 +199,7 @@ function OnePerson({ person }: { person: Person }) {
       <PageHeader title={name} back={{ name: config.words.people, href: `/members${lastList.search}` }} />
 
       <div className="flex flex-wrap items-center gap-4">
-        <MemberAvatar photoUrl={person.photoUrl} avatar={profile?.avatar} firstName={person.firstName} lastName={person.lastName} size="xl" />
+        <FaceButton person={person} canChange={canManage && !standing.deleted} />
         <p className={`min-w-32 flex-1 font-semibold ${toneClass[standing.tone]}`}>{standing.text}</p>
         {main && (
           <Button disabled={action.isPending} onClick={main.run} className="max-sm:order-last max-sm:w-full">

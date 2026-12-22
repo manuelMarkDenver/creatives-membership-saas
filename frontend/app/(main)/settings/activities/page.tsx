@@ -1,11 +1,17 @@
 'use client'
 
-import { useState } from 'react'
+import { useRef, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
-import { ArrowDown, ArrowUp, Check, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, ImagePlus, Pencil, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react'
 import { PageHeader } from '@/components/layout/page-header'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import {
   Dialog,
@@ -18,6 +24,12 @@ import {
 import { useProfile } from '@/lib/hooks/use-gym-users'
 import { usePlaceConfig } from '@/lib/place-types'
 import { activitiesApi, Activity, isNameTaken } from '@/lib/api/activities'
+import { shrinkPhoto } from '@/lib/utils/shrink-photo'
+
+/** Big enough for a button on the tablet. */
+const PICTURE_SIDE = 256
+/** From this many on, there is a search box. */
+const SEARCH_FROM = 8
 
 function apiError(error: unknown, fallback: string): string {
   const message = (error as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message
@@ -36,6 +48,7 @@ function Activities({ tenantId }: { tenantId: string }) {
   const isSuper = (useProfile().data?.role as string) === 'SUPER_ADMIN'
   const queryClient = useQueryClient()
   const [newName, setNewName] = useState('')
+  const [search, setSearch] = useState('')
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null)
   /** A removed activity whose name is taken now: ask for a new one, then restore with it. */
   const [renameRestore, setRenameRestore] = useState<{ activity: Activity; name: string } | null>(null)
@@ -50,6 +63,11 @@ function Activities({ tenantId }: { tenantId: string }) {
   const custom = all.filter((a) => a.kind !== 'DEFAULT')
   const active = custom.filter((a) => !a.archived)
   const archived = custom.filter((a) => a.archived)
+  const canSearch = custom.length >= SEARCH_FROM
+  const wanted = canSearch ? search.trim().toLowerCase() : ''
+  const found = (list: Activity[]) => list.filter((a) => a.name.toLowerCase().includes(wanted))
+  const shown = found(active)
+  const shownArchived = found(archived)
 
   const refresh = () => queryClient.invalidateQueries({ queryKey: QUERY_KEY })
 
@@ -71,6 +89,13 @@ function Activities({ tenantId }: { tenantId: string }) {
       refresh()
     },
     onError: (e) => toast.error(apiError(e, 'Could not save the activity')),
+  })
+
+  const picture = useMutation({
+    mutationFn: async ({ id, file }: { id: string; file: File | null }) =>
+      file ? activitiesApi.setPicture(id, await shrinkPhoto(file, PICTURE_SIDE)) : activitiesApi.removePicture(id),
+    onSuccess: refresh,
+    onError: (e) => toast.error(apiError(e, 'Could not save the picture')),
   })
 
   const restore = useMutation({
@@ -135,7 +160,7 @@ function Activities({ tenantId }: { tenantId: string }) {
     if (renameRestore && name) restore.mutate({ activity: renameRestore.activity, name })
   }
 
-  const busy = create.isPending || update.isPending || reorder.isPending || restore.isPending || revert.isPending
+  const busy = create.isPending || update.isPending || reorder.isPending || restore.isPending || revert.isPending || picture.isPending
 
   const row = (a: Activity) => ({
     activity: a,
@@ -175,14 +200,31 @@ function Activities({ tenantId }: { tenantId: string }) {
                 Add
               </Button>
             </form>
-            {active.length === 0 ? (
+            {canSearch && (
+              <div className="relative mb-3">
+                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <Input
+                  type="search"
+                  className="pl-9"
+                  placeholder="Search activities"
+                  aria-label="Search activities"
+                  value={search}
+                  onChange={(e) => setSearch(e.target.value)}
+                />
+              </div>
+            )}
+            {active.length > 0 && shown.length === 0 ? (
+              <p className="text-muted-foreground">No activity with that name.</p>
+            ) : active.length === 0 ? (
               <p className="text-muted-foreground">None yet. A tap just switches between in and out.</p>
             ) : (
               <ul className="divide-y rounded-xl border bg-card">
-                {active.map((a, i) => (
+                {shown.map((a, i) => (
                   <ActivityRow
                     key={a.id}
                     {...row(a)}
+                    canMove={!wanted}
+                    onPicture={(file) => picture.mutate({ id: a.id, file })}
                     onUp={i > 0 ? () => move(i, -1) : undefined}
                     onDown={i < active.length - 1 ? () => move(i, 1) : undefined}
                     onRemove={() => update.mutate({ id: a.id, patch: { archived: true } })}
@@ -204,14 +246,14 @@ function Activities({ tenantId }: { tenantId: string }) {
             </ul>
           </Section>
 
-          {archived.length > 0 && (
-            <details>
+          {shownArchived.length > 0 && (
+            <details open={!!wanted || undefined}>
               <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-muted-foreground">
-                Removed ({archived.length})
+                Removed ({shownArchived.length})
               </summary>
               <p className="mb-2 text-sm text-muted-foreground">Their past time still shows on the Hours page.</p>
               <ul className="divide-y rounded-xl border bg-card">
-                {archived.map((a) => (
+                {shownArchived.map((a) => (
                   <li key={a.id} className="flex items-center justify-between gap-2 px-4 py-2">
                     <span className="min-w-0 break-words">
                       {a.name} <Code code={a.code} />
@@ -282,6 +324,10 @@ function ActivityRow(props: {
   onEditChange: (name: string) => void
   onEditSave: () => void
   onEditCancel: () => void
+  /** Custom ones only. null takes the picture away. */
+  onPicture?: (file: File | null) => void
+  /** Not while only some of them are shown. */
+  canMove?: boolean
   onUp?: () => void
   onDown?: () => void
   /** Custom ones only. */
@@ -321,7 +367,8 @@ function ActivityRow(props: {
   )
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-2 px-4 py-2">
-      <span className="min-w-0 break-words font-semibold">
+      {props.onPicture && <Picture activity={activity} busy={busy} onChange={props.onPicture} />}
+      <span className="min-w-0 flex-1 break-words font-semibold">
         {activity.name}
         <Code code={activity.code} />
         {props.onRevert && (
@@ -329,13 +376,60 @@ function ActivityRow(props: {
         )}
       </span>
       <span className="ml-auto flex items-center">
-        {!isDefault && action(`Move ${activity.name} up`, <ArrowUp />, props.onUp)}
-        {!isDefault && action(`Move ${activity.name} down`, <ArrowDown />, props.onDown)}
+        {props.canMove && action(`Move ${activity.name} up`, <ArrowUp />, props.onUp)}
+        {props.canMove && action(`Move ${activity.name} down`, <ArrowDown />, props.onDown)}
         {action(`Rename ${activity.name}`, <Pencil />, props.onEditStart)}
         {isDefault
           ? props.onRevert && action(`Back to ${activity.defaultName}`, <RotateCcw />, props.onRevert)
           : action(`Remove ${activity.name}`, <Trash2 />, props.onRemove)}
       </span>
     </li>
+  )
+}
+
+/** The picture on its button on the tablet. Without one, a click asks for a file. */
+function Picture(props: { activity: Activity; busy: boolean; onChange: (file: File | null) => void }) {
+  const { activity, busy } = props
+  const input = useRef<HTMLInputElement>(null)
+  const choose = () => input.current?.click()
+  const look = 'flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-muted text-muted-foreground hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
+  return (
+    <>
+      {activity.pictureUrl ? (
+        <DropdownMenu>
+          <DropdownMenuTrigger disabled={busy} className={look} aria-label={`Picture of ${activity.name}`}>
+            {/* eslint-disable-next-line @next/next/no-img-element */}
+            <img src={activity.pictureUrl} alt="" className="h-full w-full object-cover" />
+          </DropdownMenuTrigger>
+          <DropdownMenuContent align="start">
+            <DropdownMenuItem onSelect={choose}>Change picture</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => props.onChange(null)}>Remove picture</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      ) : (
+        <button
+          type="button"
+          disabled={busy}
+          onClick={choose}
+          className={look}
+          aria-label={`Add a picture to ${activity.name}`}
+          title="Add picture"
+        >
+          <ImagePlus className="h-5 w-5" />
+        </button>
+      )}
+      <input
+        ref={input}
+        type="file"
+        accept="image/*"
+        aria-label={`Picture file for ${activity.name}`}
+        className="hidden"
+        onChange={(e) => {
+          const file = e.target.files?.[0]
+          if (file) props.onChange(file)
+          e.target.value = ''
+        }}
+      />
+    </>
   )
 }

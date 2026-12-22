@@ -1,12 +1,13 @@
 import { currentPass, lockMember, planForDays } from '../gym/passes/pass-sales';
 import { unfreezePass, voidSale } from '../gym/passes/pass-changes';
 import { addDays, nextPassStart } from '../gym/passes/pass-dates';
-import { Injectable, Logger } from '@nestjs/common';
+import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { localDateOf, localDayStart } from '../access/hours-report';
+import { createActivity, updateActivity } from '../activities/activities.service';
 import { finishPendingCard } from '../access/pending-card-tap';
-import { ActivityPayload, MAX_PUSH_BATCH, OutboxEvent, PushResult, TapPayload } from './sync.types';
+import { ActivityPayload, ActivitySavedPayload, MAX_PUSH_BATCH, OutboxEvent, PushResult, TapPayload } from './sync.types';
 
 type Tx = Prisma.TransactionClient;
 type Ctx = { tenantId: string; terminalId: string };
@@ -20,6 +21,7 @@ const EVENT_TYPES = new Set([
   'CARD_DISABLED',
   'DAILY_ENTRY',
   'ACTIVITY',
+  'ACTIVITY_SAVED',
 ]);
 
 /** A business-rule refusal: recorded, returned in rejected[], never retried by the device. */
@@ -171,6 +173,8 @@ export class SyncPushService {
         return this.dailyEntry(tx, ctx, ev);
       case 'ACTIVITY':
         return this.activity(tx, ctx, ev.payload as ActivityPayload);
+      case 'ACTIVITY_SAVED':
+        return this.activitySaved(tx, ctx, ev.payload as ActivitySavedPayload);
       case 'MEMBER_UPSERTED':
         return this.memberUpserted(tx, ctx, ev.payload);
       case 'PAYMENT_RECORDED':
@@ -289,6 +293,13 @@ export class SyncPushService {
       (await tx.activity.findFirst({ where: { id: p.activityId, tenantId: ctx.tenantId }, select })) ??
       (isStr(p.activityCode)
         ? await tx.activity.findFirst({ where: { code: p.activityCode, tenantId: ctx.tenantId }, select })
+        : null) ??
+      // Added on this tablet while offline, but the place already had one with that name: the time counts there.
+      (isStr(p.activityName)
+        ? await tx.activity.findFirst({
+            where: { name: { equals: p.activityName, mode: 'insensitive' }, kind: 'CUSTOM', archivedAt: null, tenantId: ctx.tenantId },
+            select,
+          })
         : null);
     if (!activity) throw new Rejection('INVALID_EVENT', 'Activity is not in this place');
     if (activity.kind === 'DEFAULT') throw new Rejection('INVALID_EVENT', 'IN and OUT are taps, not activities');
@@ -311,6 +322,36 @@ export class SyncPushService {
         },
       },
     });
+  }
+
+  /** The rules are the website's (activities.service.ts). Someone who lost the role since the change is refused. */
+  private async activitySaved(tx: Tx, ctx: Ctx, p: ActivitySavedPayload) {
+    const name = typeof p.name === 'string' ? p.name.trim() : undefined;
+    const badName = p.name !== undefined && (!name || name.length > 40);
+    const badArchived = p.archived !== undefined && typeof p.archived !== 'boolean';
+    const nothing = p.isNew ? !name : name === undefined && p.archived === undefined;
+    if (!isStr(p.id) || p.id.length > 100 || badName || badArchived || nothing) {
+      throw new Rejection('INVALID_EVENT', 'Malformed activity change');
+    }
+    const staff = isStr(p.staffId)
+      ? await tx.user.findFirst({
+          where: { id: p.staffId, tenantId: ctx.tenantId, role: { in: ['OWNER', 'MANAGER'] }, deletedAt: null },
+          select: { id: true },
+        })
+      : null;
+    if (!staff) throw new Rejection('INVALID_EVENT', 'Only an owner or manager can change activities');
+    try {
+      if (p.isNew) {
+        await createActivity(tx, ctx.tenantId, name!, staff.id, p.id);
+        return;
+      }
+      const current = await tx.activity.findFirst({ where: { id: p.id, tenantId: ctx.tenantId }, select: { kind: true } });
+      if (current?.kind === 'DEFAULT') throw new Rejection('INVALID_EVENT', 'IN and OUT are changed on the website');
+      await updateActivity(tx, ctx.tenantId, p.id, { name, archived: p.archived });
+    } catch (e) {
+      if (e instanceof HttpException) throw new Rejection('INVALID_EVENT', e.message);
+      throw e;
+    }
   }
 
   private async dailyEntry(tx: Tx, ctx: Ctx, ev: OutboxEvent) {

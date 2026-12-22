@@ -2,7 +2,8 @@ import { Inject, Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { STORAGE_PROVIDER } from '../../core/storage/storage.module';
 import type { StorageProvider } from '../../core/storage/storage-provider.interface';
-import type { SyncPhoto } from './sync.types';
+import { picturePath } from '../activities/activities.service';
+import type { SyncActivityPicture, SyncPhoto } from './sync.types';
 
 /** Per request. A slow tablet on a slow line asks again for the rest. */
 export const MAX_PHOTOS = 5;
@@ -38,20 +39,36 @@ export class SyncPhotosService {
     });
     const photos = await Promise.all(
       profiles.map(async ({ userId, photoVersion }): Promise<SyncPhoto | null> => {
-        try {
-          const photo = await this.storage.readMemberPhoto(`${tenantId}/${userId}/profile.jpg`, MAX_BYTES);
-          return {
-            memberId: userId,
-            version: photoVersion!,
-            type: photo?.type ?? null,
-            data: photo?.data.toString('base64') ?? null,
-          };
-        } catch (error) {
-          this.logger.warn(`Photo of ${userId} not read: ${(error as Error).message}`);
-          return null;
-        }
+        const photo = await this.read(`${tenantId}/${userId}/profile.jpg`);
+        return photo && { memberId: userId, version: photoVersion!, ...photo };
       }),
     );
-    return { photos: photos.filter((p): p is SyncPhoto => p !== null) };
+    return { photos: photos.filter((p) => p !== null) };
+  }
+
+  /** The same for activity buttons. The switch for photos is about people, so it doesn't count here. */
+  async activityPictures(tenantId: string, ids: string[]): Promise<{ pictures: SyncActivityPicture[] }> {
+    const activities = await this.prisma.activity.findMany({
+      where: { tenantId, id: { in: [...new Set(ids)].slice(0, MAX_PHOTOS) }, pictureVersion: { not: null } },
+      select: { id: true, pictureVersion: true },
+    });
+    const pictures = await Promise.all(
+      activities.map(async ({ id, pictureVersion }): Promise<SyncActivityPicture | null> => {
+        const picture = await this.read(picturePath(tenantId, id));
+        return picture && { activityId: id, version: pictureVersion!, ...picture };
+      }),
+    );
+    return { pictures: pictures.filter((p) => p !== null) };
+  }
+
+  /** null = storage had a problem. */
+  private async read(path: string): Promise<{ type: string | null; data: string | null } | null> {
+    try {
+      const file = await this.storage.readMemberPhoto(path, MAX_BYTES);
+      return { type: file?.type ?? null, data: file?.data.toString('base64') ?? null };
+    } catch (error) {
+      this.logger.warn(`Picture ${path} not read: ${(error as Error).message}`);
+      return null;
+    }
   }
 }

@@ -86,7 +86,12 @@ export type SyncActivity = {
   sortOrder: number;
   archived: boolean;
   updatedAt: number;
+  /** Changes with every new picture: ask GET /sync/activity-pictures for it. null = none. New in tablet 0.1.32. */
+  pictureVersion: string | null;
 };
+
+/** GET /sync/activity-pictures. `data` is base64; null = nothing to show for this version. */
+export type SyncActivityPicture = { activityId: string; version: string; type: string | null; data: string | null };
 
 export type AccessPolicy = {
   cooldownMs: number;
@@ -170,6 +175,17 @@ export type ActivityPayload = {
   deviceWallClockAt: number;
 };
 
+/** An owner or manager changed the activity list on the tablet (0.1.32). Only what changed is sent. */
+export type ActivitySavedPayload = {
+  /** Made by the tablet for a new one. */
+  id: string;
+  isNew: boolean;
+  name?: string;
+  /** true = removed, false = brought back. */
+  archived?: boolean;
+  staffId: string;
+};
+
 export type OutboxEvent = {
   id: string;
   type:
@@ -179,7 +195,8 @@ export type OutboxEvent = {
     | 'CARD_ASSIGNED'
     | 'CARD_DISABLED'
     | 'DAILY_ENTRY'
-    | 'ACTIVITY';
+    | 'ACTIVITY'
+    | 'ACTIVITY_SAVED';
   entityId: string;
   createdAt: number;
   deviceCreatedAt: number;

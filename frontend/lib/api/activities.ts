@@ -16,6 +16,8 @@ export interface Activity {
   sortOrder: number
   /** Removed (custom only). */
   archived: boolean
+  /** Shown on its button on the tablet. */
+  pictureUrl: string | null
   updatedAt: string
 }
 
@@ -36,6 +38,18 @@ export const activitiesApi = {
   /** Defaults only: the name back to IN / OUT. */
   async revert(id: string): Promise<Activity> {
     const response = await apiClient.post(`/admin/activities/${id}/revert`)
+    return response.data
+  },
+  async setPicture(id: string, file: File): Promise<Activity> {
+    const form = new FormData()
+    form.append('picture', file)
+    const response = await apiClient.post(`/admin/activities/${id}/picture`, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+    })
+    return response.data
+  },
+  async removePicture(id: string): Promise<Activity> {
+    const response = await apiClient.delete(`/admin/activities/${id}/picture`)
     return response.data
   },
   async reorder(ids: string[]): Promise<Activity[]> {

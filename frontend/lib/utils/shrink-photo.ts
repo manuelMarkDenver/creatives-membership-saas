@@ -1,13 +1,11 @@
-const MAX_SIDE = 512
-
 /**
  * A small JPEG of a photo, so it is quick to send and tablets can keep a copy. A picture this browser
  * can't read is sent as it is: the server still checks it.
  */
-export async function shrinkPhoto(file: File): Promise<File> {
+export async function shrinkPhoto(file: File, maxSide = 512): Promise<File> {
   try {
     const picture = await createImageBitmap(file) // turned the right way up
-    const scale = Math.min(1, MAX_SIDE / Math.max(picture.width, picture.height))
+    const scale = Math.min(1, maxSide / Math.max(picture.width, picture.height))
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(picture.width * scale))
     canvas.height = Math.max(1, Math.round(picture.height * scale))
