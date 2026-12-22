@@ -165,7 +165,7 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
                 pick({ from, to })
               }}
             >
-              <SelectTrigger className="min-w-0 max-sm:flex-1 sm:w-80" aria-label="Pay period">
+              <SelectTrigger className={cn('min-w-0 max-sm:flex-1 sm:w-80', overview.thirteenthMonth && 'max-sm:basis-full')} aria-label="Pay period">
                 <SelectValue placeholder="Earlier periods" />
               </SelectTrigger>
               <SelectContent>

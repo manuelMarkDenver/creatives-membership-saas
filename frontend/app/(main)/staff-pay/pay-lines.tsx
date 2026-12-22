@@ -40,6 +40,18 @@ function Item(props: { view: PayPeriodView; person: PayLine; item: PayItem; onSa
           )}
         </p>
       )}
+      {item.benefitId === TAX && item.how.length > 1 && (
+        <details>
+          <summary className="flex min-h-9 w-fit cursor-pointer items-center text-sm font-semibold text-muted-foreground" aria-label={`How: tax of ${person.name}`}>
+            How
+          </summary>
+          <ul className="space-y-1 pb-1 text-sm text-muted-foreground">
+            {item.how.map((h) => (
+              <li key={h}>{h}</li>
+            ))}
+          </ul>
+        </details>
+      )}
       {item.benefitId === TAX && onSaved && <TaxQuestions view={view} person={person} onSaved={onSaved} />}
       {isTaken && !!employer && <p className={HOW}>Employer adds {money(employer)}, not taken from pay.</p>}
       {own !== null && own < 0 && <p className={HOW}>Given back: more was taken earlier this month.</p>}
