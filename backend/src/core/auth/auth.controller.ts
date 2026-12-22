@@ -3,7 +3,6 @@ import {
   Get,
   Post,
   Body,
-  Query,
   Res,
   Req,
   UseGuards,
@@ -13,7 +12,6 @@ import {
   Param,
 } from '@nestjs/common';
 import type { Response, Request } from 'express';
-import { SupabaseService } from '../supabase/supabase.service';
 import { PrismaService } from '../prisma/prisma.service';
 import { AuthService } from './auth.service';
 import { AuthEventsService } from './auth-events.service';
@@ -103,7 +101,6 @@ class SetGooglePasswordDto {
 @Controller('auth')
 export class AuthController {
   constructor(
-    private readonly supabaseService: SupabaseService,
     private readonly prisma: PrismaService,
     private readonly authService: AuthService,
     private readonly authEventsService: AuthEventsService,
@@ -254,59 +251,6 @@ export class AuthController {
         error instanceof Error ? error.message : 'Google authentication failed';
       return res.redirect(
         `${process.env.FRONTEND_URL}/auth/error?message=${encodeURIComponent(errorMessage)}`,
-      );
-    }
-  }
-
-  /**
-   * Refresh access token
-   * POST /auth/refresh
-   */
-  @Get('refresh')
-  async refresh(@Query('refresh_token') refreshToken: string) {
-    if (!refreshToken) {
-      throw new BadRequestException('Refresh token is required');
-    }
-
-    try {
-      const session = await this.supabaseService.refreshSession(refreshToken);
-
-      return {
-        success: true,
-        data: {
-          access_token: session.session?.access_token,
-          refresh_token: session.session?.refresh_token,
-          expires_at: session.session?.expires_at,
-          user: session.user,
-        },
-      };
-    } catch (error) {
-      throw new InternalServerErrorException(
-        `Token refresh failed: ${error.message}`,
-      );
-    }
-  }
-
-  /**
-   * Sign out user
-   * POST /auth/logout
-   */
-  @Get('logout')
-  async logout(@Query('token') token: string) {
-    if (!token) {
-      throw new BadRequestException('Access token is required');
-    }
-
-    try {
-      await this.supabaseService.signOut(token);
-
-      return {
-        success: true,
-        message: 'Successfully signed out',
-      };
-    } catch (error) {
-      throw new InternalServerErrorException(
-        `Sign out failed: ${error.message}`,
       );
     }
   }

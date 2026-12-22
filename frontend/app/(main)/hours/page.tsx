@@ -67,13 +67,14 @@ function csvCell(value: string | number): string {
 }
 
 export default function HoursPage() {
-  const { tenantId } = usePlaceConfig()
+  const { tenantId, config } = usePlaceConfig()
   // A super admin picks the place in the menu. The filters belong to one place, so they start over.
   if (!tenantId) return <p className="text-muted-foreground">Pick a place first.</p>
-  return <Hours key={tenantId} tenantId={tenantId} />
+  return <Hours key={`${tenantId}${config.features.staffHours}`} tenantId={tenantId} staffFirst={config.features.staffHours} peopleWord={config.words.people} />
 }
 
-function Hours({ tenantId }: { tenantId: string }) {
+function Hours({ tenantId, staffFirst, peopleWord }: { tenantId: string; staffFirst: boolean; peopleWord: string }) {
+  const [wantStaff, setWantStaff] = useState(staffFirst)
   const [range, setRange] = useState(() => lastSevenDays(DEFAULT_TIMEZONE))
   const [branchFilter, setBranchFilter] = useState('all')
   const [personFilter, setPersonFilter] = useState('all')
@@ -108,11 +109,16 @@ function Hours({ tenantId }: { tenantId: string }) {
 
   const timeZone = data?.timezone || DEFAULT_TIMEZONE
   const utcOffset = data?.utcOffset || '+08:00'
-  const rows = data?.rows ?? []
-  const people = data?.people ?? []
+  // Where people work besides the place's own, the two are never mixed.
+  const hasStaff = staffFirst || !!data?.rows.some((r) => r.isStaff) || !!data?.people.some((p) => p.isStaff)
+  const inView = (p: { isStaff?: boolean }) => !hasStaff || !!p.isStaff === wantStaff
+  const rows = (data?.rows ?? []).filter(inView)
+  const people = (data?.people ?? []).filter(inView)
   const branches = useMemo(() => data?.branches ?? [], [data?.branches])
   const branchName = useMemo(() => new Map(branches.map((b) => [b.id, b.name])), [branches])
-  const activities = useMemo(() => data?.activities ?? [], [data?.activities])
+  const activities = (data?.activities ?? []).filter(
+    (a) => !hasStaff || rows.some((r) => r.activityPeriods?.some((p) => p.activityId === a.id)),
+  )
   // The place's own names for IN / OUT (Settings → Activities → Defaults).
   const tapLabel = (direction: 'IN' | 'OUT') =>
     (direction === 'IN' ? data?.labels?.in : data?.labels?.out) || direction
@@ -174,7 +180,7 @@ function Hours({ tenantId }: { tenantId: string }) {
     const url = window.URL.createObjectURL(blob)
     const a = document.createElement('a')
     a.href = url
-    a.download = `hours-${range.from}-to-${range.to}.csv`
+    a.download = `${hasStaff ? `${wantStaff ? 'staff' : peopleWord.toLowerCase()}-` : ''}hours-${range.from}-to-${range.to}.csv`
     a.click()
     window.URL.revokeObjectURL(url)
   }
@@ -203,6 +209,23 @@ function Hours({ tenantId }: { tenantId: string }) {
       />
 
       <div className="space-y-3">
+        {hasStaff && (
+          <div className="flex gap-2" role="group" aria-label="Whose hours">
+            {['Staff', peopleWord].map((name, i) => (
+              <Button
+                key={i}
+                variant={wantStaff === (i === 0) ? 'secondary' : 'outline'}
+                aria-pressed={wantStaff === (i === 0)}
+                onClick={() => {
+                  setWantStaff(i === 0)
+                  setPersonFilter('all')
+                }}
+              >
+                {name}
+              </Button>
+            ))}
+          </div>
+        )}
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex gap-2 max-sm:w-full">
             {(
@@ -288,7 +311,11 @@ function Hours({ tenantId }: { tenantId: string }) {
       ) : isError ? (
         <p className="text-destructive">{errorMessage}</p>
       ) : rows.length === 0 ? (
-        <p className="text-muted-foreground">No taps on these days.</p>
+        <p className="text-muted-foreground">
+          {hasStaff && wantStaff && people.length === 0
+            ? 'No staff yet. Add them on the people page, under Staff.'
+            : 'No taps on these days.'}
+        </p>
       ) : (
         <>
           <p className="text-sm text-muted-foreground">
@@ -322,13 +349,18 @@ function Hours({ tenantId }: { tenantId: string }) {
                         <span className="min-w-0 flex-1">
                           <span className="flex flex-wrap items-center gap-x-2 gap-y-1">
                             <span className="break-words font-semibold">{displayName(row)}</span>
-                            {row.missingTapOut && <Badge className={NEEDS_A_LOOK}>Missing tap out</Badge>}
+                            {row.atWork ? (
+                              <Badge variant="outline">In now</Badge>
+                            ) : (
+                              row.missingTapOut && <Badge className={NEEDS_A_LOOK}>Missing tap out</Badge>
+                            )}
                             {row.openActivity && <Badge variant="outline">Activity not ended</Badge>}
                             {row.edited && <Badge variant="secondary">Edited</Badge>}
                           </span>
                           <span className="block text-sm text-muted-foreground">
                             {tapLabel('IN')} {formatTime(row.firstIn, timeZone)} · {tapLabel('OUT')}{' '}
                             {formatTime(row.lastOut, timeZone)}
+                            {row.lastOut && dateIn(timeZone, new Date(row.lastOut)) !== row.date && ' (next day)'}
                           </span>
                           {done.length > 0 && (
                             <span className="block text-sm text-muted-foreground">

@@ -7,7 +7,6 @@ import {
   ConflictException,
 } from '@nestjs/common';
 import { PrismaService } from '../../../core/prisma/prisma.service';
-import { S3UploadService } from '../../../core/supabase/s3-upload.service';
 import { NotificationsService } from '../../../core/notifications/notifications.service';
 import { EmailService } from '../../../core/email/email.service';
 import { EventsService } from '../../access/events.service';
@@ -41,7 +40,6 @@ export class GymMembersService {
 
   constructor(
     private prisma: PrismaService,
-    private s3UploadService: S3UploadService,
     private notificationsService: NotificationsService,
     private emailService: EmailService,
     private eventsService: EventsService,

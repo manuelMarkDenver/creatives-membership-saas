@@ -2,11 +2,10 @@ import { Module } from '@nestjs/common';
 import { GymLocationsController } from './gym-locations.controller';
 import { BranchesModule } from '../../branches/branches.module';
 import { PrismaModule } from '../../../core/prisma/prisma.module';
-import { SupabaseModule } from '../../../core/supabase/supabase.module';
 import { SubscriptionsModule } from '../../subscriptions/subscriptions.module';
 
 @Module({
-  imports: [PrismaModule, SupabaseModule, SubscriptionsModule, BranchesModule],
+  imports: [PrismaModule, SubscriptionsModule, BranchesModule],
   controllers: [GymLocationsController],
   providers: [],
   exports: [],

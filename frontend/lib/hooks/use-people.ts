@@ -63,7 +63,7 @@ export function standingOf(p: Person, expires: boolean): Standing {
 
   // Waiting for a card hides the pass in the shared helper, so ask about the pass as if they had one.
   const asked = { ...p, gymMemberProfile: { ...profile, cardStatus: 'ACTIVE' } } as unknown as MemberData
-  const status = calculateMemberStatus(asked, { ignoreExpiry: !expires }).displayStatus
+  const status = calculateMemberStatus(asked, { ignoreExpiry: !expires || isStaff(p) }).displayStatus
   const end = newest?.endDate
   const left = end ? daysLeftText(manilaDaysUntil(end)) : ''
 
@@ -90,12 +90,15 @@ export const toneClass: Record<Tone, string> = {
   plain: 'text-muted-foreground',
 }
 
-/** Everyone at the current place who carries a card, staff logins left out. */
+/** They work here: they tap for their hours and need no pass. */
+export const isStaff = (p: Person) => !!p.gymMemberProfile?.isStaff
+
+/** Everyone at the current place who carries a card. `people`: the place's own; `staff`: who works there. Website logins are in neither. */
 export function usePeople() {
   const { tenantId } = usePlaceConfig()
   const query = useUsersByTenant(tenantId ?? '', {})
-  const people = ((query.data ?? []) as Person[]).filter((u) => (u.role as string) === 'CLIENT')
-  return { ...query, people }
+  const everyone = ((query.data ?? []) as Person[]).filter((u) => (u.role as string) === 'CLIENT')
+  return { ...query, people: everyone.filter((p) => !isStaff(p)), staff: everyone.filter(isStaff) }
 }
 
 /** The branches of the signed-in manager or staff member. Signing in doesn't tell; the place's list of everyone does. */

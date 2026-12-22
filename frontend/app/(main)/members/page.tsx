@@ -55,7 +55,7 @@ function OnePlace() {
   const params = useSearchParams()
   const { config, tenantId } = usePlaceConfig()
   const { canManage } = usePeopleRights()
-  const { people, isLoading, isError } = usePeople()
+  const { people: members, staff, isLoading, isError } = usePeople()
   const { data: branchData } = useBranchesByTenant(tenantId ?? '', { includeDeleted: false })
   const { data: waiting = [] } = usePendingAssignments()
 
@@ -64,23 +64,28 @@ function OnePlace() {
   const [branch, setBranch] = useState(params.get('branch') ?? 'all')
   const [page, setPage] = useState(Number(params.get('page')) || 1)
   const [adding, setAdding] = useState(false)
+  const hasStaff = config.features.staffHours || staff.length > 0
+  const [wantStaff, setWantStaff] = useState(params.get('show') === 'staff')
+  const onStaff = hasStaff && wantStaff
+  const people = onStaff ? staff : members
 
   // Kept in the address, so going back lands on the same list.
   useEffect(() => {
     const p = new URLSearchParams()
+    if (wantStaff) p.set('show', 'staff')
     if (search) p.set('q', search)
     if (filter !== 'all') p.set('status', filter)
     if (branch !== 'all') p.set('branch', branch)
     if (page > 1) p.set('page', String(page))
     lastList.search = p.size ? `?${p}` : ''
     window.history.replaceState(null, '', `/members${lastList.search}`)
-  }, [search, filter, branch, page])
+  }, [wantStaff, search, filter, branch, page])
 
   const branches = branchList(branchData)
-  const { person, people: peopleWord } = config.words
-  const expires = config.features.expiry
+  const { person, people: peopleWord } = onStaff ? { person: 'Staff', people: 'Staff' } : config.words
+  const expires = config.features.expiry && !onStaff
   const filters = FILTERS.filter(
-    (f) => !f.needs || (f.needs === 'expiry' ? expires : config.memberBilling === 'PASSES'),
+    (f) => !f.needs || (f.needs === 'expiry' ? expires : config.memberBilling === 'PASSES' && !onStaff),
   )
   const active = filters.find((f) => f.value === filter) ?? filters[0]
 
@@ -108,7 +113,7 @@ function OnePlace() {
         title={peopleWord}
         about={isLoading || isError ? undefined : `${people.filter((p) => !p.gymMemberProfile?.deletedAt).length} in all`}
         action={
-          canManage && (
+          canManage && (!onStaff || config.features.staffHours) && (
             <Button onClick={() => setAdding(true)}>
               <Plus />
               Add {person.toLowerCase()}
@@ -116,6 +121,25 @@ function OnePlace() {
           )
         }
       />
+
+      {hasStaff && (
+        <div className="flex gap-2" role="group" aria-label="Which people">
+          {[config.words.people, 'Staff'].map((name, i) => (
+            <Button
+              key={i}
+              variant={onStaff === (i === 1) ? 'secondary' : 'outline'}
+              aria-pressed={onStaff === (i === 1)}
+              onClick={() => {
+                setWantStaff(i === 1)
+                setFilter('all')
+                setPage(1)
+              }}
+            >
+              {name}
+            </Button>
+          ))}
+        </div>
+      )}
 
       {waiting.length > 0 && (
         <ul className="divide-y rounded-xl border border-amber-300 bg-amber-50 dark:border-amber-800 dark:bg-amber-950/40">
@@ -181,7 +205,11 @@ function OnePlace() {
         <p className="text-destructive">Could not load the list. Refresh the page to try again.</p>
       ) : rows.length === 0 ? (
         <p className="text-muted-foreground">
-          {people.length === 0 ? `No ${peopleWord.toLowerCase()} yet.` : 'Nobody matches.'}
+          {people.length > 0
+            ? 'Nobody matches.'
+            : onStaff
+              ? 'No staff yet. Add the people who work here to track their hours.'
+              : `No ${peopleWord.toLowerCase()} yet.`}
         </p>
       ) : (
         <ul className="divide-y rounded-xl border bg-card">
@@ -208,6 +236,7 @@ function OnePlace() {
 
       {adding && (
         <AddPersonDialog
+          staff={onStaff}
           branches={branches}
           onClose={() => setAdding(false)}
           onAdded={(id) => router.push(`/members/${id}`)}

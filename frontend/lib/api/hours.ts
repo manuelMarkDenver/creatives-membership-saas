@@ -61,6 +61,12 @@ export interface HoursRow {
   memberId: string
   name: string
   nickname: string | null
+  /** Works here, apart from the place's own people. */
+  isStaff?: boolean
+  /** On a shift right now, so the tap out isn't missing yet. */
+  atWork?: boolean
+  /** Their day can end the next morning. */
+  worksShifts?: boolean
   /** Local date (YYYY-MM-DD) in the report's timezone. */
   date: string
   firstIn: string | null
@@ -87,7 +93,7 @@ export interface HoursReport {
   to: string
   maxRangeDays: number
   branches: { id: string; name: string }[]
-  people: { id: string; name: string; nickname: string | null }[]
+  people: { id: string; name: string; nickname: string | null; isStaff?: boolean }[]
   /** Activities used in these rows, one column each. Empty for places without activities. Keyed by id. */
   activities?: { id: string; code?: string | null; name: string; archived: boolean }[]
   /** What the place calls a tap in / out (Settings → Activities → Defaults). Missing on older servers. */

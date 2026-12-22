@@ -71,6 +71,8 @@ export interface HoursRow extends HoursDay {
   isStaff: boolean;
   /** Someone who works shifts and is still in: not a missing tap out yet, also after midnight. */
   atWork: boolean;
+  /** Their day can end the next morning (shift-days.ts). */
+  worksShifts: boolean;
   /** The day has corrections (made on the web). Times above already include them. */
   edited: boolean;
   corrections: HoursCorrectionView[];
@@ -428,6 +430,7 @@ export class HoursService {
           name: person?.name || 'Unknown',
           nickname: person?.nickname ?? null,
           isStaff: staffIds.has(d.memberId),
+          worksShifts: shifts(d.memberId),
           atWork:
             d.missingTapOut && shifts(d.memberId) && now - Date.parse(d.taps[d.taps.length - 1].at) <= SHIFT_MAX_MS,
           edited: history.length > 0,

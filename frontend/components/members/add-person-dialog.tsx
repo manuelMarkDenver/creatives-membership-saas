@@ -22,8 +22,9 @@ import { apiError } from '@/lib/hooks/use-staff'
 import { useTenantSettings } from '@/lib/hooks/use-tenant-settings'
 import { usePlaceConfig } from '@/lib/place-types'
 
-/** Adds someone. Days and payment are asked only where people pay. Mount it only while open. */
+/** Adds someone. Days and payment are asked only where people pay, never of staff. Mount it only while open. */
 export function AddPersonDialog(props: {
+  staff: boolean
   branches: BranchOption[]
   onClose: () => void
   onAdded: (id: string) => void
@@ -40,8 +41,8 @@ export function AddPersonDialog(props: {
   )
   const [photo, setPhoto] = useState<{ file: File; url: string | null } | null>(null)
 
-  const pays = config.memberBilling === 'PASSES'
-  const word = config.words.person.toLowerCase()
+  const pays = config.memberBilling === 'PASSES' && !props.staff
+  const word = props.staff ? 'staff' : config.words.person.toLowerCase()
   const ready =
     !!fields.firstName.trim() && goodEmail(fields.email) && (!pays || (goodDays(days) && Number(amount) > 0))
 
@@ -54,6 +55,7 @@ export function AddPersonDialog(props: {
       email: email || undefined,
       phoneNumber: fields.phoneNumber.trim() || undefined,
       branchId: branchId || undefined,
+      ...(props.staff ? { isStaff: true } : {}),
       ...(pays ? { days: Number(days), paymentAmount: Number(amount) } : {}),
     })
     const id = data.userId as string
@@ -66,7 +68,7 @@ export function AddPersonDialog(props: {
       await membersApi.updateMember(id, extra).catch(() => missed.push('the extra details'))
     }
     if (photo) await gymMemberPhotosApi.uploadPhoto(id, photo.file).catch(() => missed.push('the photo'))
-    if (settings?.welcomeEmailEnabled && email) {
+    if (settings?.welcomeEmailEnabled && email && !props.staff) {
       await welcome
         .mutateAsync({
           email,
@@ -100,7 +102,11 @@ export function AddPersonDialog(props: {
           <DialogHeader>
             <DialogTitle>Add {word}</DialogTitle>
             <DialogDescription>
-              {pays ? 'A name, how many days, and what they paid.' : 'Only the first name is needed.'}
+              {props.staff
+                ? 'Only the first name is needed. They tap in and out for their hours. For signing in to this website, use Settings, Staff logins.'
+                : pays
+                  ? 'A name, how many days, and what they paid.'
+                  : 'Only the first name is needed.'}
             </DialogDescription>
           </DialogHeader>
           <div className="grid gap-4 sm:grid-cols-2">

@@ -39,7 +39,6 @@
     "@nestjs/platform-express": "^11.1.5",
     "@prisma/client": "^6.13.0",
     "@sendgrid/mail": "^8.1.6",
-    "@supabase/supabase-js": "^2.53.0",
     "@types/bcrypt": "^5.0.0",
     "@types/nodemailer": "^7.0.3",
     "axios": "^1.11.0",

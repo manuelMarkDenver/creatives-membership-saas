@@ -15,6 +15,7 @@ interface Person {
   memberId: string
   name: string
   nickname: string | null
+  isStaff?: boolean
 }
 
 export interface PresenceDashboard {
@@ -49,7 +50,14 @@ const duration = (seconds: number) => {
   const minutes = Math.round(seconds / 60)
   return `${Math.floor(minutes / 60)}h ${String(minutes % 60).padStart(2, '0')}m`
 }
-const nameOf = (p: Person) => (p.nickname ? `${p.name} (${p.nickname})` : p.name)
+const nameOf = (p: Person) => `${p.nickname ? `${p.name} (${p.nickname})` : p.name}${p.isStaff ? ', staff' : ''}`
+/** "3 students, 1 staff". */
+const countOf = (rows: Person[], place: PlaceConfig) => {
+  const staff = rows.filter((p) => p.isStaff).length
+  const own = rows.length - staff
+  const { person, people } = place.words
+  return `${own} ${(own === 1 ? person : people).toLowerCase()}${staff ? `, ${staff} staff` : ''}`
+}
 
 interface WidgetProps {
   data: PresenceDashboard | undefined
@@ -92,7 +100,7 @@ export function InNowWidget({ data, isLoading, isError, place }: WidgetProps) {
   return (
     <Shell
       title={`${inWord} now`}
-      description={isLoading || isError ? undefined : `${rows.length} ${rows.length === 1 ? place.words.person.toLowerCase() : place.words.people.toLowerCase()}`}
+      description={isLoading || isError ? undefined : countOf(rows, place)}
       isLoading={isLoading}
       isError={isError}
       empty={rows.length ? null : `Nobody is ${inWord.toLowerCase()} right now.`}

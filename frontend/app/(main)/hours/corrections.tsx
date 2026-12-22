@@ -74,7 +74,15 @@ export function CorrectionDialog({
   const [activityId, setActivityId] = useState(activities[0]?.id ?? '')
   const [reason, setReason] = useState('')
 
-  const at = (hhmm: string) => new Date(`${row.date}T${hhmm}:00${utcOffset}`).toISOString()
+  // A shift can end the next morning: before noon and earlier than the shift began means the day after.
+  const started = row.firstIn ? timeInputValue(row.firstIn, timeZone) : null
+  const editsStart = spec.type === 'change' && spec.target === row.taps[0]?.ref
+  const nextDay = (hhmm: string) => !!row.worksShifts && !editsStart && !!started && hhmm < started && hhmm < '12:00'
+  const at = (hhmm: string) => {
+    const when = new Date(`${row.date}T${hhmm}:00${utcOffset}`)
+    if (nextDay(hhmm)) when.setTime(when.getTime() + 24 * 60 * 60 * 1000)
+    return when.toISOString()
+  }
   const needsTime = spec.type !== 'cancel'
 
   const save = useMutation({
@@ -112,7 +120,7 @@ export function CorrectionDialog({
   const ready =
     reason.trim().length > 0 &&
     (!needsTime || /^\d{2}:\d{2}$/.test(time)) &&
-    (spec.type !== 'add-activity' || (!!activityId && (!endTime || endTime > time)))
+    (spec.type !== 'add-activity' || (!!activityId && (!endTime || at(endTime) > at(time))))
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
@@ -169,6 +177,9 @@ export function CorrectionDialog({
                 </div>
               )}
             </div>
+          )}
+          {needsTime && time && nextDay(time) && (
+            <p className="text-sm text-muted-foreground">This is the next morning.</p>
           )}
           <div className="space-y-2">
             <Label htmlFor="correction-reason">Reason</Label>

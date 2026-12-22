@@ -29,6 +29,7 @@ import { useBranchesByTenant } from '@/lib/hooks/use-branches'
 import { gymSubscriptionsApi } from '@/lib/api/gym-subscriptions'
 import { useActionReasons, useMemberHistory } from '@/lib/hooks/use-gym-member-actions'
 import {
+  isStaff,
   lastList,
   nameOf,
   passOf,
@@ -56,7 +57,8 @@ export default function PersonPage() {
 function LoadPerson() {
   const { id } = useParams<{ id: string }>()
   const { config } = usePlaceConfig()
-  const { people, isLoading, isError, isPending } = usePeople()
+  const { people: members, staff: workers, isLoading, isError, isPending } = usePeople()
+  const people = [...members, ...workers]
   const person = people.find((p) => p.id === id)
   if (person) return <OnePerson person={person} />
   return (
@@ -111,13 +113,14 @@ function OnePerson({ person }: { person: Person }) {
   const profile = person.gymMemberProfile
   const standing = standingOf(person, config.features.expiry)
   const pass = passOf(person)
-  const sellsPasses = config.memberBilling === 'PASSES'
+  const staff = isStaff(person)
+  const sellsPasses = config.memberBilling === 'PASSES' && !staff
   const serve = canServe(person) && !standing.deleted
   // Also from someone deleted, so their card can go to the next person
   const canTakeBack = canServe(person) && standing.card !== 'none'
   const passOver = !pass || manilaDaysUntil(pass.endDate) < 0
 
-  const word = config.words.person
+  const word = staff ? 'Staff' : config.words.person
   const label = (code: string) => plain(code).replace(/^Member\b/, word)
   const reasons = (category: string) => {
     const found = (reasonData as { category: string; reasons: string[] }[] | undefined)?.find((r) => r.category === category)
@@ -196,7 +199,7 @@ function OnePerson({ person }: { person: Person }) {
 
   return (
     <div className="max-w-2xl space-y-6">
-      <PageHeader title={name} back={{ name: config.words.people, href: `/members${lastList.search}` }} />
+      <PageHeader title={name} back={{ name: staff ? 'Staff' : config.words.people, href: `/members${lastList.search}` }} />
 
       <div className="flex flex-wrap items-center gap-4">
         <FaceButton person={person} canChange={canManage && !standing.deleted} />
@@ -341,7 +344,7 @@ function OnePerson({ person }: { person: Person }) {
         )}
       </Section>
 
-      {config.features.revenue && <Payments person={person} canChange={canManage && serve} />}
+      {config.features.revenue && !staff && <Payments person={person} canChange={canManage && serve} />}
       <History personId={person.id} money={sellsPasses} label={label} />
 
       {open === 'sell' && <SellDialog person={person} onClose={close} />}

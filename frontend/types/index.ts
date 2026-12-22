@@ -257,6 +257,8 @@ export interface GymMemberProfile {
   trainerContactNumber?: string
   /** Shown without a photo: a key of lib/avatars.ts */
   avatar?: string | null
+  /** Works at the place: taps for hours, needs no pass. */
+  isStaff?: boolean
   // Profile fields
   gender?: string
   height?: number
