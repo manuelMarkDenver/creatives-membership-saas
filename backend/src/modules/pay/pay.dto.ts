@@ -1,8 +1,9 @@
-import { Transform } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
 import {
   IsBoolean,
   IsIn,
   IsInt,
+  IsNumber,
   IsObject,
   IsOptional,
   IsString,
@@ -12,6 +13,7 @@ import {
   MaxLength,
   Min,
   Validate,
+  ValidateNested,
   ValidatorConstraint,
   ValidatorConstraintInterface,
 } from 'class-validator';
@@ -46,8 +48,8 @@ export class VersionDto extends PeriodDto {
 }
 
 export class CsvDto extends VersionDto {
-  @IsIn(['people', 'days'])
-  kind!: 'people' | 'days';
+  @IsIn(['people', 'days', 'premiums'])
+  kind!: 'people' | 'days' | 'premiums';
 }
 
 export class SettingsDto {
@@ -182,7 +184,7 @@ export class AmountDto extends PeriodDto {
   @MaxLength(80)
   memberId!: string;
 
-  /** A benefit's id, or 'missed' for days taken off monthly pay. */
+  /** A benefit's id, 'missed' for days taken off monthly pay, or the key of a premium. */
   @IsString()
   @MaxLength(80)
   what!: string;
@@ -198,6 +200,73 @@ export class AmountDto extends PeriodDto {
   @Min(0, AMOUNT)
   @Max(HIGHEST_AMOUNT, AMOUNT)
   employerCentavos?: number | null;
+}
+
+class PremiumRulesDto {
+  @IsOptional() @IsBoolean() overtime?: boolean;
+  @IsOptional() @IsBoolean() night?: boolean;
+  @IsOptional() @IsBoolean() restDay?: boolean;
+  @IsOptional() @IsBoolean() specialDay?: boolean;
+  @IsOptional() @IsBoolean() regularHoliday?: boolean;
+  @IsOptional() @IsBoolean() holidayNotWorked?: boolean;
+  @IsOptional() @IsBoolean() paidLeave?: boolean;
+  @IsOptional() @IsBoolean() late?: boolean;
+  @IsOptional() @IsBoolean() absent?: boolean;
+}
+
+class SalaryCoversDto {
+  @IsOptional() @IsBoolean() restDays!: boolean | null;
+  @IsOptional() @IsBoolean() specialDays!: boolean | null;
+  @IsOptional() @IsBoolean() regularHolidays!: boolean | null;
+}
+
+const DAYS = { message: 'Type the working days per year, from 200 to 400' };
+
+/** Only what is sent changes. */
+export class PremiumSettingsDto {
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => PremiumRulesDto)
+  rules?: PremiumRulesDto;
+
+  @IsOptional()
+  @IsBoolean()
+  overtimeByItself?: boolean;
+
+  @IsOptional()
+  @IsBoolean()
+  needsDayBefore?: boolean;
+
+  /** Hundredths of a percent by name; null = the official one. Checked by the service. */
+  @IsOptional()
+  @IsObject()
+  percentages?: Record<string, number | null>;
+
+  @IsOptional()
+  @IsNumber({ maxDecimalPlaces: 2 }, DAYS)
+  @Min(200, DAYS)
+  @Max(400, DAYS)
+  daysPerYear?: number | null;
+
+  /** What the salary pays for, with a number of days of the place's own. */
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => SalaryCoversDto)
+  covers?: SalaryCoversDto | null;
+}
+
+export class OvertimeTickDto {
+  @IsString()
+  @MaxLength(80)
+  memberId!: string;
+
+  @Validate(IsDay)
+  date!: string;
+
+  @IsBoolean()
+  ticked!: boolean;
 }
 
 export class LastOfMonthDto extends PeriodDto {

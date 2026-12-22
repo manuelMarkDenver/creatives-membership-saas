@@ -1,4 +1,4 @@
-import { Cell, daysTable, footer, peopleTable, Table } from './pay-tables';
+import { Cell, daysTable, footer, peopleTable, premiumsTable, Table } from './pay-tables';
 import { money } from './pay-text';
 import type { PeriodView } from './pay.service';
 
@@ -30,4 +30,5 @@ function toCsv(table: Table, view: PeriodView): string {
 }
 
 export const peopleCsv = (view: PeriodView) => toCsv(peopleTable(view), view);
+export const premiumsCsv = (view: PeriodView) => toCsv(premiumsTable(view), view);
 export const daysCsv = (view: PeriodView) => toCsv(daysTable(view), view);

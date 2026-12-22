@@ -1,7 +1,7 @@
 import { NotFoundException } from '@nestjs/common';
 import { Prisma, Role } from '@prisma/client';
 import type { PrismaService } from '../../core/prisma/prisma.service';
-import { localDateOf } from '../access/hours-report';
+import { localDateOf, type HoursDay } from '../access/hours-report';
 import { HoursService } from '../access/hours.service';
 import { worksShifts } from '../access/shift-days';
 import { resolvePlaceConfig } from '../place-types/place-types';
@@ -35,6 +35,16 @@ export interface PayDay {
   missingTapOut: boolean;
   /** Tapped in and working right now, so nothing is missing yet. */
   inNow: boolean;
+  stretches: PayStretch[];
+}
+
+/** From a tap in to its tap out, and the paid parts of it. */
+export interface PayStretch {
+  startsAt: string;
+  /** Null = never tapped out, or still in. */
+  endsAt: string | null;
+  /** Without the unpaid breaks. Together they are the day's paid time. */
+  paid: { startsAt: string; endsAt: string }[];
 }
 
 export interface PayHours {
@@ -147,12 +157,38 @@ export async function readHours(
       paidSeconds: r.paidSeconds,
       missingTapOut: r.missingTapOut && !r.atWork && !flexible,
       inNow: r.atWork && !flexible,
+      stretches: stretchesOf(r),
     });
   }
   return {
     people: [...people.values()].sort((a, b) => a.name.localeCompare(b.name)),
     days: days.sort((a, b) => a.date.localeCompare(b.date)),
   };
+}
+
+/** The same time as `paidSeconds` (hours-report.ts), as from and to. */
+function stretchesOf({ taps, activityPeriods, lastOut }: Pick<HoursDay, 'taps' | 'activityPeriods' | 'lastOut'>): PayStretch[] {
+  const breaks = activityPeriods
+    .filter((p) => !p.paid && p.end && lastOut && p.end <= lastOut)
+    .map((p) => ({ from: p.start, to: p.end as string }))
+    .sort((a, b) => a.from.localeCompare(b.from));
+  const found: PayStretch[] = [];
+  for (let i = 0; i < taps.length; i += 2) {
+    const startsAt = taps[i].at;
+    const endsAt = taps[i + 1]?.at ?? null;
+    const paid: PayStretch['paid'] = [];
+    if (endsAt) {
+      let at = startsAt;
+      for (const b of breaks) {
+        if (b.to <= at || b.from >= endsAt) continue;
+        if (b.from > at) paid.push({ startsAt: at, endsAt: b.from });
+        at = b.to;
+      }
+      if (at < endsAt) paid.push({ startsAt: at, endsAt });
+    }
+    found.push({ startsAt, endsAt, paid });
+  }
+  return found;
 }
 
 /** Changes when the hours of a day do. */

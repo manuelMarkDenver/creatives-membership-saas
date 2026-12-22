@@ -14,7 +14,7 @@ import {
 import type { User } from '@prisma/client';
 import { GetUser } from '../../core/auth/decorators/get-user.decorator';
 import { placeOf } from '../../core/guard/tenant-scope';
-import { daysCsv, peopleCsv } from './pay-csv';
+import { daysCsv, peopleCsv, premiumsCsv } from './pay-csv';
 import { periodXlsx } from './pay-xlsx';
 import {
   AcceptDto,
@@ -27,7 +27,9 @@ import {
   LastOfMonthDto,
   LockDto,
   OfficialSwitchDto,
+  OvertimeTickDto,
   PeriodDto,
+  PremiumSettingsDto,
   RateDto,
   ReopenDto,
   SettingsDto,
@@ -69,7 +71,7 @@ export class PayController {
   @Header('Content-Type', 'text/csv; charset=utf-8')
   async csv(@Query() query: CsvDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
     const view = await this.pay.periodOrVersion(placeOf(user, picked), query);
-    return query.kind === 'people' ? peopleCsv(view) : daysCsv(view);
+    return { people: peopleCsv, days: daysCsv, premiums: premiumsCsv }[query.kind](view);
   }
 
   /** Everything in one Excel file, which Google Sheets opens too. */
@@ -135,6 +137,24 @@ export class PayController {
   @Put('last-of-month')
   saveLastOfMonth(@Body() body: LastOfMonthDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
     return this.pay.saveLastOfMonth(placeOf(user, picked), body);
+  }
+
+  // ── Overtime, holidays, leave and lateness ──
+
+  @Get('premiums')
+  premiums(@GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.pay.premiumSettings(placeOf(user, picked));
+  }
+
+  @Put('premiums')
+  savePremiums(@Body() body: PremiumSettingsDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.pay.savePremiumSettings(user.id, placeOf(user, picked), body);
+  }
+
+  /** The overtime of one shift counts, or not. */
+  @Put('overtime')
+  tickOvertime(@Body() body: OvertimeTickDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.pay.tickOvertime(user.id, placeOf(user, picked), body);
   }
 
   // ── Benefits and deductions ──
