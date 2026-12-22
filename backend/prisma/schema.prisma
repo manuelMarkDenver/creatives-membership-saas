@@ -70,6 +70,10 @@ model Tenant {
   billing                         TenantBilling?
   tenantInvoices                  TenantInvoice[]
   viewAsSessions                  ViewAsSession[]
+  paySettings                     PaySettings?
+  payRates                        PayRate[]
+  payAcceptedDays                 PayAcceptedDay[]
+  payRecords                      PayRecord[]
 }
 
 model Branch {
@@ -1228,4 +1232,110 @@ enum TenantInvoiceStatus {
   PENDING
   PAID
   CANCELLED
+}
+
+// ── Staff pay (add-on, src/modules/pay). People are plain ids with their name written down, never
+// relations: a work record must outlive the account it is about (employers keep it for 3 years).
+
+enum PaySchedule {
+  TWICE_A_MONTH
+  WEEKLY
+  TWO_WEEKS
+  MONTHLY
+  OWN_DATES
+}
+
+enum PayUnit {
+  HOUR
+  DAY
+}
+
+enum PayRecordStatus {
+  APPROVED
+  REOPENED
+}
+
+/// How a place cuts its days into pay periods. No row = twice a month.
+model PaySettings {
+  tenantId  String      @id
+  schedule  PaySchedule @default(TWICE_A_MONTH)
+  /// WEEKLY and TWO_WEEKS: a day (YYYY-MM-DD) a period starts on.
+  firstDay  String?
+  updatedAt DateTime    @updatedAt
+  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+/// What someone is paid from a day on, until their next rate starts.
+model PayRate {
+  id          String   @id @default(uuid())
+  tenantId    String
+  memberId    String
+  unit        PayUnit
+  centavos    Int
+  /// Manila day, YYYY-MM-DD.
+  startsOn    String
+  createdById String
+  createdAt   DateTime @default(now())
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, memberId, startsOn])
+}
+
+/// A missing tap out the owner takes as it is. Only good while the day still has these paid seconds.
+model PayAcceptedDay {
+  id             String   @id @default(uuid())
+  tenantId       String
+  memberId       String
+  date           String
+  paidSeconds    Int
+  acceptedByName String
+  createdAt      DateTime @default(now())
+  tenant         Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, memberId, date])
+}
+
+/// One approval of a pay period: the numbers as they were. Its lines are never changed; reopening marks it
+/// and approving again adds the next version. A place that has any can't be deleted for good.
+model PayRecord {
+  id             String          @id @default(uuid())
+  tenantId       String
+  /// Manila days, YYYY-MM-DD, both included.
+  from           String
+  to             String
+  version        Int
+  status         PayRecordStatus @default(APPROVED)
+  approvedAt     DateTime        @default(now())
+  approvedById   String
+  approvedByName String
+  reopenedAt     DateTime?
+  reopenedById   String?
+  reopenedByName String?
+  reopenReason   String?
+  tenant         Tenant          @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  lines          PayRecordLine[]
+
+  @@unique([tenantId, from, to, version])
+  @@index([tenantId, status])
+}
+
+model PayRecordLine {
+  id              String    @id @default(uuid())
+  recordId        String
+  memberId        String
+  name            String
+  nickname        String?
+  daysWorked      Int
+  paidSeconds     Int
+  /// Estimate in centavos; null = no rate.
+  grossCentavos   Int?
+  daysWithoutRate Int
+  /// Rates used: [{ unit, centavos, startsOn }].
+  rates           Json
+  /// Every day with its taps (PayDayView in pay.service.ts).
+  days            Json
+  record          PayRecord @relation(fields: [recordId], references: [id], onDelete: Restrict)
+
+  @@unique([recordId, memberId])
+  @@index([memberId])
 }
