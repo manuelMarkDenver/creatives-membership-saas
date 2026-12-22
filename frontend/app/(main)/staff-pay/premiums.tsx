@@ -1,13 +1,14 @@
 'use client'
 
 import { useId } from 'react'
-import { useMutation } from '@tanstack/react-query'
+import { useMutation, useQuery } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
 import { Badge } from '@/components/ui/badge'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { PayLine, PayPeriodView, PossibleOvertime, PremiumItem, staffPayApi } from '@/lib/api/staff-pay'
 import { apiError } from '@/lib/hooks/use-staff'
+import { usePlaceConfig } from '@/lib/place-types'
 import { manilaDate } from '@/lib/utils/manila-day'
 import { cn } from '@/lib/utils'
 import { AmountEditor, Amounts, HOW, Row, stamp } from './amount-editor'
@@ -16,9 +17,15 @@ import { count, daysText, duration, money, shortDay } from './format'
 const LOOK = 'text-amber-700 dark:text-amber-400'
 const hours = (minutes: number) => duration(minutes * 60)
 
+/** Rest days and holidays go by the clock: hours after midnight are on the day they are really in. */
+const daysOf = (i: PremiumItem) =>
+  ['REST_DAY', 'SPECIAL_DAY', 'REGULAR_HOLIDAY'].includes(i.kind) && i.parts.length
+    ? [...new Set(i.parts.map((p) => p.clockDate))].sort()
+    : i.days
+
 /** "Nov 17 to 19 · 6h 00m x 25%": what a line is about, here and on paper. */
 export const aboutPremium = (i: PremiumItem) =>
-  [daysText(i.days), [i.minutes > 0 && hours(i.minutes), i.percent !== null && `${i.percent}%`].filter(Boolean).join(' x ')]
+  [daysText(daysOf(i)), [i.minutes > 0 && hours(i.minutes), i.percent !== null && `${i.percent}%`].filter(Boolean).join(' x ')]
     .filter(Boolean)
     .join(' · ')
 
@@ -96,8 +103,16 @@ export function OvertimeList({ person, onSaved }: { person: PayLine; onSaved?: (
     // Waits for the new amounts, so the box doesn't jump back in between
     onSettled: () => onSaved?.(),
   })
+  const { tenantId } = usePlaceConfig()
+  const { data: settings } = useQuery({
+    queryKey: ['staff-pay', tenantId, 'premiums'],
+    queryFn: staffPayApi.premiums,
+    enabled: !!onSaved && overtime.length > 0,
+    staleTime: 0,
+  })
   if (!overtime.length) return null
-  const byItself = overtime.some((o) => o.counts && !o.ticked)
+  // Old ticks stay when a place lets overtime count by itself. A locked period goes by what it has
+  const byItself = (!!onSaved && !!settings?.overtimeByItself) || overtime.some((o) => o.counts && !o.ticked)
   return (
     <section aria-label={`Possible overtime of ${name}`} className="mb-1 mt-2 rounded-lg border bg-card p-3 text-sm">
       <h3 className="font-semibold">{byItself ? 'Overtime' : 'Possible overtime'}</h3>
