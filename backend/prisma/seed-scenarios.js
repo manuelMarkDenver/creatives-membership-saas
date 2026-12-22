@@ -11,6 +11,10 @@
  * Every branch gets a front-desk staff user with a PIN, a terminal (pairing code), available inventory
  * cards, a walk-in (DAILY) card, a super-admin card and a disabled card. Members cover every access
  * outcome: active, expiring soon, expired, suspended, never subscribed, cancelled.
+ * Muscle Mania Cebu also has people who work there and tap for hours (no pass, no login), with 14 days of taps.
+ *
+ * On a database that already has these gyms (node prisma/seed-scenarios.js without the wipe) it only adds
+ * the people who work there if they are missing, and leaves everything else as it is.
  *
  * Real RFID cards: copy prisma/scenario-cards.example.json to prisma/scenario-cards.local.json
  * (git-ignored) and map your card numbers to slot names. The seeder prints every slot name.
@@ -71,6 +75,20 @@ const day = (offsetDays) => {
 //   nosub     member, never paid            -> DENY_EXPIRED
 //   cancelled paid then cancelled (voided)  -> DENY_EXPIRED
 const STANDARD_KINDS = ['active', 'expiring', 'expired', 'suspended', 'nosub', 'cancelled'];
+
+// People who work at a branch and tap for hours. Manila times; the slot in scenario-cards.local.json is
+// <branch>/staff-<key>. `off` = days of the week off (0 = Sunday). Nobody gets a tap in the future, and only
+// the end of last night's guard shift falls on today, so everyone else's next tap is an IN.
+const STAFF_DAYS = 14;
+const WORKERS = {
+  'mm-cebu': [
+    { key: 'coach', name: 'Paolo Dizon', job: 'Coach', taps: ['09:00', '17:00'], off: [0] },
+    { key: 'frontdesk', name: 'Jessa Molina', job: 'Front desk', taps: ['08:00', '12:00', '13:00', '17:00'], off: [0], forgotOutDaysAgo: 5 },
+    { key: 'cleaner', name: 'Nena Abad', job: 'Cleaner', taps: ['06:00', '14:00'], off: [3] },
+    { key: 'maintenance', name: 'Arnel Quizon', job: 'Maintenance', taps: ['10:00', '14:00', '15:00', '19:00'], off: [0, 6] },
+    { key: 'guard', name: 'Rodel Pineda', job: 'Night guard', taps: ['22:00', '06:00+1'], off: [], exact: true },
+  ],
+};
 
 const TENANTS = [
   {
@@ -134,8 +152,118 @@ function loadCardOverrides() {
   return bySlot;
 }
 
+// ── People who work there ────────────────────────────────────────────────────
+/** One person's taps for the last STAFF_DAYS days, oldest first, none later than now. */
+function workerTaps(worker, workerIndex) {
+  const today = new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString().slice(0, 10); // Manila
+  const taps = [];
+  let forgot = false;
+  for (let ago = STAFF_DAYS; ago >= 1; ago -= 1) {
+    const date = new Date(Date.parse(`${today}T00:00:00Z`) - ago * DAY);
+    if (worker.off.includes(date.getUTCDay())) continue;
+    // Forgot to tap out once: the first working day from forgotOutDaysAgo on.
+    const forgets = !forgot && ago <= (worker.forgotOutDaysAgo ?? 0);
+    if (forgets) forgot = true;
+    const times = forgets ? worker.taps.slice(0, -1) : worker.taps;
+    times.forEach((time, i) => {
+      const [clock, plus] = time.split('+');
+      const at = Date.parse(`${date.toISOString().slice(0, 10)}T${clock}:00+08:00`) + (plus ? DAY : 0);
+      // A few minutes early or late, the same on every run.
+      const minutes = worker.exact ? 0 : ((ago * 7 + i * 5 + workerIndex * 3) % 13) - 6;
+      taps.push(new Date(at + minutes * 60 * 1000));
+    });
+  }
+  return taps.filter((at) => at.getTime() <= Date.now());
+}
+
+/** Adds the people who work at this branch, each with a card and past taps. Someone already there is left alone. */
+async function seedWorkers({ tenant, tenantIndex, branch, branchKey, overrides, usedOverrides, report }) {
+  for (const [i, worker] of (WORKERS[branchKey] ?? []).entries()) {
+    const slot = `${branchKey}/staff-${worker.key}`;
+    if (overrides[slot]) usedOverrides.add(slot);
+    const scenario = `staff-${worker.key}`;
+    const existing = await prisma.gymMemberProfile.findFirst({
+      where: { tenantId: tenant.id, primaryBranchId: branch.id, isStaff: true, profileMetadata: { path: ['scenario'], equals: scenario } },
+    });
+    if (existing) {
+      report.cards.push([slot, existing.cardUid ?? '(no card)', `${worker.name}, ${worker.job}: already there, left as is`]);
+      continue;
+    }
+    // Their own made-up range, so members keep the numbers they had.
+    const uid = overrides[slot] ?? `9${tenantIndex}9${String(i + 1).padStart(7, '0')}`;
+    const taken = await prisma.inventoryCard.findUnique({ where: { uid } });
+    if (taken && (taken.status !== 'AVAILABLE' || taken.allocatedGymId !== branch.id)) {
+      throw new Error(`The card for ${slot} is already in use; map another one in scenario-cards.local.json`);
+    }
+    const taps = workerTaps(worker, i);
+    const [firstName, lastName] = worker.name.split(' ');
+    await prisma.$transaction(async (tx) => {
+      const user = await tx.user.create({ data: { firstName, lastName, role: 'CLIENT', tenantId: tenant.id } });
+      await tx.gymMemberProfile.create({
+        data: {
+          userId: user.id,
+          tenantId: tenant.id,
+          role: 'GYM_MEMBER',
+          isStaff: true,
+          status: 'ACTIVE',
+          primaryBranchId: branch.id,
+          accessLevel: 'SINGLE_BRANCH',
+          joinedDate: day(-60),
+          profileMetadata: { allowedBranchIds: [], scenario, job: worker.job },
+          cardStatus: 'ACTIVE',
+          cardUid: uid,
+          cardAssignedAt: day(-STAFF_DAYS - 1),
+          totalVisits: taps.length,
+          lastVisit: taps[taps.length - 1],
+        },
+      });
+      await tx.gymUserBranch.create({
+        data: { userId: user.id, branchId: branch.id, tenantId: tenant.id, accessLevel: 'READ_ONLY' },
+      });
+      await tx.inventoryCard.upsert({
+        where: { uid },
+        update: { status: 'ASSIGNED' },
+        create: { uid, allocatedGymId: branch.id, status: 'ASSIGNED' },
+      });
+      await tx.card.create({ data: { uid, gymId: branch.id, memberId: user.id, type: 'MONTHLY', active: true } });
+      await tx.event.createMany({
+        data: taps.map((createdAt) => ({
+          gymId: branch.id,
+          type: 'ACCESS_ALLOW',
+          cardUid: uid,
+          memberId: user.id,
+          createdAt,
+          meta: { source: 'scenario-seed', reason: 'OK' },
+        })),
+      });
+    });
+    report.cards.push([slot, uid, `${worker.name}, ${worker.job}: works here, taps IN / OUT for hours`]);
+  }
+}
+
+/** Returns false on an empty database. Otherwise tops up the people who work there and seeds nothing else. */
+async function topUpExisting(overrides) {
+  const report = { cards: [] };
+  let found = false;
+  for (const [tIndex, t] of TENANTS.entries()) {
+    const tenant = await prisma.tenant.findUnique({ where: { slug: t.slug } });
+    if (!tenant) continue;
+    found = true;
+    for (const b of t.branches) {
+      const branch = await prisma.branch.findFirst({ where: { tenantId: tenant.id, name: b.name, deletedAt: null } });
+      if (!branch) continue;
+      await seedWorkers({ tenant, tenantIndex: tIndex + 1, branch, branchKey: b.key, overrides, usedOverrides: new Set(), report });
+    }
+  }
+  if (!found) return false;
+  console.log('These gyms are already here; only missing people who work there were added (npm run db:scenarios starts over).');
+  for (const [slot, uid, what] of report.cards) console.log(`   ${slot.padEnd(28)} ${uid.padEnd(12)} ${what}`);
+  return true;
+}
+
 async function main() {
   const overrides = loadCardOverrides();
+  if (await topUpExisting(overrides)) return;
   const usedOverrides = new Set();
   let synthetic = 0;
   const uidFor = (slot, tenantIndex) => {
@@ -307,6 +435,7 @@ async function main() {
         await prisma.inventoryCard.create({ data: { uid, allocatedGymId: branch.id, status: 'DISABLED' } });
         report.cards.push([slot, uid, 'DENY_DISABLED (lost card)']);
       }
+      await seedWorkers({ tenant, tenantIndex, branch, branchKey: b.key, overrides, usedOverrides, report });
     }
 
     // Owner keeps a member profile like the web app creates (not synced to tablets as a member).
