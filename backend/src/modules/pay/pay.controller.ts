@@ -147,6 +147,7 @@ export class PayController {
   }
 
   @Put('premiums')
+  @PlaceOnly()
   savePremiums(@Body() body: PremiumSettingsDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
     return this.pay.savePremiumSettings(user.id, placeOf(user, picked), body);
   }

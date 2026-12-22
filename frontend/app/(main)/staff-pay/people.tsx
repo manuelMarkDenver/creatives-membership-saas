@@ -135,7 +135,7 @@ export function People(props: {
                 </TableRow>
                 {open === p.memberId && (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={hasFinalPay ? 6 : 5} className="whitespace-normal bg-muted/40 px-4 py-2">
+                    <TableCell colSpan={hasFinalPay ? 6 : 5} className="whitespace-normal bg-muted/40 px-4 py-2 [&:has([role=checkbox])]:pr-4">
                       {detail(p)}
                     </TableCell>
                   </TableRow>

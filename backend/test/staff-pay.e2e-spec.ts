@@ -626,10 +626,14 @@ describe('Staff pay (e2e)', () => {
       const body = { official: 'sss', isOn: true };
       const refused = await p.pay('put', '/benefits/official', body, admin).expect(403);
       expect(refused.body.message).toContain('Access denied');
+      const rules = { rules: { overtime: true } };
+      await p.pay('get', '/premiums', undefined, admin).expect(200);
+      await p.pay('put', '/premiums', rules, admin).expect(403);
       const { token } = (await http(admin, 'post', '/admin/view-as', { tenantId: p.id }).expect(201)).body;
       await p.pay('put', '/benefits/official', body, token).expect(403);
       await http(token, 'post', '/admin/view-as/full-access', { reason: 'Helping the owner' }).expect(200);
       await p.pay('put', '/benefits/official', body, token).expect(200);
+      await p.pay('put', '/premiums', rules, token).expect(200);
     });
 
     it('twice a month: benefits only in the second half, and the snapshot keeps how', async () => {
