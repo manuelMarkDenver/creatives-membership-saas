@@ -18,6 +18,7 @@ import { canUsePay } from '@/lib/pay-access'
 import { ScheduleDialog, SCHEDULES } from '../dialogs'
 import { count, fullDay, monthText } from '../format'
 import { BenefitDialog, RemoveDialog, RuleDialog, TAKES } from './benefit-dialogs'
+import { Premiums } from './premiums'
 
 export default function StaffPaySettingsPage() {
   const { data: profile } = useProfile()
@@ -56,6 +57,12 @@ function Settings({ tenantId, readOnly }: { tenantId: string; readOnly: boolean 
           Change
         </Button>
       </section>
+      {readOnly && (
+        <p className="text-sm text-muted-foreground">
+          The place decides what it uses, so you can only look at the rest. View it as its owner to help.
+        </p>
+      )}
+      <Premiums tenantId={tenantId} readOnly={readOnly} />
       <section aria-label="Benefits and deductions" className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
@@ -72,11 +79,6 @@ function Settings({ tenantId, readOnly }: { tenantId: string; readOnly: boolean 
             </Button>
           )}
         </div>
-        {readOnly && (
-          <p className="text-sm text-muted-foreground">
-            The place decides what it uses, so you can only look here. View it as its owner to help.
-          </p>
-        )}
         {!benefits.data ? (
           <p className="text-muted-foreground">Loading...</p>
         ) : (
