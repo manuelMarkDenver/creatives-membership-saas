@@ -17,6 +17,7 @@ import { BillingService } from '../../modules/billing/billing.service';
 import { newBillingRecord } from '../../modules/billing/billing-records';
 import * as bcrypt from 'bcrypt';
 import {
+  addOnOverrides,
   cleanFeatureOverrides,
   placeTypeForCategory,
   resolvePlaceConfig,
@@ -405,6 +406,10 @@ export class TenantsService {
       if (featureOverrides !== undefined) {
         const clean = cleanFeatureOverrides(featureOverrides);
         updateData.featureOverrides = Object.keys(clean).length ? clean : Prisma.DbNull;
+      } else if (data.placeType && data.placeType !== existingTenant.placeType) {
+        // Another kind of place starts from its own features. The add-ons the place has stay.
+        const addOns = addOnOverrides(existingTenant.featureOverrides);
+        updateData.featureOverrides = Object.keys(addOns).length ? addOns : Prisma.DbNull;
       }
 
       // Only regenerate slug if a new name is provided

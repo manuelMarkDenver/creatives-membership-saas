@@ -25,20 +25,6 @@ export interface PlaceFeatures {
 }
 export type FeatureKey = keyof PlaceFeatures
 
-export const FEATURE_LABELS: Record<FeatureKey, string> = {
-  plans: 'Membership plans',
-  walkIns: 'Walk-ins (Daily)',
-  revenue: 'Revenue and payments',
-  expiry: 'Passes expire',
-  hours: 'Hours page',
-  activities: 'Activities on the tablet',
-  staffHours: 'Staff tap for their hours',
-  staffPay: 'Staff pay (add-on)',
-}
-
-/** Turned off by the server for types with no member billing, whatever the switches say. */
-export const MONEY_FEATURES: FeatureKey[] = ['plans', 'walkIns', 'revenue', 'expiry']
-
 export type DashboardWidgetKey =
   | 'business-overview'
   | 'analytics'

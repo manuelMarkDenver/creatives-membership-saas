@@ -3,12 +3,12 @@
 import { Suspense, useState } from 'react'
 import Link from 'next/link'
 import { useParams, useRouter, useSearchParams } from 'next/navigation'
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
-import { PlaceTypeFields } from '@/components/admin/place-type-fields'
+import { PlaceFeatures } from '@/components/admin/place-features'
 import { SuperOnly } from '@/components/admin/super-only'
 import { PageHeader } from '@/components/layout/page-header'
 import { Section } from '@/components/members/section'
+import { KindSelect } from '@/components/places/kind-select'
 import { OwnerPasswordDialog, type OwnerPassword } from '@/components/places/owner-password'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -16,10 +16,9 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
-import { tenantsApi, type UpdateTenantDto } from '@/lib/api/tenants'
+import type { UpdateTenantDto } from '@/lib/api/tenants'
 import { apiError } from '@/lib/hooks/use-staff'
 import {
-  tenantKeys,
   useDeleteTenant,
   useResetTenantOwnerPassword,
   useTenantOwner,
@@ -29,7 +28,7 @@ import {
 } from '@/lib/hooks/use-tenants'
 import { useViewAsOwner } from '@/lib/hooks/use-view-as'
 import { useTenantContext } from '@/lib/providers/tenant-context'
-import type { PlaceFeatures } from '@/lib/place-types'
+import { usePlaceTypes } from '@/lib/place-types'
 import type { Tenant } from '@/types'
 
 type Place = Tenant & {
@@ -103,11 +102,11 @@ function PlaceDetails() {
           Viewing as owner ended. It stops after 15 minutes without activity.
         </p>
       )}
-      <Details place={place} />
+      <PlaceFeatures tenantId={place.id} placeName={place.name} />
       <Kind place={place} />
+      <Details place={place} />
       <Owner place={place} />
       <Emails place={place} />
-      <CrossBranch place={place} />
       <Look place={place} />
       <DeletePlace place={place} />
     </div>
@@ -215,23 +214,23 @@ function Details({ place }: { place: Place }) {
 }
 
 function Kind({ place }: { place: Place }) {
-  const saved = {
-    placeType: place.placeType || 'general',
-    overrides: (place.placeConfig?.overrides ?? place.featureOverrides ?? {}) as Partial<PlaceFeatures>,
-  }
-  const [form, setForm] = useState(saved)
+  const saved = place.placeType || 'general'
+  const [kind, setKind] = useState(saved)
   const { save, saving } = useSavePlace(place)
+  const missing = usePlaceTypes().data?.types.find((t) => t.key === kind)?.notAvailable ?? []
   return (
-    <Form
-      title="Kind and features"
-      changed={!same(form, saved)}
-      saving={saving}
-      onSave={() => save({ placeType: form.placeType, featureOverrides: form.overrides })}
-    >
-      <PlaceTypeFields placeType={form.placeType} overrides={form.overrides} onChange={setForm} />
-      {form.placeType !== saved.placeType && (
+    <Form title="Kind of place" changed={kind !== saved} saving={saving} onSave={() => save({ placeType: kind })}>
+      <div className="space-y-1.5">
+        <Label htmlFor="edit-place-type" className="sr-only">
+          Kind of place
+        </Label>
+        <KindSelect id="edit-place-type" value={kind} onChange={setKind} />
+        {missing.length > 0 && <p className="text-sm text-muted-foreground">Not available yet: {missing.join(', ')}.</p>}
+      </div>
+      {kind !== saved && (
         <p className="text-sm text-muted-foreground">
-          This changes its words and pages. Its price follows too, if it has never had an invoice.
+          Its words, pages and features become the usual ones for this kind. Add-ons stay. Its price follows too, if it
+          has never had an invoice.
         </p>
       )}
     </Form>
@@ -423,29 +422,6 @@ function Emails({ place }: { place: Place }) {
         <p className="text-sm text-muted-foreground">Put a comma between emails.</p>
       </div>
     </Form>
-  )
-}
-
-/** Paid add-on. Saved as soon as it is switched. */
-function CrossBranch({ place }: { place: Place }) {
-  const queryClient = useQueryClient()
-  const change = useMutation({
-    mutationFn: (on: boolean) => tenantsApi.setCrossBranch(place.id, on),
-    onSuccess: () => toast.success('Saved'),
-    onError: (error) => toast.error(apiError(error, 'Could not save. Try again.')),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: tenantKeys.lists() }),
-  })
-  return (
-    <Section title="Add-on">
-      <Choice
-        id="cross-branch"
-        name="One card for more than one branch"
-        about="The place can then let people into its other branches."
-        checked={!!place.crossBranchAccessEnabled}
-        disabled={change.isPending}
-        onChange={(on) => change.mutate(on)}
-      />
-    </Section>
   )
 }
 
