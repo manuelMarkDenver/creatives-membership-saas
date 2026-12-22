@@ -143,7 +143,7 @@ function CardStock() {
         <>
           <div className="grid gap-3 sm:grid-cols-3">
             <Select value={status} onValueChange={(v) => setStatus(v as Status)}>
-              <SelectTrigger aria-label="Which cards">
+              <SelectTrigger className="w-full" aria-label="Which cards">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>

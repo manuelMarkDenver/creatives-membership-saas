@@ -46,7 +46,7 @@ export function BranchPicker(props: { id: string; branches: Branch[]; value: str
     <div className="space-y-1.5">
       <Label htmlFor={props.id}>Branch</Label>
       <Select value={props.value} onValueChange={props.onChange} disabled={props.branches.length === 0}>
-        <SelectTrigger id={props.id}>
+        <SelectTrigger id={props.id} className="w-full">
           <SelectValue placeholder="Pick a branch" />
         </SelectTrigger>
         <SelectContent>

@@ -61,7 +61,7 @@ export function getPasswordRequirements(
   if (config.requireUppercase) {
     requirements.push({
       test: (password) => /[A-Z]/.test(password),
-      label: 'Contains uppercase letter',
+      label: 'A capital letter',
       value: 'uppercase',
     })
   }
@@ -69,7 +69,7 @@ export function getPasswordRequirements(
   if (config.requireLowercase) {
     requirements.push({
       test: (password) => /[a-z]/.test(password),
-      label: 'Contains lowercase letter',
+      label: 'A small letter',
       value: 'lowercase',
     })
   }
@@ -77,7 +77,7 @@ export function getPasswordRequirements(
   if (config.requireNumber) {
     requirements.push({
       test: (password) => /[0-9]/.test(password),
-      label: 'Contains number',
+      label: 'A number',
       value: 'number',
     })
   }
@@ -85,7 +85,7 @@ export function getPasswordRequirements(
   if (config.requireSpecialChar) {
     requirements.push({
       test: (password) => /[^A-Za-z0-9]/.test(password),
-      label: 'Contains special character',
+      label: 'A symbol, like ! or #',
       value: 'special',
     })
   }

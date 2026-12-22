@@ -18,7 +18,7 @@ export function KindSelect(props: { id: string; value: string; onChange: (key: s
   return (
     <div className="space-y-1.5">
       <Select value={props.value} onValueChange={props.onChange}>
-        <SelectTrigger id={props.id}>
+        <SelectTrigger id={props.id} className="w-full">
           <SelectValue placeholder={data ? 'Pick one' : 'Loading...'} />
         </SelectTrigger>
         <SelectContent className="max-h-80">
@@ -39,7 +39,7 @@ export function KindSelect(props: { id: string; value: string; onChange: (key: s
       {isError && <p className="text-sm text-destructive">Could not load the kinds of place. Refresh the page.</p>}
       {kind && (
         <p className="text-sm text-muted-foreground">
-          Your people are called {kind.words.people.toLowerCase()}.{' '}
+          The people are called {kind.words.people.toLowerCase()}.{' '}
           {kind.memberBilling === 'NONE' ? 'They don’t pay to come in.' : 'They can pay for passes.'}
         </p>
       )}

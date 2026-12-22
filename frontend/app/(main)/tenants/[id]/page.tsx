@@ -210,7 +210,7 @@ function Kind({ place }: { place: Place }) {
   const { save, saving } = useSavePlace(place)
   return (
     <Form
-      title="Kind of place"
+      title="Kind and features"
       changed={!same(form, saved)}
       saving={saving}
       onSave={() => save({ placeType: form.placeType, featureOverrides: form.overrides })}

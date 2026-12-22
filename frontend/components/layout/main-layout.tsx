@@ -16,7 +16,7 @@ import {
 } from '@/lib/hooks/use-role-navigation'
 import { authManager } from '@/lib/auth/auth-utils'
 import { BillingBanner } from '@/components/billing/billing-banner'
-import OnboardingWrapper from '@/components/onboarding-wrapper'
+import { FirstSteps } from '@/components/first-steps'
 import { useTenantValidation } from '@/lib/hooks/use-auth-validation'
 import { usePlaceConfig } from '@/lib/place-types'
 import { APP_NAME, APP_WORDMARK_DARK, APP_WORDMARK_LIGHT } from '@/lib/branding'
@@ -229,7 +229,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
 
   // First-time steps are for owners only
   if (profile.role === 'OWNER' && profile.tenantId) {
-    return <OnboardingWrapper tenantId={profile.tenantId}>{layoutContent}</OnboardingWrapper>
+    return <FirstSteps tenantId={profile.tenantId}>{layoutContent}</FirstSteps>
   }
 
   return layoutContent

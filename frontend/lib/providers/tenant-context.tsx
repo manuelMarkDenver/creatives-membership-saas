@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useEffect, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useState } from 'react'
 import { setTenantContext } from '@/lib/api'
 import { Tenant } from '@/types'
 import { authManager } from '@/lib/auth/auth-utils'
@@ -15,7 +15,12 @@ interface TenantContextType {
 const TenantContext = createContext<TenantContextType | undefined>(undefined)
 
 export function TenantProvider({ children }: { children: React.ReactNode }) {
-  const [currentTenant, setCurrentTenant] = useState<Tenant | null>(null)
+  const [currentTenant, keepTenant] = useState<Tenant | null>(null)
+  // The place goes on every request, so it is set before anything reloads for the new one
+  const setCurrentTenant = useCallback((tenant: Tenant | null) => {
+    setTenantContext(tenant?.id ?? null)
+    keepTenant(tenant)
+  }, [])
   const [tenantId, setTenantId] = useState<string | null>(null)
   const [mounted, setMounted] = useState(false)
 

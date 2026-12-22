@@ -105,6 +105,11 @@ apiClient.interceptors.response.use(
       return Promise.reject(new Error('Network error - unable to reach server. Please check your connection.'))
     }
 
+    // A wrong password is not an ended session: say what the server said and stay here
+    if (error.response?.status === 401 && /\/auth\/(login|change-password)$/.test(error.config?.url || '')) {
+      return Promise.reject(new Error(error.response.data?.message || 'Wrong email or password'))
+    }
+
     // Handle authentication errors (401 - Unauthorized)
     if (error.response?.status === 401) {
       console.error('401 Authentication error:', {
@@ -185,6 +190,7 @@ export const authApi = {
   registerTenant: async (data: {
     name: string
     category: string
+    placeType?: string
     ownerFirstName: string
     ownerLastName: string
     ownerEmail: string
@@ -202,6 +208,11 @@ export const authApi = {
   },
 
   // Resend verification email
+  setInitialPassword: async (token: string, password: string) => {
+    const response = await apiClient.post('/auth/set-initial-password', { token, password })
+    return response.data
+  },
+
   resendVerification: async (email: string) => {
     const response = await apiClient.post('/auth/resend-verification', { email })
     return response.data

@@ -30,10 +30,10 @@ export function useUpdatePasswordSecurityLevel() {
       systemSettingsApi.updatePasswordSecurityLevel(level),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: systemSettingsKeys.all })
-      toast.success('Password security level updated successfully')
+      toast.success('Saved')
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Failed to update password security level')
+      toast.error(error.response?.data?.message || 'Could not save. Try again.')
     },
   })
 }
@@ -50,10 +50,10 @@ export function useUpdateGlobalAdminSettings() {
     }) => systemSettingsApi.updateGlobalAdminSettings(data),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: systemSettingsKeys.all })
-      toast.success('Global admin notification settings updated successfully')
+      toast.success('Saved')
     },
     onError: (error: any) => {
-      toast.error(error.response?.data?.message || 'Failed to update global admin settings')
+      toast.error(error.response?.data?.message || 'Could not save. Try again.')
     },
   })
 }

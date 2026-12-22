@@ -1,7 +1,6 @@
 'use client'
 
 import { useState } from 'react'
-import { Crown } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
@@ -28,10 +27,10 @@ export function AdminControls({ billing }: { billing: BillingOverview }) {
   const newBlocks = Number(blocks)
 
   return (
-    <Card className="border-amber-300 dark:border-amber-800">
+    <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2 text-lg">
-          <Crown className="h-4 w-4 text-amber-500" />
+          
           Super admin
         </CardTitle>
         <CardDescription>
