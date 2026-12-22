@@ -15,6 +15,15 @@ import {
 } from '@/lib/hooks/use-place-features'
 import { pesos } from '@/lib/utils/billing-format'
 
+const CHANGED = (
+  <Badge
+    variant="outline"
+    className="border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950/40 dark:text-amber-200"
+  >
+    Changed by hand
+  </Badge>
+)
+
 const onOff = (on: boolean) => (on ? 'on' : 'off')
 
 function priceOf({ monthlyPrice, freeForNow }: AddOnSwitch) {
@@ -71,8 +80,8 @@ export function PlaceFeatures({ tenantId, placeName }: { tenantId: string; place
           {data.features.map((f: FeatureSwitch) =>
             row(
               f,
-              f.blocked ? null : f.changed ? <Badge>Changed</Badge> : <Badge variant="outline">Usual</Badge>,
-              f.changed ? `Changed by hand. Usually ${onOff(f.usual)}.` : undefined,
+              f.blocked ? null : f.changed ? CHANGED : <Badge variant="outline">Usual</Badge>,
+              f.changed ? `Usually ${onOff(f.usual)}.` : undefined,
             ),
           )}
         </ul>

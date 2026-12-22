@@ -13,6 +13,7 @@ import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
+import { Pager } from '@/components/ui/pager'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useBillingList } from '@/lib/hooks/use-billing'
 import { usePlacesFeatures, type PlaceInShort } from '@/lib/hooks/use-place-features'
@@ -21,6 +22,8 @@ import { useViewAsOwner } from '@/lib/hooks/use-view-as'
 import { useTenantContext } from '@/lib/providers/tenant-context'
 import { manilaDate } from '@/lib/utils/manila-day'
 import type { Tenant } from '@/types'
+
+const PAGE_SIZE = 25
 
 export default function PlacesPage() {
   return (
@@ -37,8 +40,10 @@ function Places() {
   const { setCurrentTenant } = useTenantContext()
   const { data, isLoading, isError } = useTenants()
   const { data: billing } = useBillingList()
-  const [search, setSearch] = useState('')
-  const [show, setShow] = useState(useSearchParams()?.get('show') ?? 'all')
+  const params = useSearchParams()
+  const [search, setSearch] = useState(params?.get('q') ?? '')
+  const [show, setShow] = useState(params?.get('show') ?? 'all')
+  const [page, setPage] = useState(Number(params?.get('page')) || 1)
   const [adding, setAdding] = useState(false)
   const features = usePlacesFeatures()
   const viewAs = useViewAsOwner()
@@ -61,8 +66,17 @@ function Places() {
 
   // Kept in the address, so going back lands on the same list.
   useEffect(() => {
-    window.history.replaceState(null, '', show === 'all' ? '/tenants' : `/tenants?show=${show}`)
-  }, [show])
+    const p = new URLSearchParams()
+    if (search) p.set('q', search)
+    if (show !== 'all') p.set('show', show)
+    if (page > 1) p.set('page', String(page))
+    window.history.replaceState(null, '', p.size ? `/tenants?${p}` : '/tenants')
+  }, [search, show, page])
+  const onPage = Math.min(page, Math.max(1, Math.ceil(shown.length / PAGE_SIZE)))
+  const change = (set: (v: string) => void) => (v: string) => {
+    set(v)
+    setPage(1)
+  }
 
   const open = (place: Tenant) => {
     setCurrentTenant(place)
@@ -86,11 +100,11 @@ function Places() {
         <Input
           className="min-w-52 flex-1"
           value={search}
-          onChange={(e) => setSearch(e.target.value)}
+          onChange={(e) => change(setSearch)(e.target.value)}
           placeholder="Search name or kind"
           aria-label="Search"
         />
-        <Select value={active.value} disabled={!features.data} onValueChange={setShow}>
+        <Select value={active.value} disabled={!features.data} onValueChange={change(setShow)}>
           <SelectTrigger aria-label="Show" className="max-sm:w-full">
             <SelectValue />
           </SelectTrigger>
@@ -115,7 +129,7 @@ function Places() {
         <p className="text-muted-foreground">{places.length > 0 ? 'No place matches.' : 'No places yet.'}</p>
       ) : (
         <ul className="divide-y rounded-xl border bg-card">
-          {shown.map((place) => {
+          {shown.slice((onPage - 1) * PAGE_SIZE, onPage * PAGE_SIZE).map((place) => {
             const branches = place.branches?.length ?? 0
             return (
               <li key={place.id} className="flex items-center gap-2 pr-2">
@@ -161,6 +175,7 @@ function Places() {
           })}
         </ul>
       )}
+      <Pager page={onPage} pageSize={PAGE_SIZE} total={shown.length} onChange={setPage} />
       {adding && <AddPlaceDialog onClose={() => setAdding(false)} />}
     </div>
   )
