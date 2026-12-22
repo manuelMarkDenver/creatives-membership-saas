@@ -84,10 +84,10 @@ export default function MainLayout({ children }: MainLayoutProps) {
     hasStaffPage,
     canUsePay(profile),
   )
-  // An accountant only has Hours and Staff pay, so any other address goes to Hours. The server refuses the rest.
+  // An accountant only has Hours, Staff pay and the schedules, so any other address goes to Hours. The server refuses the rest.
   const router = useRouter()
   const isAccountant = profile?.role === 'ACCOUNTANT'
-  const elsewhere = isAccountant && !['/hours', '/staff-pay'].some((p) => pathname === p || pathname.startsWith(`${p}/`))
+  const elsewhere = isAccountant && !['/hours', '/staff-pay', '/settings/work-days'].some((p) => pathname === p || pathname.startsWith(`${p}/`))
   useEffect(() => {
     if (elsewhere) router.replace('/hours')
   }, [elsewhere, router])

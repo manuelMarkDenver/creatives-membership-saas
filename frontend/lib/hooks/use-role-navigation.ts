@@ -1,7 +1,9 @@
 import { useMemo } from 'react'
 import {
   Building2,
+  CalendarClock,
   CalendarDays,
+  CalendarHeart,
   Clock,
   CreditCard,
   Home,
@@ -19,7 +21,7 @@ import {
   Wallet,
 } from 'lucide-react'
 import { Role } from '@/types'
-import { activitiesPageName, hasPageFor, type FeatureKey, type PlaceConfig } from '@/lib/place-types'
+import { activitiesPageName, hasPageFor, hasStaffBreaks, type FeatureKey, type PlaceConfig } from '@/lib/place-types'
 
 export interface NavigationItem {
   name: string
@@ -31,6 +33,8 @@ export interface NavigationItem {
   addOn?: boolean
   /** The people who work there: only where there are any (useHasStaffPage). */
   staffPage?: boolean
+  /** Only where people work: staff hours, or a time clock. */
+  workPlace?: boolean
   /** The name is the place's word for its people (Members, Employees, Family members...). */
   peopleWord?: boolean
   /** Other addresses that belong to this item, so it stays marked while they are open. */
@@ -56,6 +60,8 @@ const ACTIVITIES: NavigationItem = {
   icon: ListChecks,
   feature: 'activities',
 }
+/** Under Settings for owners and managers. In the menu for who has no Settings page. */
+const WORK_DAYS: NavigationItem = { name: 'Schedules and leave', href: '/settings/work-days', icon: CalendarClock, workPlace: true }
 const PLANS: NavigationItem = {
   name: 'Plans',
   href: '/membership-plans',
@@ -79,6 +85,7 @@ const ALL_PLACES: NavigationItem[] = [
   { name: 'Card stock', href: '/admin/inventory-cards', icon: CreditCard },
   { name: 'Import people', href: '/admin/imports/members', icon: Upload },
   { name: 'Official rates', href: '/admin/official-rates', icon: Landmark },
+  { name: 'Holidays', href: '/admin/holidays', icon: CalendarHeart },
   { name: 'System settings', href: '/admin/settings', icon: SlidersHorizontal },
 ]
 
@@ -108,14 +115,14 @@ function groupsFor(role: Role, placeName?: string): NavigationGroup[] {
       return [
         { title: 'All places', items: ALL_PLACES },
         // The rest works on one place, so it needs one to be picked.
-        ...(placeName ? [{ title: placeName, items: [PEOPLE, STAFF, HOURS, STAFF_PAY, ACTIVITIES, BRANCHES, BILLING] }] : []),
+        ...(placeName ? [{ title: placeName, items: [PEOPLE, STAFF, HOURS, STAFF_PAY, WORK_DAYS, ACTIVITIES, BRANCHES, BILLING] }] : []),
       ]
     case 'OWNER':
       return [{ items: [OVERVIEW, PEOPLE, STAFF, WALK_INS, HOURS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
     case 'MANAGER':
       return [{ items: [OVERVIEW, PEOPLE, STAFF, WALK_INS, HOURS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
     case 'ACCOUNTANT':
-      return [{ items: [HOURS, STAFF_PAY] }]
+      return [{ items: [HOURS, STAFF_PAY, WORK_DAYS] }]
     case 'STAFF':
       return [{ items: [OVERVIEW, PEOPLE, STAFF, WALK_INS, BRANCHES] }]
     default:
@@ -142,6 +149,7 @@ export function useRoleNavigation(
         items: group.items
           .filter((item) => !item.staffPage || hasStaffPage)
           .filter((item) => item !== STAFF_PAY || mayPay)
+          .filter((item) => !item.workPlace || (!!place && hasStaffBreaks(place)))
           .filter((item) => !item.feature || (place ? hasPageFor(place, item.feature) : !item.addOn))
           .map((item) => {
             if (place && item.peopleWord) return { ...item, name: place.words.people }

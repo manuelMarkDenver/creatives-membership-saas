@@ -14,6 +14,7 @@ import { Payments } from '@/components/members/payments'
 import { ReasonDialog } from '@/components/members/reason-dialog'
 import { RemindMenu } from '@/components/members/remind-menu'
 import { Section } from '@/components/members/section'
+import { WorkDaysSection } from '@/components/members/work-days-section'
 import { WorkSection } from '@/components/members/work-section'
 import { branchList } from '@/components/staff/branch-picker'
 import { Button } from '@/components/ui/button'
@@ -346,6 +347,8 @@ function OnePerson({ person }: { person: Person }) {
       )}
 
       {works && <WorkSection person={person} canChange={canManage && !standing.deleted} />}
+      {/* Front desk staff don't see schedules and leave */}
+      {works && canManage && <WorkDaysSection person={person} canChange={!standing.deleted} />}
 
       <Section title="Details">
         {rows.length === 0 ? (

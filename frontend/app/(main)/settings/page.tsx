@@ -1,9 +1,9 @@
 'use client'
 
 import Link from 'next/link'
-import { ChevronRight, KeyRound, ListChecks, Mail, MapPin, Receipt, Tablet } from 'lucide-react'
+import { CalendarClock, ChevronRight, KeyRound, ListChecks, Mail, MapPin, Receipt, Tablet } from 'lucide-react'
 import { useProfile } from '@/lib/hooks/use-gym-users'
-import { activitiesPageName, hasPageFor, usePlaceConfig } from '@/lib/place-types'
+import { activitiesPageName, hasPageFor, hasStaffBreaks, usePlaceConfig } from '@/lib/place-types'
 
 /** Everything that is set once and rarely changed. Password and light or dark are in the account menu. */
 export default function SettingsPage() {
@@ -27,6 +27,13 @@ export default function SettingsPage() {
           href: '/settings/activities',
           icon: ListChecks,
           show: hasPageFor(place, 'activities'),
+        },
+        {
+          name: 'Schedules and leave',
+          about: 'Working days, holidays and leave of people who work here',
+          href: '/settings/work-days',
+          icon: CalendarClock,
+          show: hasStaffBreaks(place),
         },
         { name: 'Tablet', about: 'Photos when someone taps', href: '/settings/tablet', icon: Tablet, show: isOwner },
         { name: 'Emails', about: 'Who gets them, and which ones', href: '/tenant-settings', icon: Mail, show: isOwner },

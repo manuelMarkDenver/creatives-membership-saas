@@ -77,6 +77,11 @@ model Tenant {
   payBenefits                     PayBenefit[]
   payAmounts                      PayAmount[]
   payPeriodChoices                PayPeriodChoice[]
+  workSchedules                   WorkSchedule[]
+  workScheduleUses                WorkScheduleUse[]
+  placeHolidays                   PlaceHoliday[]
+  leaveKinds                      LeaveKind[]
+  leaves                          Leave[]
 }
 
 model Branch {
@@ -247,6 +252,8 @@ model User {
   tenant                    Tenant?                   @relation(fields: [tenantId], references: [id])
   createdActivities         Activity[]                @relation("ActivityCreatedBy")
   correctionsAbout          EventCorrection[]         @relation("EventCorrectionMember")
+  leaves                    Leave[]
+  workScheduleUses          WorkScheduleUse[]
   correctionsMade           EventCorrection[]         @relation("EventCorrectionCreatedBy")
   viewAsSessions            ViewAsSession[]
 }
@@ -1524,4 +1531,172 @@ model PayPeriodChoice {
   tenant        Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@id([tenantId, from, to])
+}
+
+/// Working days and times of a place (src/modules/work-days). They are in the versions.
+model WorkSchedule {
+  id         String                @id @default(uuid())
+  tenantId   String
+  name       String
+  archivedAt DateTime?
+  createdAt  DateTime              @default(now())
+  updatedAt  DateTime              @updatedAt
+  tenant     Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  versions   WorkScheduleVersion[]
+  uses       WorkScheduleUse[]
+
+  @@index([tenantId])
+}
+
+/// What a schedule is from a day on, until the next version starts. Earlier days keep theirs: pay looks back.
+model WorkScheduleVersion {
+  id            String       @id @default(uuid())
+  scheduleId    String
+  /// YYYY-MM-DD. The first version has FIRST_DAY (schedule-rules.ts).
+  startsOn      String
+  /// Seven, Sunday first: null = rest day, else { start: "22:00", end: "06:00", breakMinutes: 60 }.
+  days          Json
+  /// Up to this many minutes after the start nobody is late.
+  graceMinutes  Int          @default(5)
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  schedule      WorkSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@unique([scheduleId, startsOn])
+}
+
+/// Who has which schedule from a day on, until their next one. Without a person: the place's usual one.
+model WorkScheduleUse {
+  id            String        @id @default(uuid())
+  tenantId      String
+  memberId      String?
+  /// Null = none, unless followsUsual.
+  scheduleId    String?
+  /// A person goes back to the place's usual one.
+  followsUsual  Boolean       @default(false)
+  startsOn      String
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member        User?         @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  schedule      WorkSchedule? @relation(fields: [scheduleId], references: [id], onDelete: NoAction)
+
+  @@index([tenantId, memberId, startsOn])
+}
+
+enum HolidayKind {
+  REGULAR
+  /// Special non-working day.
+  SPECIAL
+  /// Special working day: an ordinary day of work.
+  SPECIAL_WORKING
+}
+
+enum HolidayListStatus {
+  DRAFT
+  CONFIRMED
+}
+
+/// The holidays of one year, for every place (src/modules/work-days). Only confirmed lists count, and of
+/// several for a year the one confirmed last. The database refuses to change or delete a confirmed one.
+model HolidayList {
+  id              String            @id @default(uuid())
+  year            Int
+  status          HolidayListStatus @default(DRAFT)
+  /// [{ date, name, kind }], by date.
+  days            Json
+  /// The proclamation, by number, and where it is.
+  issuance        String
+  source          String
+  createdById     String?
+  createdAt       DateTime          @default(now())
+  updatedAt       DateTime          @updatedAt
+  confirmedById   String?
+  confirmedByName String?
+  confirmedAt     DateTime?
+
+  @@index([year, status])
+}
+
+/// A place's own change to the list: a day it adds, or one it leaves out.
+model PlaceHoliday {
+  id            String       @id @default(uuid())
+  tenantId      String
+  /// YYYY-MM-DD
+  date          String
+  name          String
+  /// Null = the place leaves out this day of the list.
+  kind          HolidayKind?
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime     @default(now())
+  removedAt     DateTime?
+  removedByName String?
+  tenant        Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, date])
+}
+
+/// A kind of leave a place gives, under its own name.
+model LeaveKind {
+  id          String    @id @default(uuid())
+  tenantId    String
+  name        String
+  paid        Boolean
+  /// Per calendar year, whole or half days. Null = no limit. Going over is allowed.
+  daysPerYear Float?
+  archivedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  leaves      Leave[]
+
+  @@index([tenantId])
+}
+
+/// Someone's leave. Removed ones stay, without their days, to show who took it back and when.
+model Leave {
+  id            String     @id @default(uuid())
+  tenantId      String
+  memberId      String
+  kindId        String
+  /// As it was when added: changing the kind later doesn't change leave that was given.
+  paid          Boolean
+  /// YYYY-MM-DD
+  from          String
+  to            String
+  /// Half of each day.
+  half          Boolean    @default(false)
+  /// Days it took off, in whole and half days.
+  dayCount      Float
+  note          String?
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime   @default(now())
+  removedAt     DateTime?
+  removedById   String?
+  removedByName String?
+  tenant        Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member        User       @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  kind          LeaveKind  @relation(fields: [kindId], references: [id], onDelete: NoAction)
+  days          LeaveDay[]
+
+  @@index([tenantId, memberId, from])
+}
+
+/// The working days a leave covers, as the schedule was when it was added.
+model LeaveDay {
+  leaveId  String
+  memberId String
+  date     String
+  /// 1 or 0.5
+  share    Float
+  leave    Leave  @relation(fields: [leaveId], references: [id], onDelete: Cascade)
+
+  @@id([memberId, date])
+  @@index([leaveId])
 }

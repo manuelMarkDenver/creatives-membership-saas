@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button'
 import { HoursRow } from '@/lib/api/hours'
 import { cn } from '@/lib/utils'
 import { DayRow, DayRowProps } from './day'
+import { MarkCounts } from './marks'
 import { displayName, formatDate, formatDuration, NEEDS_A_LOOK, paidSeconds } from './format'
 
 const NUMBER = 'px-4 py-3 text-right tabular-nums'
@@ -95,6 +96,7 @@ export function ByPerson({
                     {displayName(own[0])}
                   </button>
                   {own.some((r) => r.atWork) && <Badge variant="outline">In now</Badge>}
+                  <MarkCounts rows={own} />
                 </span>
               </td>
               {cells(sumOf(own))}

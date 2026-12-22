@@ -2,7 +2,7 @@
 
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Download, Plus } from 'lucide-react'
+import { CalendarPlus, Download, Plus } from 'lucide-react'
 import { PageHeader } from '@/components/layout/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -10,11 +10,15 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { hoursApi, HoursPerson, HoursRow } from '@/lib/api/hours'
 import { activitiesApi } from '@/lib/api/activities'
+import { workDaysApi } from '@/lib/api/work-days'
+import { LeaveDialog } from '@/components/work-days/leave-dialog'
+import { workDaysKey } from '@/lib/hooks/use-work-days'
 import { hasStaffBreaks, usePlaceConfig } from '@/lib/place-types'
 import { AddDayDialog } from './add-day'
 import { ByPerson } from './by-person'
 import { CorrectionDialog, EditSpec, HistoryDialog } from './corrections'
 import { DayRow } from './day'
+import { isJustFree, MARK_COLUMNS, markCells, withMarks } from './marks'
 import {
   activitySeconds,
   dateIn,
@@ -82,6 +86,7 @@ function Hours({
   const [edit, setEdit] = useState<{ row: HoursRow; spec: EditSpec } | null>(null)
   /** Adding a day without taps, for this person and day when known. */
   const [addDay, setAddDay] = useState<{ memberId: string; date: string } | null>(null)
+  const [addLeave, setAddLeave] = useState(false)
   const [historyRow, setHistoryRow] = useState<HoursRow | null>(null)
 
   const { data, isLoading, isError, error } = useQuery({
@@ -109,6 +114,20 @@ function Hours({
     enabled: staffBreaks,
     refetchOnWindowFocus: false,
   })
+  // Marks and leave are for people who work here: the same places as staff breaks. Hours don't wait for them.
+  const { data: marks, isError: noMarks } = useQuery({
+    queryKey: ['hours', tenantId, 'marks', range.from, range.to, personFilter],
+    queryFn: () => workDaysApi.marks({ from: range.from, to: range.to, ...(personFilter !== 'all' && { memberId: personFilter }) }),
+    enabled: staffBreaks && !!range.from && !!range.to && range.from <= range.to,
+    refetchOnWindowFocus: false,
+  })
+  const { data: leaveKinds } = useQuery({
+    queryKey: workDaysKey(tenantId, 'leave-kinds'),
+    queryFn: workDaysApi.leaveKinds,
+    enabled: staffBreaks,
+    refetchOnWindowFocus: false,
+  })
+  const hasLeave = !!leaveKinds?.kinds.some((k) => !k.archived)
   const worksShifts = (p: { isStaff?: boolean }) => !!p.isStaff || timeClock
   /** The same choices they have on the tablet. */
   const addable = (row: { isStaff?: boolean; worksShifts?: boolean }) => {
@@ -124,7 +143,7 @@ function Hours({
   // Where people work besides the place's own, the two are never mixed.
   const hasStaff = staffFirst || !!data?.rows.some((r) => r.isStaff) || !!data?.people.some((p) => p.isStaff)
   const inView = (p: { isStaff?: boolean }) => !hasStaff || !!p.isStaff === wantStaff
-  const rows = (data?.rows ?? []).filter(inView)
+  const rows = withMarks(data?.rows ?? [], marks ?? [], data?.people ?? [], branchFilter === 'all' ? null : branchFilter).filter(inView)
   const people = (data?.people ?? []).filter(inView)
   const branches = useMemo(() => data?.branches ?? [], [data?.branches])
   const branchName = useMemo(() => new Map(branches.map((b) => [b.id, b.name])), [branches])
@@ -151,6 +170,7 @@ function Hours({
   const anyUnpaid = rows.some((r) => r.unpaidSeconds)
   const anyMark = rows.some((r) => r.activityPeriods?.some((p) => p.mark))
   const anyLeave = rows.some((r) => r.leaveReason)
+  const anyDayMark = rows.some((r) => r.marks)
 
   const handleExport = () => {
     // One column per activity (hours, part of the total), and for what these days have. Without any = the same CSV as before.
@@ -167,6 +187,7 @@ function Hours({
       ...(anyMark ? ['Breaks to check'] : []),
       ...(anyLeave ? ['Left early'] : []),
       ...(activities.length ? ['Activity still open'] : []),
+      ...(anyDayMark ? MARK_COLUMNS : []),
       'Taps',
       ...(activities.length ? ['Activities'] : []),
       'Edited',
@@ -176,7 +197,7 @@ function Hours({
         row.name,
         row.nickname ?? '',
         row.date,
-        formatTime(row.firstIn, timeZone),
+        row.firstIn || !row.noTaps ? formatTime(row.firstIn, timeZone) : '',
         row.lastOut ? formatTime(row.lastOut, timeZone) : '',
         (row.totalSeconds / 3600).toFixed(2),
         ...(anyUnpaid ? [(paidSeconds(row) / 3600).toFixed(2)] : []),
@@ -187,6 +208,7 @@ function Hours({
           : []),
         ...(anyLeave ? [row.leaveReason ? LEAVE_WORDS[row.leaveReason] : ''] : []),
         ...(activities.length ? [row.openActivity ? 'yes' : 'no'] : []),
+        ...(anyDayMark ? markCells(row) : []),
         row.taps.map((t) => `${tapLabel(t.direction)} ${formatTime(t.at, timeZone)}`).join('; '),
         ...(activities.length
           ? [
@@ -213,10 +235,13 @@ function Hours({
   const week = lastSevenDays(timeZone)
   const isRange = (r: { from: string; to: string }) => range.from === r.from && range.to === r.to
   // One heading per day, in the order the server sent them.
-  const days = [...new Set(rows.map((row) => row.date))].map((date) => ({
+  const byDay = rows.filter((row) => !isJustFree(row))
+  const days = [...new Set(byDay.map((row) => row.date))].map((date) => ({
     date,
-    rows: rows.filter((row) => row.date === date),
+    rows: byDay.filter((row) => row.date === date),
+    holidays: [...new Set(rows.flatMap((row) => (row.date === date ? (row.marks?.holidays ?? []).map((h) => h.name) : [])))],
   }))
+  const daysWithTaps = rows.filter((row) => !row.noTaps).length
   const totalSeconds = rows.reduce((sum, row) => sum + paidSeconds(row), 0)
   const dayProps = (row: HoursRow) => ({
     row,
@@ -229,6 +254,7 @@ function Hours({
     canAdd: addable(row).kind,
     onEdit: (spec: EditSpec) => setEdit({ row, spec }),
     onHistory: () => setHistoryRow(row),
+    onAddTime: row.date <= today && people.some((p) => p.id === row.memberId) ? () => setAddDay({ memberId: row.memberId, date: row.date }) : null,
   })
 
   return (
@@ -250,6 +276,12 @@ function Hours({
               <Plus />
               Add time
             </Button>
+            {hasLeave && (
+              <Button variant="outline" disabled={!people.some(worksShifts)} onClick={() => setAddLeave(true)}>
+                <CalendarPlus />
+                Add leave
+              </Button>
+            )}
             <Button variant="outline" onClick={handleExport} disabled={rows.length === 0}>
               <Download />
               Download CSV
@@ -385,20 +417,24 @@ function Hours({
           <p className="text-sm text-muted-foreground">
             {view === 'day' && personFilter !== 'all' && (
               <>
-                <span className="font-semibold text-foreground">{formatDuration(totalSeconds)}</span> in {rows.length}{' '}
-                {rows.length === 1 ? 'day' : 'days'}.{' '}
+                <span className="font-semibold text-foreground">{formatDuration(totalSeconds)}</span> in {daysWithTaps}{' '}
+                {daysWithTaps === 1 ? 'day' : 'days'}.{' '}
               </>
             )}
             Times are {timeZone} time.
             {anyUnpaid
               ? ' Unpaid breaks are taken out of the hours.'
               : activities.length > 0 && ' Activity time is part of the total, not extra.'}
+            {noMarks && ' Could not load late, absent and leave. Refresh the page to try again.'}
           </p>
           {view === 'person' && <ByPerson rows={rows} dayProps={dayProps} onAddDay={(memberId) => setAddDay({ memberId, date: '' })} />}
           {view === 'day' && days.map((day) => (
             <section key={day.date} aria-label={formatDate(day.date)}>
               <div className="mb-1 flex items-center justify-between gap-3">
-                <h2 className="text-sm font-semibold text-muted-foreground">{formatDate(day.date)}</h2>
+                <h2 className="text-sm font-semibold text-muted-foreground">
+                  {formatDate(day.date)}
+                  {day.holidays.length > 0 && ` · ${day.holidays.join(', ')}`}
+                </h2>
                 <Button
                   size="sm"
                   variant="ghost"
@@ -411,7 +447,7 @@ function Hours({
               </div>
               <ul className="divide-y rounded-xl border bg-card">
                 {day.rows.map((row) => (
-                  <DayRow key={rowKey(row)} title={displayName(row)} {...dayProps(row)} />
+                  <DayRow key={rowKey(row)} title={displayName(row)} hideHolidays {...dayProps(row)} />
                 ))}
               </ul>
             </section>
@@ -431,6 +467,14 @@ function Hours({
           breaksOf={(p: HoursPerson) => addable({ isStaff: p.isStaff, worksShifts: worksShifts(p) }).options}
           onClose={() => setAddDay(null)}
           onAdded={(date) => (date < range.from || date > range.to) && setRange({ from: date, to: date })}
+        />
+      )}
+      {addLeave && (
+        <LeaveDialog
+          tenantId={tenantId}
+          people={people.filter(worksShifts).map((p) => ({ id: p.id, name: displayName(p) }))}
+          start={{ memberId: personFilter === 'all' ? '' : personFilter, date: range.from === range.to ? range.from : '' }}
+          onClose={() => setAddLeave(false)}
         />
       )}
       {edit && (
