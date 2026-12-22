@@ -185,7 +185,6 @@ const ALL = '/admin/holidays'
 /** The list of every place. Super admins only. */
 export const holidaysApi = {
   overview: () => apiClient.get<{ today: string; years: HolidayYear[] }>(ALL).then(data),
-  notices: () => apiClient.get<{ notices: string[] }>(`${ALL}/notices`).then(data),
   saveDraft: (body: HolidayDraft, id?: string) =>
     id ? apiClient.put(`${ALL}/drafts/${id}`, body) : apiClient.post(`${ALL}/drafts`, body),
   removeDraft: (id: string) => apiClient.delete(`${ALL}/drafts/${id}`),

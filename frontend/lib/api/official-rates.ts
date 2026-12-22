@@ -79,7 +79,6 @@ const data = <T,>(r: { data: T }) => r.data
 /** Super admins only. */
 export const officialRatesApi = {
   overview: () => apiClient.get<{ today: string; benefits: BenefitRates[] }>(BASE).then(data),
-  notices: () => apiClient.get<{ notices: string[] }>(`${BASE}/notices`).then(data),
   saveDraft: (form: DraftForm, id?: string) =>
     id ? apiClient.put(`${BASE}/drafts/${id}`, form) : apiClient.post(`${BASE}/drafts`, form),
   removeDraft: (id: string) => apiClient.delete(`${BASE}/drafts/${id}`),

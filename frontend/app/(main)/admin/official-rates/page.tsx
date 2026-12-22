@@ -26,7 +26,7 @@ function OfficialRates() {
   const { data, isError } = useOfficialRates()
   return (
     <div className="max-w-3xl space-y-6">
-      <PageHeader title="Official rates" about="SSS, PhilHealth and Pag-IBIG, for every place. Only rates you confirm are used." />
+      <PageHeader title="Official rates" back={{ name: 'Official updates', href: '/admin/official-updates' }} about="SSS, PhilHealth and Pag-IBIG, for every place. Only rates you confirm are used." />
       {isError && !data ? (
         <p className="text-destructive">Could not load the rates. Refresh the page to try again.</p>
       ) : !data ? (

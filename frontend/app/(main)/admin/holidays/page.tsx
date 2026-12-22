@@ -26,7 +26,7 @@ function Holidays() {
   const { data, isError } = useQuery({ queryKey: [...HOLIDAYS_KEY, 'overview'], queryFn: holidaysApi.overview, staleTime: 0 })
   return (
     <div className="max-w-3xl space-y-6">
-      <PageHeader title="Holidays" about="The Philippine list, for every place. Only a list you confirm is used. A place can still change it for itself." />
+      <PageHeader title="Holidays" back={{ name: 'Official updates', href: '/admin/official-updates' }} about="The Philippine list, for every place. Only a list you confirm is used. A place can still change it for itself." />
       {isError && !data ? (
         <p className="text-destructive">Could not load the holidays. Refresh the page to try again.</p>
       ) : !data ? (

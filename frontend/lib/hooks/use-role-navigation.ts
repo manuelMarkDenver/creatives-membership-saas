@@ -3,7 +3,6 @@ import {
   Building2,
   CalendarClock,
   CalendarDays,
-  CalendarHeart,
   Clock,
   CreditCard,
   Home,
@@ -84,8 +83,7 @@ const ALL_PLACES: NavigationItem[] = [
   { name: 'Tablets', href: '/admin/terminals', icon: Monitor },
   { name: 'Card stock', href: '/admin/inventory-cards', icon: CreditCard },
   { name: 'Import people', href: '/admin/imports/members', icon: Upload },
-  { name: 'Official rates', href: '/admin/official-rates', icon: Landmark },
-  { name: 'Holidays', href: '/admin/holidays', icon: CalendarHeart },
+  { name: 'Official updates', href: '/admin/official-updates', icon: Landmark, also: ['/admin/official-rates', '/admin/holidays'] },
   { name: 'System settings', href: '/admin/settings', icon: SlidersHorizontal },
 ]
 

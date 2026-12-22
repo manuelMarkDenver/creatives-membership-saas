@@ -6,7 +6,6 @@ import { apiError } from '@/lib/hooks/use-staff'
 const KEY = ['official-rates'] as const
 
 export const useOfficialRates = () => useQuery({ queryKey: [...KEY, 'overview'], queryFn: officialRatesApi.overview, staleTime: 0 })
-export const useRateNotices = () => useQuery({ queryKey: [...KEY, 'notices'], queryFn: officialRatesApi.notices })
 export const useComparison = (id: string) =>
   useQuery({ queryKey: [...KEY, 'compare', id], queryFn: () => officialRatesApi.compare(id), staleTime: 0, gcTime: 0 })
 
@@ -20,6 +19,9 @@ export function useRateAction<T, R>(run: (input: T) => Promise<R>, done?: string
       onDone?.()
     },
     onError: (e) => toast.error(apiError(e, 'Could not save. Try again.')),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: KEY }),
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: KEY })
+      queryClient.invalidateQueries({ queryKey: ['official-updates'] })
+    },
   })
 }

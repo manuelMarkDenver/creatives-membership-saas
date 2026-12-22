@@ -4,8 +4,7 @@ import { Suspense, useEffect, useState } from 'react'
 import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { Eye, LogIn, MoreVertical, Pencil, Plus, Receipt } from 'lucide-react'
-import { HolidayNotices } from '@/components/admin/holiday-notices'
-import { RateNotices } from '@/components/admin/rate-notices'
+import { OfficialNotices } from '@/components/admin/official-notices'
 import { SuperOnly } from '@/components/admin/super-only'
 import { BillingPill } from '@/components/billing/billing-pill'
 import { PaymentProblems } from '@/components/billing/payment-problems'
@@ -98,8 +97,7 @@ function Places() {
         }
       />
       <PaymentProblems />
-      <RateNotices />
-      <HolidayNotices />
+      <OfficialNotices />
       <div className="flex flex-wrap gap-2">
         <Input
           className="min-w-52 flex-1"

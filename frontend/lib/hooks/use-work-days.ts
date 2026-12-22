@@ -18,6 +18,7 @@ export function useWorkDaysAction<T = void>(run: (input: T) => Promise<unknown>,
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ['work-days'] })
       queryClient.invalidateQueries({ queryKey: HOLIDAYS_KEY })
+      queryClient.invalidateQueries({ queryKey: ['official-updates'] })
       queryClient.invalidateQueries({ queryKey: ['hours'] }) // the marks are there
     },
   })
