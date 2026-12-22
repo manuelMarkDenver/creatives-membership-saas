@@ -16,6 +16,7 @@ function row(
     paidSeconds: 0,
     tapCount: 0,
     missingTapOut: false,
+    atWork: false,
     taps: [],
     activities: [],
     activityPeriods: [],
@@ -67,6 +68,7 @@ describe('presence dashboard', () => {
           totalSeconds: 4 * 3600,
           tapCount: 3,
           missingTapOut: true,
+          atWork: true,
           taps: [
             { at: '2026-12-23T00:00:00.000Z', direction: 'IN', branchId: 'b' },
             { at: '2026-12-23T04:00:00.000Z', direction: 'OUT', branchId: 'b' },

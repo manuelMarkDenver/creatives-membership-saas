@@ -4,7 +4,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { Role } from '@prisma/client';
-import { SHIFT_LOOKBACK_DAYS, SHIFT_MAX_MS, worksShifts } from './shift-days';
+import { maybeStillIn, SHIFT_LOOKBACK_DAYS, worksShifts } from './shift-days';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { defaultLabels } from '../activities/activity-defaults';
 import {
@@ -69,7 +69,7 @@ export interface HoursRow extends HoursDay {
   name: string;
   nickname: string | null;
   isStaff: boolean;
-  /** Someone who works shifts and is still in: not a missing tap out yet, also after midnight. */
+  /** Still in: not a missing tap out until the day is over (for shifts: 13 hours after the last IN, shift-days.ts). */
   atWork: boolean;
   /** Their day can end the next morning (shift-days.ts). */
   worksShifts: boolean;
@@ -419,7 +419,7 @@ export class HoursService {
       }
     }
 
-    const now = Date.now();
+    const now = new Date();
     const rows: HoursRow[] = days
       .map((d) => {
         const person = people.get(d.memberId);
@@ -431,8 +431,7 @@ export class HoursService {
           nickname: person?.nickname ?? null,
           isStaff: staffIds.has(d.memberId),
           worksShifts: shifts(d.memberId),
-          atWork:
-            d.missingTapOut && shifts(d.memberId) && now - Date.parse(d.taps[d.taps.length - 1].at) <= SHIFT_MAX_MS,
+          atWork: d.missingTapOut && maybeStillIn(new Date(d.taps[d.taps.length - 1].at), now, shifts(d.memberId)),
           edited: history.length > 0,
           corrections: history,
           cancelled: (cancelledByDay.get(key) ?? []).sort((a, b) => a.at.localeCompare(b.at)),

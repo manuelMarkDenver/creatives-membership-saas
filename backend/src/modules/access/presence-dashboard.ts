@@ -83,7 +83,7 @@ export function buildPresenceDashboard(
 
   // Someone on a night shift is in since yesterday.
   const inNow = report.rows
-    .filter((r) => (r.date === today && r.missingTapOut) || r.atWork)
+    .filter((r) => r.atWork)
     .map((r) => {
       const lastIn = [...r.taps].reverse().find((t) => t.direction === 'IN');
       const open = r.activityPeriods.find((p) => p.end === null);
@@ -101,7 +101,7 @@ export function buildPresenceDashboard(
       firstIn: r.firstIn,
       lastOut: r.lastOut,
       totalSeconds: r.totalSeconds,
-      isIn: r.missingTapOut,
+      isIn: r.atWork,
     }))
     .sort(
       (a, b) =>
@@ -125,7 +125,7 @@ export function buildPresenceDashboard(
   }
 
   const missingTapOuts = report.rows
-    .filter((r) => r.missingTapOut && !r.atWork && r.date < today && r.date >= missingFrom)
+    .filter((r) => r.missingTapOut && !r.atWork && r.date >= missingFrom)
     .map((r) => ({ ...person(r), date: r.date }))
     .sort((a, b) => b.date.localeCompare(a.date) || byName(a, b));
 

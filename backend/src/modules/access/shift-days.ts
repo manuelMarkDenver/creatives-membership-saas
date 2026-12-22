@@ -49,13 +49,13 @@ export function shiftDays<T extends ShiftTap>(taps: T[]): { days: Map<string, T[
   return { days, state };
 }
 
-/** Whether they are still in at `now`, or only forgot to tap out. */
+/** Whether someone whose last tap was an IN is still in at `now`, or only forgot to tap out. */
+export const maybeStillIn = (lastIn: Date, now: Date, shifts: boolean): boolean =>
+  localDateOf(lastIn) === localDateOf(now) || (shifts && now.getTime() - lastIn.getTime() <= SHIFT_MAX_MS);
+
+/** The same for someone who works shifts, from their state. */
 export function stillIn(state: ShiftState, now: Date): boolean {
-  if (!state.isIn || !state.last) return false;
-  return (
-    now.getTime() - state.last.at.getTime() <= SHIFT_MAX_MS ||
-    localDateOf(state.last.at) === localDateOf(now)
-  );
+  return state.isIn && !!state.last && maybeStillIn(state.last.at, now, true);
 }
 
 /** Whether someone who works shifts is in just before `at`, from the taps the server has. */

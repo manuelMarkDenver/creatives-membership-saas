@@ -1,5 +1,5 @@
 import { buildHoursDays } from './hours-report';
-import { shiftDays, stillIn, worksShifts } from './shift-days';
+import { maybeStillIn, shiftDays, stillIn, worksShifts } from './shift-days';
 
 /** Manila time, December 2026: "22 19:00". */
 const at = (t: string) => new Date(`2026-12-${t.replace(' ', 'T')}:00+08:00`);
@@ -28,6 +28,10 @@ describe('shifts past midnight', () => {
     expect(stillIn(state('21 22:00', '22 06:00'), at('22 07:00'))).toBe(false);
     expect(stillIn(state('21 08:00'), at('22 08:00'))).toBe(false);
     expect(stillIn(state(), at('22 08:00'))).toBe(false);
+  });
+  it('without shifts, someone is in until midnight', () => {
+    expect([maybeStillIn(at('21 08:00'), at('21 23:59'), false), maybeStillIn(at('21 22:00'), at('22 00:00'), false)]).toEqual([true, false]);
+    expect([maybeStillIn(at('21 22:00'), at('22 11:00'), true), maybeStillIn(at('21 22:00'), at('22 11:01'), true)]).toEqual([true, false]);
   });
   it('is for staff and time-clock places, not for homes or members', () => {
     expect([worksShifts('gym', true), worksShifts('office', false)]).toEqual([true, true]);
