@@ -1,4 +1,4 @@
-import type { HolidayKind } from '../work-days/philippine-holidays';
+import type { HolidayKind } from '@prisma/client';
 import { estimate, Rate } from './pay-money';
 import { percentageProblem, percentagesOn, salaryCovers, SOURCES, WORKING_DAYS_PER_YEAR } from './premium-rates';
 import { NO_PREMIUMS, PremiumDay, PremiumInput, PremiumLine, PremiumRules, premiums, Stretch } from './premiums';

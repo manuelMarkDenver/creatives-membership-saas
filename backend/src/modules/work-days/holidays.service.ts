@@ -6,8 +6,8 @@ import type { Caller } from '../access/hours.service';
 import { nameOf, record } from '../official-rates/official-rates.service';
 import { pageAddress } from '../official-rates/page-reader';
 import { todayInManila } from '../pay/pay-hours';
-import { HOLIDAYS_TO_COME, IS_WHOLE_LIST, philippineHolidays } from './first-holidays';
 import { byDate, countingLists, daysOf, forPlace, readHoliday, readHolidays, sameDay, type HolidayDay } from './holidays';
+import { HOLIDAYS_TO_COME, philippineHolidays } from './philippine-holidays';
 import { assertPayOpen, assertWholePlace, reachOf } from './reach';
 import type { HolidayDraftDto, PlaceHolidayDto } from './work-days.dto';
 
@@ -23,8 +23,8 @@ function suggestedDays(year: number) {
     /** Every proclamation the days come from; the page of the first one. */
     issuance: [...new Set(known.map((h) => h.issuance).filter(Boolean))].join('; ').slice(0, 200),
     source: known.find((h) => h.source)?.source ?? '',
-    /** False: only the days that are the same every year. */
-    isWhole: IS_WHOLE_LIST,
+    /** Every nationwide day announced so far. False would be: days are missing. */
+    isWhole: true,
     /** Announced later, each by its own proclamation. */
     toCome: HOLIDAYS_TO_COME.filter((h) => h.year === year).map((h) => h.name),
   };

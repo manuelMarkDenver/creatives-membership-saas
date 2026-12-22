@@ -1,4 +1,4 @@
-import type { HolidayKind } from '../work-days/philippine-holidays';
+import type { HolidayKind } from '@prisma/client';
 import { Rate, rateOn } from './pay-money';
 import { addDays } from './pay-periods';
 import { dayRange, duration, pesos } from './pay-text';

@@ -1,3 +1,5 @@
+import type { HolidayKind } from '@prisma/client';
+
 /**
  * The nationwide Philippine holidays of 2026 and 2027, as data. A place can add its own days or leave one out.
  *
@@ -15,8 +17,6 @@
  *   `HOLIDAYS_TO_COME`, without a date, because a guess would pay someone wrongly.
  * - A later proclamation can move or add a day. Check for new ones at least every month.
  */
-export type HolidayKind = 'REGULAR' | 'SPECIAL' | 'SPECIAL_WORKING';
-
 export interface PhilippineHoliday {
   /** YYYY-MM-DD */
   date: string;
