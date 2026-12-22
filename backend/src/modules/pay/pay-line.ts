@@ -11,6 +11,7 @@ import { isOnFor, PlaceBenefit } from './pay-benefits.service';
 import { estimate, isWorked, Rate, rateOn, ratesIn } from './pay-money';
 import { MonthPlace, stretches } from './pay-month';
 import type { Period } from './pay-periods';
+import { personPremiums, PREMIUM, PremiumContext, PremiumLineDetail } from './pay-premiums';
 import { employedOn, MonthSplit, salaryIn, salaryOn } from './pay-salary';
 import { dayRange, duration, pesos, unitName } from './pay-text';
 
@@ -27,7 +28,7 @@ export interface PayDayView {
 }
 
 /** What a period locked before there was final pay doesn't have. */
-export interface LineDetail extends FinalPay {
+export interface LineDetail extends FinalPay, Partial<PremiumLineDetail> {
   employeeCode: string | null;
   startsOn: string | null;
   endsOn: string | null;
@@ -82,6 +83,10 @@ export interface LineInput {
   earlier: EarlierPay[];
   /** Whether a locked period covers a day. */
   isLocked: (date: string) => boolean;
+  /** Overtime, holidays, leave and lateness. Undefined when the place uses none of it, or for flexible hours. */
+  premium?: PremiumContext;
+  /** What someone typed an amount for: 'missed', benefits and premiums. */
+  typedFor?: string[];
 }
 
 /** "96h 20m x ₱80.00 an hour", "10 days x ₱610.00 a day" */
@@ -149,7 +154,20 @@ export function payLine(input: LineInput): PayLine {
       at: typed?.at ?? null,
     };
   }
-  const grossCentavos = basicCentavos === null ? null : basicCentavos - (missed?.centavos ?? 0);
+  if (missed && input.premium?.rules.absent) missed = withoutAbsent(missed, input.premium, notes);
+  const afterMissed = basicCentavos === null ? null : basicCentavos - (missed?.centavos ?? 0);
+  const extra =
+    input.premium &&
+    personPremiums(
+      input.premium,
+      { rates: input.rates, startsOn, endsOn, flexible },
+      from,
+      afterMissed ?? 0,
+      input.typedOf,
+      (input.typedFor ?? []).filter((w) => w.startsWith(PREMIUM)),
+    );
+  if (extra) notes.push(...extra.notes, ...twoShiftsOnOneDay(input.premium!, days, rates));
+  const grossCentavos = extra && (afterMissed !== null || extra.hasAmount) ? (afterMissed ?? 0) + extra.centavos : afterMissed;
 
   const lastDay = endsOn && endsOn < to ? endsOn : to;
   const rateNow = rateOn(input.rates, lastDay);
@@ -193,7 +211,35 @@ export function payLine(input: LineInput): PayLine {
     items,
     notes,
     ...finalPay(grossCentavos, items),
+    ...(extra && { premiums: extra.premiums, overtime: extra.overtime }),
   };
+}
+
+/**
+ * Absent days are taken off by themselves, so only days nobody can say that of are left to type: without a
+ * schedule. Without any of those, an amount typed before isn't used on top.
+ */
+function withoutAbsent(missed: NonNullable<PayLine['missed']>, premium: PremiumContext, notes: string[]): PayLine['missed'] {
+  const planned = new Set(premium.days.filter((d) => d.schedule || d.restDay || d.holidays.length || d.leave).map((d) => d.date));
+  const days = missed.days.filter((d) => !planned.has(d));
+  if (days.length) {
+    if (missed.centavos && days.length < missed.days.length)
+      notes.push('Check the amount typed for days without taps: absent days are taken off by themselves now.');
+    return { ...missed, days };
+  }
+  if (missed.centavos)
+    notes.push(`${pesos(missed.centavos)} typed for days without taps is not used: absent days are taken off by themselves now.`);
+  return null;
+}
+
+/** Two shifts can start on one day of Hours, and a daily rate pays that day once. */
+function twoShiftsOnOneDay(premium: PremiumContext, days: PayDayView[], rates: Rate[]): string[] {
+  return days.flatMap(({ date }) => {
+    const shifts = new Set(premium.work.filter((w) => w.hoursDate === date).map((w) => w.date));
+    return shifts.size > 1 && rateOn(rates, date)?.unit === 'DAY'
+      ? [`Two shifts are on ${dayRange(date, date)}, and the daily rate counts one day for them. Check it.`]
+      : [];
+  });
 }
 
 const daysOf = (p: Period): string[] => {

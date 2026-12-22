@@ -80,7 +80,7 @@ const SETTINGS: NavigationItem = {
 const ALL_PLACES: NavigationItem[] = [
   { name: 'Places', href: '/tenants', icon: Building2 },
   { name: 'Overview', href: '/dashboard', icon: Home },
-  { name: 'Tablets', href: '/admin/terminals', icon: Monitor },
+  { name: 'Devices', href: '/admin/terminals', icon: Monitor },
   { name: 'Card stock', href: '/admin/inventory-cards', icon: CreditCard },
   { name: 'Import people', href: '/admin/imports/members', icon: Upload },
   { name: 'Official updates', href: '/admin/official-updates', icon: Landmark, also: ['/admin/official-rates', '/admin/holidays'] },

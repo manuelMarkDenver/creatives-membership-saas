@@ -254,6 +254,7 @@ export function LockDialog(props: { view: PayPeriodView; onDone: () => void; onC
     },
   })
   const { totals } = view
+  const notTicked = view.people.flatMap((p) => p.overtime ?? []).filter((o) => !o.counts).length
   return (
     <Dialog open onOpenChange={(open) => !open && props.onClose()}>
       <DialogContent>
@@ -278,6 +279,11 @@ export function LockDialog(props: { view: PayPeriodView; onDone: () => void; onC
           <p className="text-sm text-amber-700 dark:text-amber-400">
             {count(totals.peopleWithoutRate, 'person has', 'people have')} days without a rate. Those days are not in the
             pay.
+          </p>
+        )}
+        {notTicked > 0 && (
+          <p className="text-sm text-amber-700 dark:text-amber-400">
+            {count(notTicked, 'possible overtime is', 'possible overtimes are')} not ticked, so not paid as overtime.
           </p>
         )}
         {view.notices.map((n) => (

@@ -71,6 +71,8 @@ model Tenant {
   tenantInvoices                  TenantInvoice[]
   viewAsSessions                  ViewAsSession[]
   paySettings                     PaySettings?
+  payPremiumSettings              PayPremiumSettings?
+  payOvertimeTicks                PayOvertimeTick[]
   payRates                        PayRate[]
   payAcceptedDays                 PayAcceptedDay[]
   payRecords                      PayRecord[]
@@ -1289,6 +1291,55 @@ model PaySettings {
   firstDay  String?
   updatedAt DateTime    @updatedAt
   tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+/// What overtime, night work, holidays, leave, late and absent do to pay (src/modules/pay/premiums.ts). No row,
+/// or everything off = pay as it was without them.
+model PayPremiumSettings {
+  tenantId              String   @id
+  overtime              Boolean  @default(false)
+  night                 Boolean  @default(false)
+  restDay               Boolean  @default(false)
+  specialDay            Boolean  @default(false)
+  regularHoliday        Boolean  @default(false)
+  /// Regular holidays without work.
+  holidayNotWorked      Boolean  @default(false)
+  paidLeave             Boolean  @default(false)
+  late                  Boolean  @default(false)
+  absent                Boolean  @default(false)
+  /// Overtime counts without anyone ticking it.
+  overtimeByItself      Boolean  @default(false)
+  /// A holiday without work is paid only after work or paid leave on the working day before.
+  needsDayBefore        Boolean  @default(true)
+  /// The place's own where higher than the official ones, in hundredths of a percent: { night: 1500 }.
+  percentages           Json     @default("{}")
+  /// To get a day's pay from a monthly salary. Null = not picked.
+  daysPerYear           Float?
+  /// What the salary pays for, only with a number of the place's own. Null = not said.
+  coversRestDays        Boolean?
+  coversSpecialDays     Boolean?
+  coversRegularHolidays Boolean?
+  updatedById           String?
+  updatedByName         String?
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+  tenant                Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+/// Overtime someone said counts. Only good while the shift still has these seconds of it.
+model PayOvertimeTick {
+  id           String   @id @default(uuid())
+  tenantId     String
+  memberId     String
+  /// The day the shift began, YYYY-MM-DD.
+  date         String
+  seconds      Int
+  tickedById   String
+  tickedByName String
+  tickedAt     DateTime @default(now())
+  tenant       Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, memberId, date])
 }
 
 /// What someone is paid from a day on, until their next rate starts.

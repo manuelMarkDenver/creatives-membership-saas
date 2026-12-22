@@ -9,13 +9,14 @@ import type { PayDay, PayLine, PayPeriodView } from '@/lib/api/staff-pay'
 import { cn } from '@/lib/utils'
 import { count, duration, fullDay, money, rateText, shortDay, tapsText, unpaidSeconds } from './format'
 import { PayLines } from './pay-lines'
+import { OvertimeHint } from './premiums'
 
 export const NEEDS_A_LOOK = 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200'
 
 const displayName = (p: PayLine) => (p.nickname ? `${p.name} (${p.nickname})` : p.name)
 
 /** Amounts someone still has to type for them. */
-const missingOf = (p: PayLine) => p.items.filter((i) => i.missing.length).length
+const missingOf = (p: PayLine) => p.items.filter((i) => i.missing.length).length + (p.premiums ?? []).filter((i) => i.missing).length
 
 /** One row per person, their pay and days one click away. A table on a computer, cards on a phone. */
 export function People(props: {
@@ -39,6 +40,7 @@ export function People(props: {
           {count(missingOf(p), 'amount')} to type
         </span>
       )}
+      <OvertimeHint person={p} />
     </>
   )
   const totalNet = people.some((p) => p.netCentavos !== null) ? money(totals.netCentavos) : '—'

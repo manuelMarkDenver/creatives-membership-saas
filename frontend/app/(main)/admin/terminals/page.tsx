@@ -131,20 +131,20 @@ function Tablets() {
       setAsking(null)
       toast.success(`${tablet.name} is ${on ? 'on' : 'off'}`)
     },
-    onError: (error) => toast.error(apiError(error, 'Could not change the tablet. Try again.')),
+    onError: (error) => toast.error(apiError(error, 'Could not change the device. Try again.')),
     onSettled: refresh,
   })
 
   return (
     <div className="max-w-3xl space-y-6">
       <PageHeader
-        title="Tablets"
-        about="The tablets people tap their cards on."
+        title="Devices"
+        about="The tablets, phones and other devices people tap their cards on."
         action={
           place && (
             <Button onClick={() => setAdding(true)} disabled={branches.length === 0}>
               <Plus />
-              Add tablet
+              Add device
             </Button>
           )
         }
@@ -154,13 +154,13 @@ function Tablets() {
       </div>
 
       {!place ? (
-        <p className="text-muted-foreground">Pick a place to see its tablets.</p>
+        <p className="text-muted-foreground">Pick a place to see its devices.</p>
       ) : isLoading ? (
         <p className="text-muted-foreground">Loading...</p>
       ) : isError ? (
-        <p className="text-destructive">Could not load the tablets. Refresh the page to try again.</p>
+        <p className="text-destructive">Could not load the devices. Refresh the page to try again.</p>
       ) : tablets.length === 0 ? (
-        <p className="text-muted-foreground">No tablets here yet.</p>
+        <p className="text-muted-foreground">No devices here yet.</p>
       ) : (
         <ul className="divide-y rounded-xl border bg-card">
           {tablets.map((tablet) => (
@@ -226,11 +226,11 @@ function Tablets() {
           <DialogContent>
             <DialogHeader>
               <DialogTitle>
-                {asking.to === 'pair' ? `Pair a tablet as ${asking.tablet.name}?` : `Turn off ${asking.tablet.name}?`}
+                {asking.to === 'pair' ? `Pair a device as ${asking.tablet.name}?` : `Turn off ${asking.tablet.name}?`}
               </DialogTitle>
               <DialogDescription>
                 {asking.to === 'pair'
-                  ? 'Once a tablet uses the new code, the one paired now stops sending its taps.'
+                  ? 'Once a device uses the new code, the one paired now stops sending its taps.'
                   : 'It can no longer send taps or get changes until you turn it on again.'}
               </DialogDescription>
             </DialogHeader>
@@ -273,7 +273,7 @@ function AddTablet(props: {
       (await apiClient.post('/admin/terminals', { tenantId: props.tenantId, branchId, name: name.trim() })).data,
     onSuccess: (made) =>
       props.onAdded({ code: made.pairingCode, expiresAt: made.pairingCodeExpiresAt, tabletName: made.name }),
-    onError: (error) => toast.error(apiError(error, 'Could not add the tablet. Try again.')),
+    onError: (error) => toast.error(apiError(error, 'Could not add the device. Try again.')),
   })
   const ready = !!branchId && !!name.trim()
   return (
@@ -287,7 +287,7 @@ function AddTablet(props: {
           }}
         >
           <DialogHeader>
-            <DialogTitle>Add tablet</DialogTitle>
+            <DialogTitle>Add device</DialogTitle>
             <DialogDescription>Next you get a code to pair it.</DialogDescription>
           </DialogHeader>
           <div className="space-y-1.5">
@@ -300,7 +300,7 @@ function AddTablet(props: {
               Cancel
             </Button>
             <Button type="submit" disabled={!ready || add.isPending}>
-              Add tablet
+              Add device
             </Button>
           </DialogFooter>
         </form>
@@ -336,9 +336,9 @@ function PairDialog({ pairing, onClose }: { pairing: Pairing; onClose: () => voi
           </div>
         </div>
         <ol className="list-decimal space-y-1 pl-5 text-sm">
-          <li>On the tablet, open {APP_NAME} and tap Scan QR.</li>
+          <li>On the device, open {APP_NAME} and tap Scan QR.</li>
           <li>No camera? Type the code instead.</li>
-          <li>Or send the link to the tablet and tap it there.</li>
+          <li>Or send the link to the device and tap it there.</li>
         </ol>
         {tabletApi.needsTypedHost && (
           <div className="space-y-1.5">

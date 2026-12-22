@@ -46,8 +46,8 @@ export default function ActivitiesSettingsPage() {
         title={activitiesPageName(place)}
         about={
           activities
-            ? 'Big buttons on the tablet for someone who is already in. One tap starts an activity, the next tap ends it.'
-            : 'Big buttons on the tablet for staff who are already in. One tap starts a break, the next tap ends it.'
+            ? 'Big buttons on the device for someone who is already in. One tap starts an activity, the next tap ends it.'
+            : 'Big buttons on the device for staff who are already in. One tap starts a break, the next tap ends it.'
         }
         back={isSuper ? { name: 'Place', href: `/tenants/${tenantId}` } : { name: 'Settings', href: '/settings' }}
       />
@@ -193,7 +193,7 @@ function Activities({ tenantId }: { tenantId: string }) {
         <p className="text-destructive">{apiError(error, 'Could not load activities. Refresh the page to try again.')}</p>
       ) : (
         <>
-          <Section title="On the tablet" about="In this order. Tablets get changes at their next sync.">
+          <Section title="On the device" about="In this order. Devices get changes at their next sync.">
             <form onSubmit={submitNew} className="mb-3 flex gap-2">
               <Input
                 value={newName}
@@ -241,7 +241,7 @@ function Activities({ tenantId }: { tenantId: string }) {
             )}
           </Section>
 
-          <Section title="Names for in and out" about="What a plain tap is called, on the tablet and on the Hours page.">
+          <Section title="Names for in and out" about="What a plain tap is called, on the device and on the Hours page.">
             <ul className="divide-y rounded-xl border bg-card">
               {defaults.map((a) => (
                 <ActivityRow

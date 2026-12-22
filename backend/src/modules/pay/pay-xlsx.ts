@@ -1,5 +1,5 @@
 import { safeText } from './pay-csv';
-import { amountsTable, Cell, daysTable, footer, peopleTable, Table } from './pay-tables';
+import { amountsTable, Cell, daysTable, footer, hasPremiums, peopleTable, premiumsTable, Table } from './pay-tables';
 import { dayNumber } from './pay-periods';
 import type { PeriodView } from './pay.service';
 
@@ -72,6 +72,7 @@ export function periodXlsx(view: PeriodView): Buffer {
   const tables = [
     peopleTable(view),
     daysTable(view),
+    ...(hasPremiums(view) ? [premiumsTable(view)] : []),
     ...(view.people.some((p) => p.items.length) ? [amountsTable(view)] : []),
   ];
   const each = (part: (n: number, t: Table) => string) => tables.map((t, i) => part(i + 1, t)).join('');

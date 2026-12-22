@@ -19,6 +19,7 @@ describe('features and add-ons list', () => {
     }
     for (const a of ADD_ONS) {
       expect(a.whenOff.trim()).not.toBe('');
+      expect(a.priceFor).toMatch(/^for /);
       // Nobody can be asked for money without a price.
       if (!a.freeForNow) expect(a.monthlyPrice).toBeGreaterThan(0);
     }

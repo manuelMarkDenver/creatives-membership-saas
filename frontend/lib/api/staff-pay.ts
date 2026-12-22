@@ -25,7 +25,7 @@ export interface PayOverview {
   periods: PayPeriodItem[]
   suggested: Period
   maxDays: number
-  price: { centavosPerMonth: number; free: boolean }
+  price: { centavosPerMonth: number; for: string; free: boolean }
 }
 
 export interface PayRate {
@@ -65,6 +65,45 @@ export interface PayItem {
   rule: { text: string; from: string; issuance: string | null; source: string | null; checkedOn: string | null } | null
 }
 
+export type PremiumKind =
+  | 'OVERTIME' | 'NIGHT' | 'REST_DAY' | 'SPECIAL_DAY' | 'REGULAR_HOLIDAY' | 'HOLIDAY_NOT_WORKED'
+  | 'PAID_LEAVE' | 'LATE' | 'ABSENT' | 'UNPAID_LEAVE' | 'LIMIT'
+
+/** Overtime, holidays, leave and lateness: one line for each kind and percentage. */
+export interface PremiumItem {
+  /** `what` of saveAmount. */
+  key: string
+  kind: PremiumKind
+  name: string
+  direction: PayDirection
+  days: string[]
+  minutes: number
+  /** As added to the pay: 25 = 25%. Null when it isn't a percentage. */
+  percent: number | null
+  /** Never below zero. Null = someone has to type it. */
+  centavos: number | null
+  calculatedCentavos: number | null
+  typed: { by: string; at: string } | null
+  missing: boolean
+  /** Why it has to be typed. */
+  note: string | null
+  how: string[]
+  /** `clockDate`: the day the hours are really in, after midnight the next one. */
+  parts: { date: string; clockDate: string; minutes: number; centavos: number | null; how: string }[]
+  canType: boolean
+}
+
+export interface PossibleOvertime {
+  date: string
+  minutes: number
+  counts: boolean
+  /** Null = not known. */
+  addsCentavos: number | null
+  ticked: { by: string; at: string } | null
+  /** It was ticked, then the hours changed: it needs a new tick. */
+  before: { minutes: number; by: string; at: string } | null
+}
+
 export interface PayLine {
   memberId: string
   name: string
@@ -92,6 +131,9 @@ export interface PayLine {
   daysWithoutRate: number
   rates: PayRate[]
   days: PayDay[]
+  /** Both only where the place uses any of it. */
+  premiums?: PremiumItem[]
+  overtime?: PossibleOvertime[]
 }
 
 export interface PayRecord extends Period {
@@ -160,6 +202,50 @@ export interface PayBenefit {
   rules: { kind: string; from: string; through: string | null; text: string; issuance: string | null; source: string | null; checkedOn: string | null }[]
 }
 
+export interface PremiumRules {
+  overtime: boolean
+  night: boolean
+  restDay: boolean
+  specialDay: boolean
+  regularHoliday: boolean
+  holidayNotWorked: boolean
+  paidLeave: boolean
+  late: boolean
+  absent: boolean
+}
+export type PercentageKey =
+  | 'overtime' | 'overtimeOnRestOrHoliday' | 'night' | 'restDay' | 'specialDay' | 'specialRestDay' | 'twoSpecialDays'
+  | 'twoSpecialRestDay' | 'regularHoliday' | 'twoRegularHolidays' | 'regularHolidayRestDay' | 'holidayNotWorked'
+/** Which days without work a monthly salary pays for. Null = nobody said. */
+export interface SalaryCovers {
+  restDays: boolean | null
+  specialDays: boolean | null
+  regularHolidays: boolean | null
+}
+export interface PremiumSettings {
+  rules: PremiumRules
+  overtimeByItself: boolean
+  needsDayBefore: boolean
+  /** The place's own, in hundredths of a percent: 1000 = 10%. */
+  percentages: Partial<Record<PercentageKey, number>>
+  daysPerYear: number | null
+  /** Only with a number of days of the place's own. */
+  covers: SalaryCovers | null
+  changed: { by: string; at: string } | null
+  /** The least by law. Null = not checked for today. */
+  official: Record<PercentageKey, number> | null
+  workingDays: { days: number; meaning: string; covers: SalaryCovers }[]
+}
+/** Only what is sent changes. A percentage of null = back to the official one. */
+export interface PremiumChange {
+  rules?: Partial<PremiumRules>
+  overtimeByItself?: boolean
+  needsDayBefore?: boolean
+  percentages?: Partial<Record<PercentageKey, number | null>>
+  daysPerYear?: number | null
+  covers?: SalaryCovers | null
+}
+
 const BASE = '/admin/staff-pay'
 
 export const staffPayApi = {
@@ -179,12 +265,16 @@ export const staffPayApi = {
     (await apiClient.get(`${BASE}/people/${memberId}/rates`)).data,
   addRate: async (body: PayRate & { memberId: string }) => (await apiClient.post(`${BASE}/rates`, body)).data,
   removeRate: async (id: string) => (await apiClient.delete(`${BASE}/rates/${id}`)).data,
-  /** Both null = back to the calculated amount. `what`: a benefit's id, or 'missed'. */
+  /** Both null = back to the calculated amount. `what`: a benefit's id, a premium's key, or 'missed'. */
   saveAmount: async (
     body: Period & { memberId: string; what: string; employeeCentavos: number | null; employerCentavos: number | null },
   ) => (await apiClient.put(`${BASE}/amounts`, body)).data,
   saveLastOfMonth: async (body: Period & { isLastOfMonth: boolean }) =>
     (await apiClient.put(`${BASE}/last-of-month`, body)).data,
+  premiums: async (): Promise<PremiumSettings> => (await apiClient.get(`${BASE}/premiums`)).data,
+  savePremiums: async (body: PremiumChange): Promise<PremiumSettings> => (await apiClient.put(`${BASE}/premiums`, body)).data,
+  tickOvertime: async (body: { memberId: string; date: string; ticked: boolean }) =>
+    (await apiClient.put(`${BASE}/overtime`, body)).data,
   people: async (): Promise<{ memberId: string; name: string; employeeCode: string | null }[]> =>
     (await apiClient.get(`${BASE}/people`)).data,
   benefits: async (): Promise<PayBenefit[]> => (await apiClient.get(`${BASE}/benefits`)).data,
@@ -213,6 +303,6 @@ export const staffPayApi = {
   xlsx: async ({ from, to }: Period, recordId?: string): Promise<Blob> =>
     (await apiClient.get(`${BASE}/xlsx`, { params: { from, to, recordId }, responseType: 'blob' })).data,
   /** The server makes the file, so names can't become spreadsheet formulas. */
-  csv: async (kind: 'people' | 'days', { from, to }: Period, recordId?: string): Promise<Blob> =>
+  csv: async (kind: 'people' | 'days' | 'premiums', { from, to }: Period, recordId?: string): Promise<Blob> =>
     (await apiClient.get(`${BASE}/csv`, { params: { kind, from, to, recordId }, responseType: 'blob' })).data,
 }

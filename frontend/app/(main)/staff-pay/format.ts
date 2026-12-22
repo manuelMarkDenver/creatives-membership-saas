@@ -9,6 +9,22 @@ const dayText = (date: string, options: Intl.DateTimeFormatOptions) =>
 export const shortDay = (date: string) => dayText(date, { weekday: 'short' })
 export const fullDay = (date: string) => dayText(date, { year: 'numeric' })
 
+/** "Nov 16 to 19, 22, Dec 1" from sorted days. */
+export function daysText(dates: string[]): string {
+  const runs: [string, string][] = []
+  for (const d of dates) {
+    const last = runs.at(-1)
+    if (last && d.slice(0, 7) === last[1].slice(0, 7) && Number(d.slice(8)) === Number(last[1].slice(8)) + 1) last[1] = d
+    else runs.push([d, d])
+  }
+  return runs
+    .map(([a, b], i) => {
+      const start = i && runs[i - 1][0].slice(0, 7) === a.slice(0, 7) ? `${Number(a.slice(8))}` : dayText(a, {})
+      return a === b ? start : `${start} to ${Number(b.slice(8))}`
+    })
+    .join(', ')
+}
+
 /** "Dec 1 to 15, 2026" */
 export function periodText({ from, to }: Period): string {
   if (from === to) return fullDay(from)

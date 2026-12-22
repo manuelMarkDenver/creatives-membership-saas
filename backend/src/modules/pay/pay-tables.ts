@@ -1,5 +1,6 @@
 import type { PayItem } from './pay-benefits';
 import { Rate, rateOn } from './pay-money';
+import { premiumName, PREMIUM_KINDS } from './pay-premiums';
 import { monthName, rateText } from './pay-text';
 import type { PeriodView } from './pay.service';
 
@@ -64,12 +65,31 @@ function benefitsIn(view: PeriodView): (PayItem & { hasEmployer: boolean })[] {
   }));
 }
 
+/** Whether the place used overtime, holidays, leave or lateness in it. Without them everything stays as it was. */
+export const hasPremiums = (view: PeriodView) => view.people.some((p) => p.premiums);
+
+/** One column for each kind anyone has; what is taken off is below zero. */
+function premiumColumns(view: PeriodView) {
+  const all = view.people.flatMap((p) => p.premiums ?? []);
+  return PREMIUM_KINDS.filter((k) => all.some((i) => i.kind === k)).map((kind) => ({
+    head: `${premiumName(kind)} (PHP)`,
+    of: (p: PeriodView['people'][number]): Cell => {
+      const known = (p.premiums ?? []).filter((i) => i.kind === kind && i.centavos !== null);
+      return known.length
+        ? { centavos: known.reduce((n, i) => n + (i.direction === 'ADD' ? 1 : -1) * i.centavos!, 0) }
+        : '';
+    },
+  }));
+}
+
 /** The first ten columns are those of before there was final pay; the others come after them. */
 export function peopleTable(view: PeriodView): Table {
   const benefits = benefitsIn(view);
+  const premiums = premiumColumns(view);
   const more = view.hasFinalPay
     ? [
         'Employee code', 'Start date', 'Last day', 'Pay by the rate (PHP)', 'Days without taps', 'Taken off for them (PHP)',
+        ...premiums.map((c) => c.head),
         ...benefits.flatMap((b) => [
           `${b.name}, ${b.direction === 'ADD' ? 'added' : 'taken'} (PHP)`,
           ...(b.hasEmployer ? [`${b.name}, employer (PHP)`] : []),
@@ -102,6 +122,7 @@ export function peopleTable(view: PeriodView): Table {
             amount(p.basicCentavos),
             p.missed ? p.missed.days.length : '',
             amount(p.missed?.centavos),
+            ...premiums.map((c) => c.of(p)),
             ...benefits.flatMap((b) => {
               const own = p.items.find((i) => i.benefitId === b.benefitId);
               return [
@@ -113,9 +134,13 @@ export function peopleTable(view: PeriodView): Table {
             { centavos: p.deductionsCentavos },
             amount(p.netCentavos),
             { centavos: p.employerCentavos },
-            p.items.filter((i) => i.missing.length).map((i) => i.name).join(', '),
+            [
+              ...(p.premiums ?? []).filter((i) => i.missing).map((i) => `${i.name} ${i.days.join(' and ')}`),
+              ...p.items.filter((i) => i.missing.length).map((i) => i.name),
+            ].join(', '),
             [
               ...(p.missed?.by ? [`Days without taps by ${p.missed.by}`] : []),
+              ...(p.premiums ?? []).flatMap((i) => (i.typed ? [`${i.name} by ${i.typed.by}`] : [])),
               ...p.items.flatMap((i) => (i.typed ? [`${i.name} by ${i.typed.by}`] : [])),
             ].join(', '),
           ]
@@ -152,6 +177,39 @@ export function daysTable(view: PeriodView): Table {
           d.inNow ? 'in now' : d.missingTapOut ? missing : 'no',
           statusOf(view),
         ];
+      }),
+    ),
+  };
+}
+
+/** Overtime, holidays, leave and lateness: a row for every day and percentage. Typed amounts are one row. */
+export function premiumsTable(view: PeriodView): Table {
+  return {
+    name: 'Overtime, holidays, leave',
+    head: [
+      'Name', 'Employee code', 'What', 'Added or taken', 'Day', 'Hours', 'Percent', 'Amount (PHP)', 'Calculated (PHP)',
+      'Typed by hand by', 'Typed on', 'How', 'Status',
+    ],
+    rows: view.people.flatMap((p) =>
+      (p.premiums ?? []).flatMap((i) => {
+        const row = (days: string, minutes: number, centavos: number | null, calculated: Cell, how: string): Cell[] => [
+          p.name,
+          p.employeeCode ?? '',
+          i.name,
+          i.direction === 'ADD' ? 'Added' : 'Taken',
+          days,
+          { seconds: minutes * 60 },
+          i.percent === null ? '' : `${i.percent}%`,
+          centavos === null ? 'to type' : { centavos },
+          calculated,
+          i.typed?.by ?? '',
+          i.typed ? { date: day.format(new Date(i.typed.at)) } : '',
+          how,
+          statusOf(view),
+        ];
+        return i.typed || !i.parts.length
+          ? [row(i.days.join(', '), i.minutes, i.centavos, i.typed ? amount(i.calculatedCentavos) : '', i.how.join('. '))]
+          : i.parts.map((x) => row(x.date, x.minutes, x.centavos, '', x.how));
       }),
     ),
   };

@@ -26,8 +26,8 @@ const CHANGED = (
 
 const onOff = (on: boolean) => (on ? 'on' : 'off')
 
-function priceOf({ monthlyPrice, freeForNow }: AddOnSwitch) {
-  const price = monthlyPrice === null ? null : `${pesos(monthlyPrice)} a month`
+function priceOf({ monthlyPrice, priceFor, freeForNow }: AddOnSwitch) {
+  const price = monthlyPrice === null ? null : `${pesos(monthlyPrice)} a month ${priceFor}`
   if (!freeForNow) return price ?? 'No price yet'
   return price ? `Free for now, later ${price}` : 'Free for now'
 }

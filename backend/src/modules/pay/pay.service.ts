@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { PayRecordStatus, PayUnit, Prisma } from '@prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
+import { ADD_ONS } from '../place-types/feature-list';
 import { HOURS_MAX_RANGE_DAYS } from '../access/hours-report';
 import {
   dayMark,
@@ -19,6 +20,8 @@ import {
 import { holdForLocking } from './pay-lock';
 import type { EarlierPay, TypedAmount } from './pay-benefits';
 import { PayBenefitsService } from './pay-benefits.service';
+import { anyOn, leftOut, PayPremiumsService, type PremiumSettings } from './pay-premiums.service';
+import { PREMIUM } from './pay-premiums';
 import { LineDetail, NO_DETAIL, PayDayView, PayLine, payLine } from './pay-line';
 import { HIGHEST_AMOUNT, isWorked, Rate } from './pay-money';
 import { placeInMonth } from './pay-month';
@@ -36,10 +39,11 @@ import {
   recentPeriods,
   without,
 } from './pay-periods';
-import type { AmountDto, LastOfMonthDto, LockDto, RateDto, SettingsDto } from './pay.dto';
+import type { AmountDto, LastOfMonthDto, LockDto, OvertimeTickDto, PremiumSettingsDto, RateDto, SettingsDto } from './pay.dto';
 
 /** The add-on's price for now. Shown only: nobody is charged, billing doesn't know about it. */
-export const PRICE = { centavosPerMonth: 299_00, free: true };
+const ADD_ON = ADD_ONS.find((a) => a.key === 'staffPay')!;
+export const PRICE = { centavosPerMonth: ADD_ON.monthlyPrice! * 100, for: ADD_ON.priceFor, free: ADD_ON.freeForNow };
 
 /** How many periods back can be picked, besides every locked one. */
 const PERIODS_SHOWN = 13;
@@ -64,6 +68,9 @@ interface RecordDetail {
   splits: Record<string, MonthSplit>;
   /** The locked periods before it in the month, whose pay and deductions it counted on. */
   basedOn: string[];
+  /** Only when overtime, holidays, leave or lateness counted: the settings then, and what net pay leaves out. */
+  premiums?: PremiumSettings;
+  notIncluded?: string;
 }
 
 export type { PayDayView, PayLine } from './pay-line';
@@ -155,7 +162,7 @@ const totalsOf = (people: PayLine[]): PeriodView['totals'] => ({
   employerCentavos: people.reduce((n, p) => n + p.employerCentavos, 0),
   peopleWithoutRate: people.filter((p) => p.daysWithoutRate > 0).length,
   amountsMissing: people.reduce(
-    (n, p) => n + p.items.filter((i) => i.missing.length).length,
+    (n, p) => n + p.items.filter((i) => i.missing.length).length + (p.premiums ?? []).filter((i) => i.missing).length,
     0,
   ),
 });
@@ -165,8 +172,10 @@ const detailOf = (r: StoredRecord) => r.detail as unknown as RecordDetail | null
 /** "PhilHealth for 2 people" in a sentence, when someone still has to type amounts. */
 function missingText(people: PayLine[], say: (what: string) => string): string[] {
   const missing = new Map<string, number>();
-  for (const i of people.flatMap((p) => p.items))
-    if (i.missing.length) missing.set(i.name, (missing.get(i.name) ?? 0) + 1);
+  for (const p of people) {
+    const own = [...(p.premiums ?? []).filter((i) => i.missing), ...p.items.filter((i) => i.missing.length)];
+    for (const name of new Set(own.map((i) => i.name))) missing.set(name, (missing.get(name) ?? 0) + 1);
+  }
   if (!missing.size) return [];
   return [
     say(
@@ -192,6 +201,7 @@ export class PayService {
   constructor(
     private prisma: PrismaService,
     private benefits: PayBenefitsService,
+    private premiums: PayPremiumsService,
   ) {}
 
   /** Not a 403: the website signs people out on some of those. */
@@ -354,7 +364,7 @@ export class PayService {
       totals: totalsOf(people),
       placeName: detail?.placeName ?? (await this.placeName(tenantId)),
       hasFinalPay: !!detail,
-      notIncluded: NOT_INCLUDED,
+      notIncluded: detail?.notIncluded ?? NOT_INCLUDED,
       month: detail && { month: detail.month, isLast: detail.isLastOfMonth, canChange: false },
       notices: [
         ...(detail && isCurrent ? await this.monthChanged(tenantId, record, detail) : []),
@@ -464,15 +474,16 @@ export class PayService {
 
   private async openPeriod(tenantId: string, period: Period): Promise<PeriodView> {
     // What a locked period will keep is for the database, not for the page
-    const { detail: _, ...view } = await this.draft(tenantId, period);
+    const { detail: _, goesBy: __, ...view } = await this.draft(tenantId, period);
     return view;
   }
 
   private async draft(
     tenantId: string,
     period: Period,
-  ): Promise<PeriodView & { detail: RecordDetail }> {
+  ): Promise<PeriodView & { detail: RecordDetail; goesBy: { now: Date; digest: string } | null }> {
     const { from, to } = period;
+    const now = new Date();
     const [hours, rates, accepted, setting, records, benefits, amounts, choice, placeName] =
       await Promise.all([
         readHours(this.prisma, tenantId, { from, to }),
@@ -489,6 +500,7 @@ export class PayService {
         }),
         this.placeName(tenantId),
       ]);
+    const { settings, premiums } = await this.premiums.forPeriod(tenantId, { from, to }, hours, { now });
     const daysOf = new Map<string, PayDayView[]>();
     for (const d of hours.days) {
       const taken = accepted.find(
@@ -547,13 +559,15 @@ export class PayService {
           place,
           earlier: earlierOf.get(person.memberId) ?? [],
           isLocked,
+          premium: premiums?.of.get(person.memberId),
+          typedFor: amounts.filter((a) => a.memberId === person.memberId).map((a) => a.what),
         }),
       )
       // Taken off the list, with no hours and no pay: often someone added by mistake
       .filter(
         (line, i) => !hours.people[i].isRemoved || line.days.length > 0 || line.netCentavos !== null,
       );
-    const notices = this.notices(period, place.month, records, people);
+    const notices = [...(premiums?.notices ?? []), ...this.notices(period, place.month, records, people)];
     const splits: RecordDetail['splits'] = {};
     for (const month of monthsIn(period)) splits[month] = splitFor(month);
     const detail: RecordDetail = {
@@ -562,6 +576,7 @@ export class PayService {
       isLastOfMonth: place.isLast,
       splits,
       basedOn: earlierRecords.map((r) => r.id),
+      ...(premiums && { premiums: settings, notIncluded: leftOut(settings) }),
     };
     return {
       from,
@@ -574,7 +589,7 @@ export class PayService {
       totals: totalsOf(people),
       placeName,
       hasFinalPay: true,
-      notIncluded: NOT_INCLUDED,
+      notIncluded: detail.notIncluded ?? NOT_INCLUDED,
       month: { month: place.month, isLast: place.isLast, canChange: ownDates },
       notices,
       problems: this.problems(period, setting, records, people),
@@ -584,6 +599,7 @@ export class PayService {
         .digest('hex'),
       changedSince: [],
       detail,
+      goesBy: premiums && { now, digest: premiums.digest },
     };
   }
 
@@ -671,7 +687,9 @@ export class PayService {
         `${missing} missing tap ${missing === 1 ? 'out' : 'outs'} to fix or accept.`,
       );
     for (const p of people) {
-      if (p.grossCentavos !== null && p.grossCentavos < 0)
+      if (p.premiums && p.grossCentavos !== null && p.grossCentavos < 0)
+        problems.push(`${p.name}: ${pesos(-p.grossCentavos)} more is taken off than the pay. Change an amount that was typed.`);
+      else if (p.grossCentavos !== null && p.grossCentavos < 0)
         problems.push(
           `${p.name}: more is taken off for missed days (${pesos(p.missed?.centavos ?? 0)}) than the pay (${pesos(p.basicCentavos ?? 0)}).`,
         );
@@ -768,6 +786,12 @@ export class PayService {
       );
       if (before.map((r) => r.id).join() !== draft.detail.basedOn.join())
         throw new ConflictException(CHANGED);
+      // A schedule, holiday, leave, tick or switch changed in between
+      if (draft.goesBy) {
+        const { now, digest } = draft.goesBy;
+        const again = await this.premiums.forPeriod(tenantId, { from, to }, await readHours(tx, tenantId, { from, to }), { db: tx, now });
+        if (again.premiums?.digest !== digest) throw new ConflictException(CHANGED);
+      } else if (anyOn(await this.premiums.settings(tenantId, tx))) throw new ConflictException(CHANGED);
       const last = await tx.payRecord.findFirst({
         where: { tenantId, from, to },
         orderBy: { version: 'desc' },
@@ -802,7 +826,7 @@ export class PayService {
         select: { id: true },
       });
       return record.id;
-    });
+    }, { timeout: 20_000 });
     return this.record(tenantId, id);
   }
 
@@ -846,10 +870,14 @@ export class PayService {
     await this.assertNotLocked(tenantId, dto);
     const person = await this.prisma.gymMemberProfile.count({ where: { tenantId, userId: memberId } });
     if (!person) throw new NotFoundException('Person not found');
-    if (what !== 'missed' && !(await this.benefits.inUse(tenantId)).some((b) => b.id === what))
+    const isPremium = what.startsWith(PREMIUM);
+    const clears = dto.employeeCentavos == null && dto.employerCentavos == null;
+    if (isPremium && !clears && !(await this.hasPremium(tenantId, dto)))
+      throw new NotFoundException('That line is not here any more. Look at the pay again.');
+    if (!isPremium && what !== 'missed' && !(await this.benefits.inUse(tenantId)).some((b) => b.id === what))
       throw new NotFoundException('Not on your list');
     const employeeCentavos = dto.employeeCentavos ?? null;
-    const employerCentavos = what === 'missed' ? null : (dto.employerCentavos ?? null);
+    const employerCentavos = what === 'missed' || isPremium ? null : (dto.employerCentavos ?? null);
     const key = { tenantId, memberId, from, to, what };
     if (employeeCentavos === null && employerCentavos === null) {
       await this.prisma.payAmount.deleteMany({ where: key });
@@ -868,6 +896,28 @@ export class PayService {
       update: data,
     });
     return { typed: true };
+  }
+
+  private async hasPremium(tenantId: string, { memberId, from, to, what }: AmountDto) {
+    const { people } = await this.draft(tenantId, { from, to });
+    return !!people.find((p) => p.memberId === memberId)?.premiums?.some((i) => i.canType && i.key === what);
+  }
+
+  // ── Overtime, holidays, leave and lateness ──
+
+  async premiumSettings(tenantId: string) {
+    await this.assertOn(tenantId);
+    return this.premiums.view(tenantId);
+  }
+
+  async savePremiumSettings(userId: string, tenantId: string, dto: PremiumSettingsDto) {
+    await this.assertOn(tenantId);
+    return this.premiums.save(tenantId, { id: userId, name: await this.nameOf(userId) }, dto);
+  }
+
+  async tickOvertime(userId: string, tenantId: string, dto: OvertimeTickDto) {
+    await this.assertOn(tenantId);
+    return this.premiums.tick(tenantId, { id: userId, name: await this.nameOf(userId) }, dto);
   }
 
   /** Own dates only: the other schedules know which period ends the month. */
