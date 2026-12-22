@@ -6,21 +6,21 @@ import { addDays } from './pay-periods';
 const lockKey = (tenantId: string) =>
   Prisma.sql`hashtextextended(${`staff-pay:${tenantId}`}, 0)`;
 
-/** Until the transaction ends: no hours are corrected and nothing else is approved at this place. */
-export const holdForApproval = (tx: Prisma.TransactionClient, tenantId: string) =>
+/** Until the transaction ends: no hours are corrected and nothing else is locked at this place. */
+export const holdForLocking = (tx: Prisma.TransactionClient, tenantId: string) =>
   tx.$executeRaw`SELECT pg_advisory_xact_lock(${lockKey(tenantId)})`;
 
 const refuse = (date: string) =>
   new ConflictException(
-    `Hours on ${date} are approved for pay, so they are locked. The owner can reopen them on the Staff pay page.`,
+    `Hours on ${date} are locked for pay. Reopen that period on the Staff pay page to change them.`,
   );
 
 /**
- * For whoever changes someone's hours on a day, inside its transaction. Refuses when the day is in an
- * approved pay period they are in. Call the returned check after the change: a tap after midnight can belong
+ * For whoever changes someone's hours on a day, inside its transaction. Refuses when the day is in a
+ * locked pay period they are in. Call the returned check after the change: a tap after midnight can belong
  * to the shift of the day before, so a change next to a locked day may not alter that one either.
  *
- * Only while the add-on is on: without it nobody could reopen. The approved numbers are kept either way.
+ * Only while the add-on is on: without it nobody could reopen. The locked numbers are kept either way.
  */
 export async function assertHoursOpen(
   tx: Prisma.TransactionClient,

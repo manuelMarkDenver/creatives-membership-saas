@@ -24,12 +24,16 @@ describe('features and add-ons list', () => {
     }
   });
 
-  it('an add-on that is a feature is a switch, off at every kind of place', () => {
+  it('an add-on that is a feature is a switch, off everywhere except Staff pay at gyms while it is free', () => {
     expect(ADD_ON_FEATURE_KEYS).toEqual(['staffPay']);
     for (const k of ADD_ON_FEATURE_KEYS) {
       expect(FEATURE_KEYS).toContain(k);
-      for (const t of PLACE_TYPES) expect(t.features[k]).toBe(false);
+      for (const t of PLACE_TYPES)
+        expect([t.key, t.features[k]]).toEqual([t.key, k === 'staffPay' && t.key === 'gym']);
     }
+    // On without asking is only fair while nobody pays for it.
+    for (const a of ADD_ONS)
+      if (PLACE_TYPES.some((t) => t.features[a.key as 'staffPay'] === true)) expect(a.freeForNow).toBe(true);
   });
 
   it('an add-on is off while what it needs is off, and comes back with it', () => {

@@ -65,7 +65,7 @@ describe('place types registry', () => {
       hours: true,
       activities: false,
       staffHours: true,
-      staffPay: false,
+      staffPay: true,
     });
     expect(gym.dashboard).toEqual([
       'business-overview',

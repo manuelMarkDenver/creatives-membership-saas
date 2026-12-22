@@ -1,8 +1,10 @@
 import { apiClient } from './client'
 
-/** Staff pay (add-on). Owners and super admins only. Amounts are estimates in centavos; days are Manila days. */
+/** Staff pay (add-on). For whoever canUsePay() lets in. Amounts are in centavos; days are Manila days. */
 export type PaySchedule = 'TWICE_A_MONTH' | 'WEEKLY' | 'TWO_WEEKS' | 'MONTHLY' | 'OWN_DATES'
-export type PayUnit = 'HOUR' | 'DAY'
+export type PayUnit = 'HOUR' | 'DAY' | 'MONTH'
+export type PayTakes = 'EVERY' | 'SPLIT' | 'LAST'
+export type PayDirection = 'ADD' | 'TAKE'
 
 export interface Period {
   from: string
@@ -10,6 +12,7 @@ export interface Period {
 }
 
 export interface PayPeriodItem extends Period {
+  /** APPROVED = locked. */
   status: 'OPEN' | 'APPROVED' | 'REOPENED'
 }
 
@@ -41,10 +44,47 @@ export interface PayDay {
   accepted: { by: string; at: string } | null
 }
 
+/** Added to or taken from one person's pay on one payday. */
+export interface PayItem {
+  benefitId: string
+  name: string
+  direction: PayDirection
+  official: string | null
+  takes: PayTakes
+  /** Below zero = given back. null = not known, so not in net pay until someone types it. */
+  employeeCentavos: number | null
+  /** On top of pay, never taken from the employee. */
+  employerCentavos: number | null
+  calculated: { employee: number | null; employer: number | null }
+  typed: { employee: boolean; employer: boolean; by: string; at: string } | null
+  missing: ('employee' | 'employer')[]
+  note: string | null
+  /** How it was worked out: in one line, and step by step. */
+  short: string | null
+  how: string[]
+  rule: { text: string; from: string; issuance: string | null; source: string | null; checkedOn: string | null } | null
+}
+
 export interface PayLine {
   memberId: string
   name: string
   nickname: string | null
+  employeeCode: string | null
+  startsOn: string | null
+  endsOn: string | null
+  flexible: boolean
+  /** By the rate, before days taken off. */
+  basicCentavos: number | null
+  basicHow: string[]
+  /** On monthly pay: days without taps, and the amount someone typed to take off. */
+  missed: { days: string[]; centavos: number | null; by: string | null; at: string | null } | null
+  items: PayItem[]
+  additionsCentavos: number
+  deductionsCentavos: number
+  /** null = no pay here. */
+  netCentavos: number | null
+  employerCentavos: number
+  notes: string[]
   daysWorked: number
   paidSeconds: number
   /** null = no rate. */
@@ -58,24 +98,66 @@ export interface PayRecord extends Period {
   id: string
   version: number
   status: 'APPROVED' | 'REOPENED'
-  approvedAt: string
-  approvedBy: string
+  lockedAt: string
+  lockedBy: string
   reopenedAt: string | null
   reopenedBy: string | null
   reopenReason: string | null
 }
 
 export interface PayPeriodView extends Period {
-  /** The approval these numbers come from; null = hours as they are now. */
+  /** The locked version these numbers come from; null = hours as they are now. */
   record: PayRecord | null
   /** Newest first. */
   versions: PayRecord[]
   people: PayLine[]
-  totals: { daysWorked: number; paidSeconds: number; grossCentavos: number; peopleWithoutRate: number }
-  /** Why it can't be approved yet. */
+  totals: {
+    daysWorked: number
+    paidSeconds: number
+    grossCentavos: number
+    additionsCentavos: number
+    deductionsCentavos: number
+    netCentavos: number
+    employerCentavos: number
+    peopleWithoutRate: number
+    amountsMissing: number
+  }
+  placeName: string
+  /** false = locked before there was final pay. */
+  hasFinalPay: boolean
+  notIncluded: string
+  /** The month its benefits are for, and whether it is that month's last period. */
+  month: { month: string; isLast: boolean; canChange: boolean } | null
+  /** To know before locking. */
+  notices: string[]
+  /** Why it can't be locked yet. */
   problems: string[]
+  /** Nobody has any hours or pay: locking asks first. */
+  isEmpty: boolean
   fingerprint: string
-  changedSince: { memberId: string; name: string; date: string; approvedSeconds: number; nowSeconds: number }[]
+  changedSince: { memberId: string; name: string; date: string; lockedSeconds: number; nowSeconds: number }[]
+}
+
+export type PayRule = (
+  | { kind: 'FIXED'; employeeCentavos: number; employerCentavos: number }
+  | { kind: 'PERCENT'; employeeRate: number; employerRate: number; floorCentavos: number | null; capCentavos: number | null }
+  | { kind: 'BRACKETS'; brackets: { payFrom: number; employeeCentavos: number; employerCentavos: number }[] }
+)
+
+export interface PayBenefit {
+  id: string
+  name: string
+  direction: PayDirection
+  /** SSS, PhilHealth or Pag-IBIG: always on the list, never deleted. */
+  official: string | null
+  isOn: boolean
+  takes: PayTakes
+  forEveryone: boolean
+  countsAsPay: boolean
+  /** Who differs from forEveryone. */
+  people: { memberId: string; on: boolean }[]
+  /** Oldest first. None = amounts are typed. */
+  rules: { kind: string; from: string; through: string | null; text: string; issuance: string | null; source: string | null; checkedOn: string | null }[]
 }
 
 const BASE = '/admin/staff-pay'
@@ -89,14 +171,47 @@ export const staffPayApi = {
   record: async (id: string): Promise<PayPeriodView> => (await apiClient.get(`${BASE}/records/${id}`)).data,
   accept: async (body: { memberId: string; date: string; accepted: boolean }) =>
     (await apiClient.post(`${BASE}/accept`, body)).data,
-  approve: async (body: Period & { fingerprint: string }): Promise<PayPeriodView> =>
-    (await apiClient.post(`${BASE}/approve`, body)).data,
+  lock: async (body: Period & { fingerprint: string; emptyIsFine?: boolean }): Promise<PayPeriodView> =>
+    (await apiClient.post(`${BASE}/lock`, body)).data,
   reopen: async (id: string, reason: string): Promise<PayPeriodView> =>
     (await apiClient.post(`${BASE}/records/${id}/reopen`, { reason })).data,
   rates: async (memberId: string): Promise<(PayRate & { id: string })[]> =>
     (await apiClient.get(`${BASE}/people/${memberId}/rates`)).data,
   addRate: async (body: PayRate & { memberId: string }) => (await apiClient.post(`${BASE}/rates`, body)).data,
   removeRate: async (id: string) => (await apiClient.delete(`${BASE}/rates/${id}`)).data,
+  /** Both null = back to the calculated amount. `what`: a benefit's id, or 'missed'. */
+  saveAmount: async (
+    body: Period & { memberId: string; what: string; employeeCentavos: number | null; employerCentavos: number | null },
+  ) => (await apiClient.put(`${BASE}/amounts`, body)).data,
+  saveLastOfMonth: async (body: Period & { isLastOfMonth: boolean }) =>
+    (await apiClient.put(`${BASE}/last-of-month`, body)).data,
+  people: async (): Promise<{ memberId: string; name: string; employeeCode: string | null }[]> =>
+    (await apiClient.get(`${BASE}/people`)).data,
+  benefits: async (): Promise<PayBenefit[]> => (await apiClient.get(`${BASE}/benefits`)).data,
+  addBenefit: async (body: {
+    name: string
+    direction: PayDirection
+    takes: PayTakes
+    forEveryone: boolean
+    countsAsPay: boolean
+    rule?: PayRule
+    startsIn?: string
+  }): Promise<PayBenefit[]> => (await apiClient.post(`${BASE}/benefits`, body)).data,
+  switchOfficial: async (official: string, isOn: boolean): Promise<PayBenefit[]> =>
+    (await apiClient.put(`${BASE}/benefits/official`, { official, isOn })).data,
+  changeBenefit: async (
+    id: string,
+    body: Partial<Pick<PayBenefit, 'name' | 'takes' | 'forEveryone' | 'countsAsPay'>>,
+  ): Promise<PayBenefit[]> => (await apiClient.put(`${BASE}/benefits/${id}`, body)).data,
+  removeBenefit: async (id: string): Promise<PayBenefit[]> => (await apiClient.delete(`${BASE}/benefits/${id}`)).data,
+  setRule: async (id: string, startsIn: string, rule: PayRule): Promise<PayBenefit[]> =>
+    (await apiClient.put(`${BASE}/benefits/${id}/rules`, { startsIn, rule })).data,
+  removeRule: async (id: string, startsIn: string): Promise<PayBenefit[]> =>
+    (await apiClient.delete(`${BASE}/benefits/${id}/rules/${startsIn}`)).data,
+  setBenefitPerson: async (id: string, memberId: string, on: boolean) =>
+    (await apiClient.put(`${BASE}/benefits/${id}/people/${memberId}`, { on })).data,
+  xlsx: async ({ from, to }: Period, recordId?: string): Promise<Blob> =>
+    (await apiClient.get(`${BASE}/xlsx`, { params: { from, to, recordId }, responseType: 'blob' })).data,
   /** The server makes the file, so names can't become spreadsheet formulas. */
   csv: async (kind: 'people' | 'days', { from, to }: Period, recordId?: string): Promise<Blob> =>
     (await apiClient.get(`${BASE}/csv`, { params: { kind, from, to, recordId }, responseType: 'blob' })).data,

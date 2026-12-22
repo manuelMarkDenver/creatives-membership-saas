@@ -1,25 +1,66 @@
 'use client'
 
 import { Fragment, useState } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Printer } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableFooter, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import type { PayDay, PayLine, PayPeriodView } from '@/lib/api/staff-pay'
 import { cn } from '@/lib/utils'
 import { count, duration, fullDay, money, rateText, shortDay, tapsText, unpaidSeconds } from './format'
+import { PayLines } from './pay-lines'
 
 export const NEEDS_A_LOOK = 'bg-amber-100 text-amber-900 dark:bg-amber-900/40 dark:text-amber-200'
 
 const displayName = (p: PayLine) => (p.nickname ? `${p.name} (${p.nickname})` : p.name)
 
-/** One row per person, their days one click away. A table on a computer, cards on a phone. */
-export function People({ view, onRate }: { view: PayPeriodView; onRate?: (person: PayLine) => void }) {
+/** Amounts someone still has to type for them. */
+const missingOf = (p: PayLine) => p.items.filter((i) => i.missing.length).length
+
+/** One row per person, their pay and days one click away. A table on a computer, cards on a phone. */
+export function People(props: {
+  view: PayPeriodView
+  onRate?: (person: PayLine) => void
+  /** Only while the period is open. */
+  onSaved?: () => void
+  onPrint: (person: PayLine) => void
+}) {
+  const { view, onRate, onSaved, onPrint } = props
   const [open, setOpen] = useState<string | null>(null)
   const toggle = (id: string) => setOpen((now) => (now === id ? null : id))
-  const { people, totals } = view
+  const { people, totals, hasFinalPay } = view
   const estimate = (p: PayLine) => (p.grossCentavos === null ? '—' : money(p.grossCentavos))
   const total = people.some((p) => p.grossCentavos !== null) ? money(totals.grossCentavos) : '—'
+  const net = (p: PayLine) => (
+    <>
+      {p.netCentavos === null ? '—' : money(p.netCentavos)}
+      {missingOf(p) > 0 && (
+        <span className="block text-xs font-medium text-amber-700 dark:text-amber-400">
+          {count(missingOf(p), 'amount')} to type
+        </span>
+      )}
+    </>
+  )
+  const totalNet = people.some((p) => p.netCentavos !== null) ? money(totals.netCentavos) : '—'
+  const detail = (p: PayLine) => (
+    <div className="grid gap-x-8 gap-y-3 lg:grid-cols-2">
+      {hasFinalPay && (
+        <section aria-label="Pay">
+          <PayLines view={view} person={p} onSaved={onSaved} />
+          {p.netCentavos !== null && (
+            <Button variant="outline" size="sm" aria-label={`Payslip of ${p.name}`} onClick={() => onPrint(p)}>
+              <Printer />
+              Payslip
+            </Button>
+          )}
+        </section>
+      )}
+      <section aria-label="Days">
+        {hasFinalPay && <h3 className="pt-2 text-sm font-semibold">Days</h3>}
+        <Days days={p.days} />
+      </section>
+    </div>
+  )
 
   const name = (p: PayLine) => (
     <button
@@ -45,7 +86,7 @@ export function People({ view, onRate }: { view: PayPeriodView; onRate?: (person
       {p.rates.length > 0 && p.daysWithoutRate > 0 && (
         <span className="block text-amber-700 dark:text-amber-400">{count(p.daysWithoutRate, 'day')} without a rate</span>
       )}
-      {!p.rates.length && <span className="text-muted-foreground">No rate</span>}
+      {!p.rates.length && <span className="text-muted-foreground">{p.flexible ? 'Not paid here' : 'No rate'}</span>}
     </>
   )
   const rateButton = (p: PayLine) =>
@@ -70,7 +111,8 @@ export function People({ view, onRate }: { view: PayPeriodView; onRate?: (person
               <TableHead className="text-right">Days</TableHead>
               <TableHead className="text-right">Paid hours</TableHead>
               <TableHead className="pl-6">Rate</TableHead>
-              <TableHead className="pr-4 text-right">Estimated gross</TableHead>
+              <TableHead className={cn('text-right', !hasFinalPay && 'pr-4')}>{hasFinalPay ? 'Gross' : 'Estimated gross'}</TableHead>
+              {hasFinalPay && <TableHead className="pr-4 text-right">Net pay</TableHead>}
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -86,12 +128,13 @@ export function People({ view, onRate }: { view: PayPeriodView; onRate?: (person
                       {rateButton(p)}
                     </span>
                   </TableCell>
-                  <TableCell className="pr-4 text-right font-semibold tabular-nums">{estimate(p)}</TableCell>
+                  <TableCell className={cn('text-right tabular-nums', !hasFinalPay && 'pr-4 font-semibold')}>{estimate(p)}</TableCell>
+                  {hasFinalPay && <TableCell className="pr-4 text-right font-semibold tabular-nums">{net(p)}</TableCell>}
                 </TableRow>
                 {open === p.memberId && (
                   <TableRow className="hover:bg-transparent">
-                    <TableCell colSpan={5} className="whitespace-normal bg-muted/40 px-4 py-2">
-                      <Days days={p.days} />
+                    <TableCell colSpan={hasFinalPay ? 6 : 5} className="whitespace-normal bg-muted/40 px-4 py-2">
+                      {detail(p)}
                     </TableCell>
                   </TableRow>
                 )}
@@ -104,7 +147,8 @@ export function People({ view, onRate }: { view: PayPeriodView; onRate?: (person
               <TableCell className="text-right tabular-nums">{totals.daysWorked}</TableCell>
               <TableCell className="text-right tabular-nums">{duration(totals.paidSeconds)}</TableCell>
               <TableCell />
-              <TableCell className="pr-4 text-right font-bold tabular-nums">{total}</TableCell>
+              <TableCell className={cn('text-right font-bold tabular-nums', !hasFinalPay && 'pr-4')}>{total}</TableCell>
+              {hasFinalPay && <TableCell className="pr-4 text-right font-bold tabular-nums">{totalNet}</TableCell>}
             </TableRow>
           </TableFooter>
         </Table>
@@ -121,13 +165,19 @@ export function People({ view, onRate }: { view: PayPeriodView; onRate?: (person
               <dd className="text-right tabular-nums">{duration(p.paidSeconds)}</dd>
               <dt className="text-muted-foreground">Rate</dt>
               <dd className="text-right">{rate(p)}</dd>
-              <dt className="text-muted-foreground">Estimated gross</dt>
-              <dd className="text-right font-semibold tabular-nums">{estimate(p)}</dd>
+              <dt className="text-muted-foreground">{hasFinalPay ? 'Gross' : 'Estimated gross'}</dt>
+              <dd className={cn('text-right tabular-nums', !hasFinalPay && 'font-semibold')}>{estimate(p)}</dd>
+              {hasFinalPay && (
+                <>
+                  <dt className="text-muted-foreground">Net pay</dt>
+                  <dd className="text-right font-semibold tabular-nums">{net(p)}</dd>
+                </>
+              )}
             </dl>
             {onRate && <div className="mt-2">{rateButton(p)}</div>}
             {open === p.memberId && (
               <div className="mt-3 border-t pt-1">
-                <Days days={p.days} />
+                {detail(p)}
               </div>
             )}
           </li>
@@ -139,8 +189,14 @@ export function People({ view, onRate }: { view: PayPeriodView; onRate?: (person
             <dd className="text-right tabular-nums">{totals.daysWorked}</dd>
             <dt className="text-muted-foreground">Paid hours</dt>
             <dd className="text-right tabular-nums">{duration(totals.paidSeconds)}</dd>
-            <dt className="text-muted-foreground">Estimated gross</dt>
+            <dt className="text-muted-foreground">{hasFinalPay ? 'Gross' : 'Estimated gross'}</dt>
             <dd className="text-right font-bold tabular-nums">{total}</dd>
+            {hasFinalPay && (
+              <>
+                <dt className="text-muted-foreground">Net pay</dt>
+                <dd className="text-right font-bold tabular-nums">{totalNet}</dd>
+              </>
+            )}
           </dl>
         </li>
       </ul>

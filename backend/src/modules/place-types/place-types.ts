@@ -217,7 +217,11 @@ const GATE_HARDWARE = 'Gate or barrier hardware';
 /** In the study's order, then home and general. */
 const ENTRIES: [string, Entry][] = [
   // Fitness and sports
-  ['gym', payForAccess('Gym', MEMBERS, PASSES_WALK_INS)],
+  // Gyms start with the Staff pay add-on on, while it is free. Look at this again before charging for it.
+  [
+    'gym',
+    payForAccess('Gym', MEMBERS, { ...PASSES_WALK_INS, staffPay: true }),
+  ],
   ['martial-arts', payForAccess('Martial arts / boxing gym', MEMBERS)],
   ['crossfit', classPacks('CrossFit / training box', MEMBERS, [VISIT_PACKS])],
   ['dance', classPacks('Dance studio', STUDENTS, [VISIT_PACKS])],

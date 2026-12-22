@@ -25,7 +25,7 @@ import {
   staffPayApi,
 } from '@/lib/api/staff-pay'
 import { apiError } from '@/lib/hooks/use-staff'
-import { count, duration, fullDay, money, periodText, rateText } from './format'
+import { count, duration, fullDay, money, periodText, rateText, toCentavos } from './format'
 
 export const SCHEDULES: Record<PaySchedule, string> = {
   TWICE_A_MONTH: 'Twice a month (1 to 15, 16 to end)',
@@ -66,7 +66,7 @@ export function ScheduleDialog(props: { overview: PayOverview; onSaved: (saved: 
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Pay period</DialogTitle>
-          <DialogDescription>How often you pay. Approved periods stay as they are.</DialogDescription>
+          <DialogDescription>How often you pay. Locked periods stay as they are.</DialogDescription>
         </DialogHeader>
         <form
           className="space-y-4"
@@ -121,16 +121,17 @@ export function RateDialog(props: {
     queryKey: ['staff-pay', props.tenantId, 'rates', person.memberId],
     queryFn: () => staffPayApi.rates(person.memberId),
   })
-  const [unit, setUnit] = useState<PayUnit>(person.rates.at(-1)?.unit ?? 'HOUR')
+  const [unit, setUnit] = useState<PayUnit>(person.flexible ? 'MONTH' : (person.rates.at(-1)?.unit ?? 'HOUR'))
   const [amount, setAmount] = useState('')
   const [startsOn, setStartsOn] = useState(person.rates.length ? props.today : props.periodStart)
-  const isAmount = /^\d{1,6}(\.\d{1,2})?$/.test(amount.trim()) && Number(amount) > 0
+  const centavos = toCentavos(amount)
+  const isAmount = !!centavos
   const save = useMutation({
     mutationFn: () =>
       staffPayApi.addRate({
         memberId: person.memberId,
         unit,
-        centavos: Math.round(Number(amount) * 100),
+        centavos: centavos!,
         startsOn,
       }),
     onSuccess: () => {
@@ -151,7 +152,7 @@ export function RateDialog(props: {
         <DialogHeader>
           <DialogTitle>Rate of {person.name}</DialogTitle>
           <DialogDescription>
-            A new rate counts from its first day. Days before it keep the old one, and approved periods never change.
+            A new rate counts from its first day. Days before it keep the old one, and locked periods never change.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -180,8 +181,10 @@ export function RateDialog(props: {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="HOUR">Each hour</SelectItem>
-                  <SelectItem value="DAY">Each day</SelectItem>
+                  {/* Someone with flexible hours is never paid by the hours */}
+                  {!person.flexible && <SelectItem value="HOUR">Each hour</SelectItem>}
+                  {!person.flexible && <SelectItem value="DAY">Each day</SelectItem>}
+                  <SelectItem value="MONTH">Each month</SelectItem>
                 </SelectContent>
               </Select>
             </div>
@@ -198,6 +201,12 @@ export function RateDialog(props: {
           </div>
           {unit === 'DAY' && (
             <p className="text-sm text-muted-foreground">One full rate for every day worked, however long the day was.</p>
+          )}
+          {unit === 'MONTH' && (
+            <p className="text-sm text-muted-foreground">
+              A fixed salary for the calendar month, spread over your pay periods.
+              {!person.flexible && ' Days without taps are listed, and you decide what to take off.'}
+            </p>
           )}
           {!!rates.data?.length && (
             <div>
@@ -232,12 +241,12 @@ export function RateDialog(props: {
   )
 }
 
-export function ApproveDialog(props: { view: PayPeriodView; onDone: () => void; onClose: () => void }) {
+export function LockDialog(props: { view: PayPeriodView; onDone: () => void; onClose: () => void }) {
   const { view } = props
-  const approve = useMutation({
-    mutationFn: () => staffPayApi.approve({ from: view.from, to: view.to, fingerprint: view.fingerprint }),
-    onSuccess: () => toast.success('Approved and locked'),
-    onError: (e) => toast.error(apiError(e, 'Could not approve')),
+  const lock = useMutation({
+    mutationFn: () => staffPayApi.lock({ from: view.from, to: view.to, fingerprint: view.fingerprint, emptyIsFine: view.isEmpty }),
+    onSuccess: () => toast.success('Period locked'),
+    onError: (e) => toast.error(apiError(e, 'Could not lock the period')),
     // Also when it was refused: the page may show old numbers
     onSettled: () => {
       props.onDone()
@@ -249,8 +258,9 @@ export function ApproveDialog(props: { view: PayPeriodView; onDone: () => void; 
     <Dialog open onOpenChange={(open) => !open && props.onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Approve {periodText(view)}?</DialogTitle>
+          <DialogTitle>{view.isEmpty ? 'Lock an empty period?' : `Lock ${periodText(view)}?`}</DialogTitle>
           <DialogDescription>
+            {view.isEmpty && `Nobody has any hours or pay in ${periodText(view)}. `}
             The numbers are saved as they are now, and nobody can change these hours. You can reopen it with a reason.
           </DialogDescription>
         </DialogHeader>
@@ -259,21 +269,29 @@ export function ApproveDialog(props: { view: PayPeriodView; onDone: () => void; 
           <dd className="text-right font-medium tabular-nums">{view.people.length}</dd>
           <dt className="text-muted-foreground">Paid hours</dt>
           <dd className="text-right font-medium tabular-nums">{duration(totals.paidSeconds)}</dd>
-          <dt className="text-muted-foreground">Estimated gross pay</dt>
+          <dt className="text-muted-foreground">Gross pay</dt>
           <dd className="text-right font-medium tabular-nums">{money(totals.grossCentavos)}</dd>
+          <dt className="text-muted-foreground">Net pay</dt>
+          <dd className="text-right font-medium tabular-nums">{money(totals.netCentavos)}</dd>
         </dl>
         {totals.peopleWithoutRate > 0 && (
           <p className="text-sm text-amber-700 dark:text-amber-400">
             {count(totals.peopleWithoutRate, 'person has', 'people have')} days without a rate. Those days are not in the
-            estimate.
+            pay.
           </p>
         )}
+        {view.notices.map((n) => (
+          <p key={n} className="text-sm text-amber-700 dark:text-amber-400">
+            {n}
+          </p>
+        ))}
+        <p className="text-sm text-muted-foreground">{view.notIncluded}</p>
         <DialogFooter>
           <Button variant="outline" onClick={props.onClose}>
             Not yet
           </Button>
-          <Button disabled={approve.isPending} onClick={() => approve.mutate()}>
-            {approve.isPending ? 'Saving...' : 'Approve and lock'}
+          <Button disabled={lock.isPending} onClick={() => lock.mutate()}>
+            {lock.isPending ? 'Saving...' : 'Lock period'}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -299,7 +317,7 @@ export function ReopenDialog(props: { view: PayPeriodView; onDone: () => void; o
         <DialogHeader>
           <DialogTitle>Reopen {periodText(props.view)}</DialogTitle>
           <DialogDescription>
-            Hours can be changed again until you approve it once more. The approved numbers are kept as version{' '}
+            Hours can be changed again until you lock it once more. The locked numbers are kept as version{' '}
             {record?.version}, with your name and reason.
           </DialogDescription>
         </DialogHeader>

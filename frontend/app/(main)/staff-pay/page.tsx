@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
-import { AlertTriangle, CalendarCog, Check, Download, Lock, LockOpen } from 'lucide-react'
+import { AlertTriangle, Check, Download, Lock, LockOpen, Printer, Settings2 } from 'lucide-react'
 import { PageHeader } from '@/components/layout/page-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -18,6 +18,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import { hoursApi, HoursRow } from '@/lib/api/hours'
 import { PayLine, PayOverview, PayPeriodItem, PayPeriodView, PayRecord, Period, staffPayApi } from '@/lib/api/staff-pay'
 import { useProfile } from '@/lib/hooks/use-gym-users'
@@ -26,20 +27,22 @@ import { usePlaceConfig } from '@/lib/place-types'
 import { manilaDate } from '@/lib/utils/manila-day'
 import { cn } from '@/lib/utils'
 import { CorrectionDialog } from '../hours/corrections'
-import { ApproveDialog, RateDialog, ReopenDialog, ScheduleDialog, SCHEDULES } from './dialogs'
-import { count, duration, money, periodText, shortDay, tapsText } from './format'
+import { LockDialog, RateDialog, ReopenDialog, SCHEDULES } from './dialogs'
+import { canUsePay } from '@/lib/pay-access'
+import { count, duration, money, monthText, periodText, shortDay, tapsText } from './format'
 import { People } from './people'
+import { PrintView, type ToPrint } from './print'
 
 const WARN = 'rounded-xl border border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100'
-const STATUS: Record<PayPeriodItem['status'], string> = { OPEN: '', APPROVED: ' · Approved', REOPENED: ' · Reopened' }
+const STATUS: Record<PayPeriodItem['status'], string> = { OPEN: '', APPROVED: ' · Locked', REOPENED: ' · Reopened' }
 
 export default function StaffPayPage() {
   const { data: profile } = useProfile()
   const { tenantId, config, isLoaded } = usePlaceConfig()
   if (!profile) return <p className="text-muted-foreground">Loading...</p>
   // The server refuses everyone else too
-  if (!['OWNER', 'SUPER_ADMIN'].includes(profile.role as string))
-    return <p className="text-muted-foreground">Only the owner can see staff pay.</p>
+  if (!canUsePay(profile))
+    return <p className="text-muted-foreground">Your login can&apos;t open staff pay. The owner can let you in.</p>
   if (!tenantId) return <p className="text-muted-foreground">Pick a place first.</p>
   // Switched off: the menu has no such item, and the layout says so for a typed address
   if (!isLoaded || !config.features.staffPay) return <p className="text-muted-foreground">Loading...</p>
@@ -65,9 +68,11 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
   const router = useRouter()
   const params = useSearchParams()
   const queryClient = useQueryClient()
-  const [open, setOpen] = useState<'schedule' | 'approve' | 'reopen' | null>(null)
-  /** Where the page opened. Kept, so approving doesn't jump to the next period. */
-  const [start, setStart] = useState(overview.suggested)
+  const { config } = usePlaceConfig()
+  const [open, setOpen] = useState<'lock' | 'reopen' | null>(null)
+  const [printing, setPrinting] = useState<ToPrint | null>(null)
+  /** Where the page opened. Kept, so locking doesn't jump to the next period. */
+  const [start] = useState(overview.suggested)
   const [ratePerson, setRatePerson] = useState<PayLine | null>(null)
 
   // The picked period is in the address, so it is still there after a visit to Hours. One that isn't this
@@ -89,12 +94,15 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
   })
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['staff-pay', tenantId] })
 
-  const download = async (kind: 'people' | 'days') => {
+  const download = async (kind: 'people' | 'days' | 'excel') => {
     try {
-      const url = URL.createObjectURL(await staffPayApi.csv(kind, period, recordId ?? undefined))
+      const version = recordId ?? undefined
+      const file = kind === 'excel' ? staffPayApi.xlsx(period, version) : staffPayApi.csv(kind, period, version)
+      const url = URL.createObjectURL(await file)
       const a = document.createElement('a')
       a.href = url
-      a.download = `staff-pay-${kind}-${period.from}-to-${period.to}.csv`
+      const dates = `${period.from}-to-${period.to}`
+      a.download = kind === 'excel' ? `staff-pay-${dates}.xlsx` : `staff-pay-${kind}-${dates}.csv`
       a.click()
       URL.revokeObjectURL(url)
     } catch {
@@ -108,20 +116,35 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
     <div className="max-w-4xl space-y-6">
       <PageHeader
         title="Staff pay"
-        about="Estimated pay from the hours. Overtime, holidays and deductions are not included."
+        about="Prepared from tapped hours. Please check before paying."
         action={
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" disabled={!view?.people.length}>
-                <Download />
-                Download CSV
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => download('people')}>One row per person</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => download('days')}>One row per day</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div className="flex flex-wrap gap-2">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" disabled={!view?.people.length}>
+                  <Printer />
+                  Print
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => setPrinting('summary')}>Summary of everyone</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setPrinting('payslips')}>All payslips, one per page</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" disabled={!view?.people.length}>
+                  <Download />
+                  Download
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => download('excel')}>Excel file</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => download('people')}>CSV, one row per person</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => download('days')}>CSV, one row per day</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         }
       />
 
@@ -154,9 +177,11 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
               </SelectContent>
             </Select>
           )}
-          <Button variant="outline" onClick={() => setOpen('schedule')}>
-            <CalendarCog />
-            Pay period
+          <Button variant="outline" asChild>
+            <Link href="/staff-pay/settings">
+              <Settings2 />
+              Settings
+            </Link>
           </Button>
         </div>
         <p className="text-sm text-muted-foreground">{SCHEDULES[overview.schedule]}</p>
@@ -171,19 +196,33 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
       ) : (
         <>
           {view.record ? (
-            <Approved view={view} onReopen={() => setOpen('reopen')} onCurrent={() => pick(period)} />
+            <Locked view={view} onReopen={() => setOpen('reopen')} onCurrent={() => pick(period)} />
           ) : (
-            <NotApproved view={view} onApprove={() => setOpen('approve')} />
+            <NotLocked view={view} onLock={() => setOpen('lock')} />
           )}
+          {view.notices.length > 0 && (
+            <section aria-label="To know" className={cn(WARN, 'space-y-1 p-4 text-sm')}>
+              {view.notices.map((n) => (
+                <p key={n}>{n}</p>
+              ))}
+            </section>
+          )}
+          {isOpen && view.month?.canChange && <LastOfMonth view={view} onSaved={refresh} />}
           {isOpen && <MissingTapOuts tenantId={tenantId} people={view.people} onChanged={refresh} />}
           {view.people.length === 0 ? (
-            <p className="text-muted-foreground">Nobody here yet. Add the people who work here on the people page.</p>
+            <p className="text-muted-foreground">Nobody here yet. Add the people who work here on the {config.features.staffHours ? 'Staff' : config.words.people} page.</p>
           ) : (
             <section aria-label="Pay per person" className="space-y-2">
-              <People view={view} onRate={isOpen ? setRatePerson : undefined} />
+              <People
+                view={view}
+                onRate={isOpen ? setRatePerson : undefined}
+                onSaved={isOpen ? refresh : undefined}
+                onPrint={setPrinting}
+              />
+              {view.hasFinalPay && <p className="text-sm text-muted-foreground">Net pay. {view.notIncluded}</p>}
               {view.totals.peopleWithoutRate > 0 && (
                 <p className="text-sm text-muted-foreground">
-                  Days without a rate count in the hours, not in the estimate.
+                  Days without a rate count in the hours, not in the pay.
                 </p>
               )}
               {isOpen && (
@@ -201,19 +240,9 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
         </>
       )}
 
-      {open === 'schedule' && (
-        <ScheduleDialog
-          overview={overview}
-          onSaved={(saved) => {
-            setStart(saved.suggested)
-            router.replace('/staff-pay', { scroll: false })
-            refresh()
-          }}
-          onClose={() => setOpen(null)}
-        />
-      )}
-      {open === 'approve' && view && <ApproveDialog view={view} onDone={refresh} onClose={() => setOpen(null)} />}
+      {open === 'lock' && view && <LockDialog view={view} onDone={refresh} onClose={() => setOpen(null)} />}
       {open === 'reopen' && view && <ReopenDialog view={view} onDone={refresh} onClose={() => setOpen(null)} />}
+      {printing && view && <PrintView view={view} what={printing} onClose={() => setPrinting(null)} />}
       {ratePerson && (
         <RateDialog
           tenantId={tenantId}
@@ -224,6 +253,25 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
           onClose={() => setRatePerson(null)}
         />
       )}
+    </div>
+  )
+}
+
+/** Own dates only: the place says which period ends the month, because most benefits are taken then. */
+function LastOfMonth({ view, onSaved }: { view: PayPeriodView; onSaved: () => void }) {
+  const month = view.month!
+  const save = useMutation({
+    mutationFn: (isLastOfMonth: boolean) => staffPayApi.saveLastOfMonth({ from: view.from, to: view.to, isLastOfMonth }),
+    onError: (e) => toast.error(apiError(e, 'Could not save')),
+    onSettled: onSaved,
+  })
+  return (
+    <div className="flex items-center justify-between gap-4 rounded-xl border bg-card p-4">
+      <Label htmlFor="last-of-month" className="block min-w-0 font-normal">
+        <span className="block font-semibold">Last pay period of {monthText(month.month)}</span>
+        <span className="text-sm text-muted-foreground">Benefits that go by the month are taken in the last one.</span>
+      </Label>
+      <Switch id="last-of-month" checked={month.isLast} disabled={save.isPending} onCheckedChange={(on) => save.mutate(on)} />
     </div>
   )
 }
@@ -257,17 +305,17 @@ function OwnDates({ period, onPick }: { period: Period; onPick: (p: Period) => v
   )
 }
 
-function NotApproved({ view, onApprove }: { view: PayPeriodView; onApprove: () => void }) {
+function NotLocked({ view, onLock }: { view: PayPeriodView; onLock: () => void }) {
   const ready = view.problems.length === 0
   return (
     <section
-      aria-label="Approval"
+      aria-label="Lock"
       className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"
     >
       <div className="min-w-0">
-        <h2 className="font-semibold">{ready ? 'Ready to approve' : 'Not ready to approve'}</h2>
+        <h2 className="font-semibold">{ready ? 'Ready to lock' : 'Not ready to lock'}</h2>
         {ready ? (
-          <p className="text-sm text-muted-foreground">Approving saves these numbers and locks the hours.</p>
+          <p className="text-sm text-muted-foreground">Locking saves these numbers, and nobody can change the hours.</p>
         ) : (
           <ul className="text-sm text-muted-foreground">
             {view.problems.map((p) => (
@@ -276,20 +324,20 @@ function NotApproved({ view, onApprove }: { view: PayPeriodView; onApprove: () =
           </ul>
         )}
       </div>
-      <Button disabled={!ready} onClick={onApprove}>
+      <Button disabled={!ready} onClick={onLock}>
         <Lock />
-        Approve and lock
+        Lock period
       </Button>
     </section>
   )
 }
 
-function Approved(props: { view: PayPeriodView; onReopen: () => void; onCurrent: () => void }) {
+function Locked(props: { view: PayPeriodView; onReopen: () => void; onCurrent: () => void }) {
   const { record, changedSince } = props.view
   if (!record) return null
   if (record.status === 'REOPENED') {
     return (
-      <section aria-label="Approval" className={cn(WARN, 'flex flex-wrap items-center justify-between gap-3 p-4')}>
+      <section aria-label="Lock" className={cn(WARN, 'flex flex-wrap items-center justify-between gap-3 p-4')}>
         <div className="min-w-0 text-sm">
           <h2 className="text-base font-semibold">Old version {record.version}</h2>
           <p>
@@ -305,16 +353,16 @@ function Approved(props: { view: PayPeriodView; onReopen: () => void; onCurrent:
   return (
     <>
       <section
-        aria-label="Approval"
+        aria-label="Lock"
         className="flex flex-wrap items-center justify-between gap-3 rounded-xl border bg-card p-4"
       >
         <div className="min-w-0">
           <h2 className="flex items-center gap-2 font-semibold">
             <Lock className="h-4 w-4 text-primary" />
-            Approved and locked
+            Locked
           </h2>
           <p className="text-sm text-muted-foreground">
-            {manilaDate(record.approvedAt)} by {record.approvedBy}
+            {manilaDate(record.lockedAt)} by {record.lockedBy}
             {record.version > 1 && ` · version ${record.version}`}
           </p>
         </div>
@@ -324,19 +372,19 @@ function Approved(props: { view: PayPeriodView; onReopen: () => void; onCurrent:
         </Button>
       </section>
       {changedSince.length > 0 && (
-        <section aria-label="Changed since approving" className={cn(WARN, 'p-4 text-sm')}>
+        <section aria-label="Changed since locking" className={cn(WARN, 'p-4 text-sm')}>
           <h2 className="flex items-center gap-2 text-base font-semibold">
             <AlertTriangle className="h-4 w-4 shrink-0" />
-            The hours have changed since approving
+            The hours have changed since locking
           </h2>
-          <p className="mt-1">The numbers below are the approved ones. Reopen the period to use the new hours.</p>
+          <p className="mt-1">The numbers below are the locked ones. Reopen the period to use the new hours.</p>
           <ul className="mt-2">
             {changedSince.map((c) => (
               <li key={`${c.memberId}${c.date}`}>
                 {c.name}, {shortDay(c.date)}:{' '}
-                {duration(c.approvedSeconds) === duration(c.nowSeconds)
+                {duration(c.lockedSeconds) === duration(c.nowSeconds)
                   ? 'other taps, same hours'
-                  : `${duration(c.approvedSeconds)}, now ${duration(c.nowSeconds)}`}
+                  : `${duration(c.lockedSeconds)}, now ${duration(c.nowSeconds)}`}
               </li>
             ))}
           </ul>
@@ -346,7 +394,7 @@ function Approved(props: { view: PayPeriodView; onReopen: () => void; onCurrent:
   )
 }
 
-/** First on the page: they hold up the approval. Fix one here, or take the day as it is. */
+/** First on the page: they hold up locking. Fix one here, or take the day as it is. */
 function MissingTapOuts(props: { tenantId: string; people: PayLine[]; onChanged: () => void }) {
   const [fix, setFix] = useState<{ row: HoursRow; timezone: string; utcOffset: string; branchId: string } | null>(null)
   const missing = props.people.flatMap((person) =>
@@ -456,7 +504,7 @@ function MissingTapOuts(props: { tenantId: string; people: PayLine[]; onChanged:
   )
 }
 
-/** Every approval of these days. Only worth showing once one was reopened. */
+/** Every locked version of these days. Only worth showing once one was reopened. */
 function Versions({ view, onPick }: { view: PayPeriodView; onPick: (r: PayRecord) => void }) {
   if (!view.versions.some((v) => v.status === 'REOPENED')) return null
   return (
@@ -470,7 +518,7 @@ function Versions({ view, onPick }: { view: PayPeriodView; onPick: (r: PayRecord
             <span className="min-w-0">
               <span className="font-medium">Version {v.version}</span>
               <span className="block text-muted-foreground">
-                Approved {manilaDate(v.approvedAt)} by {v.approvedBy}
+                Locked {manilaDate(v.lockedAt)} by {v.lockedBy}
               </span>
               {v.reopenedAt && (
                 <span className="block text-muted-foreground">

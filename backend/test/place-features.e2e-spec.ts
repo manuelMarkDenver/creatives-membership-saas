@@ -97,7 +97,8 @@ describe('Features and add-ons per place (e2e)', () => {
     expect(list.kind).toBe('Gym');
     expect(row(list, 'walkIns')).toMatchObject({ on: true, usual: true, changed: false, blocked: null, confirm: null });
     expect(row(list, 'activities')).toMatchObject({ on: false, usual: false, changed: false });
-    expect(row(list, 'staffPay')).toMatchObject({ on: false, monthlyPrice: 299, freeForNow: true });
+    expect(row(list, 'staffPay')).toMatchObject({ on: true, monthlyPrice: 299, freeForNow: true }); // gyms start with it
+    expect(row(await see((await makePlace('pool')).id), 'staffPay')).toMatchObject({ on: false });
     expect(row(list, 'crossBranch')).toMatchObject({ on: false, monthlyPrice: null, freeForNow: true });
     expect(list.ownerChoices).toMatchObject([{ key: 'tabletPhotos', on: true }]);
   });
@@ -131,8 +132,10 @@ describe('Features and add-ons per place (e2e)', () => {
     expect((await stored(id)).featureOverrides).toEqual({ activities: true, staffPay: true });
     await usual(id).expect(201);
     expect(await stored(id)).toMatchObject({ featureOverrides: { staffPay: true }, crossBranchAccessEnabled: true });
+    // An add-on someone switched is remembered as such, whatever the kind of place starts with.
     await flip(id, 'staffPay', false).expect(200);
-    expect((await stored(id)).featureOverrides).toBeNull();
+    expect((await stored(id)).featureOverrides).toEqual({ staffPay: false });
+    expect(row(await see(id), 'staffPay').on).toBe(false);
   });
 
   it('refuses what can not work, with the reason', async () => {
@@ -159,7 +162,7 @@ describe('Features and add-ons per place (e2e)', () => {
   it('asks first only when the place uses it, and says what happens', async () => {
     const { id, branchId } = await makePlace('gym');
     let list = await see(id);
-    for (const r of [...list.features, ...list.addOns]) expect(r.confirm).toBeNull();
+    for (const r of [...list.features, ...list.addOns].filter((x) => x.key !== 'staffPay')) expect(r.confirm).toBeNull();
 
     await prisma.gymMembershipPlan.create({ data: { tenantId: id, name: 'Monthly', price: 500, duration: 30, type: 'MONTHLY' } });
     await prisma.card.create({ data: { uid: `day-${randomUUID()}`, gymId: branchId, type: 'DAILY' } });
@@ -221,6 +224,12 @@ describe('Features and add-ons per place (e2e)', () => {
     // Naming the switches still works as before.
     await save({ placeType: 'gym', featureOverrides: { hours: false } });
     expect((await stored(id)).featureOverrides).toEqual({ hours: false });
+  });
+
+  it('a gym that changes kind keeps the Staff pay it started with', async () => {
+    const { id } = await makePlace('gym');
+    await http().put(`/api/v1/tenants/${id}`).set(as(admin)).send({ placeType: 'pool' }).expect(200);
+    expect(row(await see(id), 'staffPay').on).toBe(true);
   });
 
   it('switching add-ons leaves billing alone', async () => {

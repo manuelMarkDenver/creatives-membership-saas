@@ -105,7 +105,8 @@ export class PlaceFeaturesService {
       }
       const feature = key as FeatureKey;
       const overrides = cleanFeatureOverrides(place.featureOverrides);
-      if (on === config.typeFeatures[feature]) delete overrides[feature];
+      // What someone chose for an add-on is always kept, so a later change of the defaults can't switch it.
+      if (!addOn && on === config.typeFeatures[feature]) delete overrides[feature];
       else overrides[feature] = on;
       await this.save(tx, tenantId, overrides);
     });

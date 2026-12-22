@@ -1,14 +1,25 @@
 import type { PayUnit } from '@prisma/client';
 
+/** One million pesos: no single amount or rate is above it. */
+export const HIGHEST_AMOUNT = 1_000_000_00;
+
 /**
- * Estimated gross pay. Money is whole centavos.
+ * A share of an amount: `total` divided by `whole`, to the nearest centavo, half a centavo up. The only place
+ * in this module that rounds money, besides the percentages in contributions.ts (the same way).
+ */
+export const roundedShare = (total: number, whole: number) =>
+  Math.floor((2 * total + whole) / (2 * whole));
+
+/**
+ * Pay from the hours. Money is whole centavos.
  *
  * - Per hour: paid time to the second x the rate.
  * - Per day: one full rate for each day worked, however long. A day is worked when it has paid time, or
- *   when they tapped in and the tap out is missing (which the owner fixes or accepts before approving).
+ *   when they tapped in and the tap out is missing (which the owner fixes or accepts before locking).
  *   A shift past midnight is one day: the one it began on.
  * - Each day uses the rate in force on that day, so a rate that starts inside a period counts from its
  *   start date, and the days before it keep the old one. They may differ in unit too.
+ * - Per month: nothing here, however many days they worked. See pay-salary.ts.
  * - Days before someone's first rate add nothing and are counted in `daysWithoutRate`.
  * - Rounded once, here, on the person's total: half a centavo goes up. Totals of a place add up rounded
  *   lines, so they match what is on the page.
@@ -64,7 +75,7 @@ export function estimate(days: WorkedDay[], rates: Rate[]): Estimate {
     paidSeconds += day.paidSeconds;
     const rate = rateOn(rates, day.date);
     if (!rate) daysWithoutRate += 1;
-    else
+    else if (rate.unit !== 'MONTH')
       exact += rate.centavos * (rate.unit === 'HOUR' ? day.paidSeconds : 3600);
   }
   // Someone with a rate who didn't work is 0, not unknown.
@@ -72,7 +83,7 @@ export function estimate(days: WorkedDay[], rates: Rate[]): Estimate {
   return {
     days: worked.length,
     paidSeconds,
-    grossCentavos: known ? Math.floor((exact + 1800) / 3600) : null,
+    grossCentavos: known ? roundedShare(exact, 3600) : null,
     daysWithoutRate,
   };
 }
