@@ -106,6 +106,9 @@ picture in samples don't lead anywhere real.
 
 - Who gets them: the first owner added to the place. An owner with no email gets nothing.
 - Free and demo places send nothing.
+- The emails load their logos from the website: `frontend/public/brand/tap1k-email.png` and `ascendex-email.jpg`.
+  Don't move or rename them, or the logos break in emails already sent too.
+- The team gets a hidden copy of every email, and an alert when a place pays and when taps stop the next day.
 - GoHighLevel adds an unsubscribe link to these emails. An owner who uses it may stop getting them.
 - While the workflow is a draft, its address still answers 200, but nothing runs and no email goes out. So the
   server would count those events as sent: publish first, then set `BILLING_EVENTS_URL`.
