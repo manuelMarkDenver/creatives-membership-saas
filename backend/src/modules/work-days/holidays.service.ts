@@ -171,9 +171,9 @@ export class HolidaysService implements OnApplicationBootstrap {
     const today = todayInManila();
     const warnings: string[] = [];
     if (current && changed.some((r) => r.date <= today))
-      warnings.push('Days that have been change too. Pay that is not locked yet will use them. Locked pay stays as it is.');
+      warnings.push('Days already past change too. Pay that is not locked yet will use them. Locked pay stays as it is.');
     if (!current && after.some((h) => h.date <= today))
-      warnings.push('Days that have been count too, for pay that is not locked yet.');
+      warnings.push('Days already past count too, for pay that is not locked yet.');
     const result = {
       list: shape(draft),
       current: current ? shape(current) : null,

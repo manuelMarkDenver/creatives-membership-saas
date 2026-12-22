@@ -214,7 +214,7 @@ export class OfficialUpdatesService {
         item: {
           kind: 'STILL_VALID', id: b.key, title: `${b.name} rates for ${first.slice(0, 4)}`,
           lines: [
-            `${through ? `Confirmed only through ${monthName(through)}` : `None are confirmed for ${monthName(month)}`}. Approve to use the same numbers through ${monthName(until)}.`,
+            `${through ? `Confirmed only through ${monthName(through)}` : `None are confirmed for ${monthName(month)}`}. The same numbers can go on through ${monthName(until)}.`,
             ...(latest?.note ? [`Still open: ${latest.note}`] : []),
           ],
           checks,
