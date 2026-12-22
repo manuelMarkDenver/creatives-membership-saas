@@ -15,6 +15,7 @@ const RESULTS = [
   'DENY_WRONG_GYM',
   'DENY_OFFLINE',
   'DENY_STOPPED',
+  'ADMIN_CARD',
 ];
 const TYPES = [...RESULTS.map((r) => `ACCESS_${r}`), 'ACTIVITY_START', 'ACTIVITY_END'];
 

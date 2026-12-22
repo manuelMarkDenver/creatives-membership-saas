@@ -39,6 +39,7 @@ describe('SyncHistoryService', () => {
     const { where } = findMany.mock.calls[0][0];
     expect(where).toMatchObject({ gymId: 'b1', gym: { tenantId: 't1' } });
     expect(where.OR).toBeUndefined();
+    expect(where.type.in).toContain('ACCESS_ADMIN_CARD');
     expect(where.type.in).not.toContain('CARD_ASSIGNED');
     const days = (Date.now() - where.createdAt.gte.getTime()) / 86_400_000;
     expect(days).toBeCloseTo(HISTORY_DAYS, 2);
