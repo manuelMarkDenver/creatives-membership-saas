@@ -238,7 +238,11 @@ function Owner({ place }: { place: Place }) {
     return (
       <Section title="Owner">
         <p className={isError ? 'text-destructive' : 'text-muted-foreground'}>
-          {isError ? 'Could not load the owner. Refresh the page to try again.' : 'Loading...'}
+          {isError
+            ? 'Could not load the owner. Refresh the page to try again.'
+            : isLoading
+              ? 'Loading...'
+              : 'This place has no owner login.'}
         </p>
       </Section>
     )

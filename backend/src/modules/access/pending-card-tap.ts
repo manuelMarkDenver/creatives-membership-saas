@@ -31,7 +31,8 @@ export async function finishPendingCard(
 
   const { memberId } = pending;
   const profile = await tx.gymMemberProfile.findFirst({
-    where: { userId: memberId, tenantId, deletedAt: null },
+    // People often hand in their card after they were deleted
+    where: { userId: memberId, tenantId, ...(pending.purpose === 'RECLAIM' ? {} : { deletedAt: null }) },
     select: { id: true },
   });
   if (!profile) return null;
@@ -44,7 +45,7 @@ export async function finishPendingCard(
     })).count === 1;
 
   if (pending.purpose === 'RECLAIM') {
-    if (card?.memberId !== memberId || !card.isReclaimPending) return null;
+    if (card?.memberId !== memberId || card.type !== 'MONTHLY') return null;
     if (cardUid !== pending.expectedCardUid) {
       return {
         type: 'ACCESS_DENY_RECLAIM_MISMATCH',
@@ -53,7 +54,8 @@ export async function finishPendingCard(
       };
     }
     const inventory = await tx.inventoryCard.findUnique({ where: { uid: cardUid } });
-    if (!inventory || inventory.status === 'DISABLED' || !(await claimWait())) return null;
+    // A card that was turned off is free again too: it is here, and someone asked for it back.
+    if (!inventory || !(await claimWait())) return null;
     await tx.inventoryCard.update({ where: { uid: cardUid }, data: { status: 'AVAILABLE' } });
     await tx.card.delete({ where: { uid: cardUid } });
     await tx.gymMemberProfile.update({

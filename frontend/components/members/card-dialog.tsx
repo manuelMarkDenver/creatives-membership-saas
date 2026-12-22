@@ -30,8 +30,8 @@ const TEXT: Record<CardJob, { title: string; about: string; done: string }> = {
     done: 'New card given',
   },
   RECLAIM: {
-    title: 'Take the card back',
-    about: 'Tap the returned card on the tablet at their branch, so someone else can use it.',
+    title: 'Take back the card',
+    about: 'Tap their card on the tablet at their branch. It then stops working for them, and someone else can use it.',
     done: 'Card is free to use again',
   },
 }
@@ -45,7 +45,7 @@ const clock = (ms: number) => {
 export function CardDialog({ person, job, onClose }: { person: Person; job: CardJob; onClose: () => void }) {
   const branchId = person.gymMemberProfile?.primaryBranchId ?? ''
   const action = usePersonAction()
-  const seen = useRef<{ expiresAt: number } | null>(null)
+  const seen = useRef<{ expiresAt: number; card?: string | null } | null>(null)
   const [now, setNow] = useState(Date.now())
 
   const { data: pending, isLoading, isError, isFetching } = useQuery({
@@ -72,18 +72,18 @@ export function CardDialog({ person, job, onClose }: { person: Person; job: Card
   // It was waiting for this person and now it isn't: the card was tapped, or someone stopped it.
   useEffect(() => {
     if (mine) {
-      seen.current = { expiresAt: new Date(mine.expiresAt).getTime() }
+      seen.current = { expiresAt: new Date(mine.expiresAt).getTime(), card: mine.expectedUidMasked }
       return
     }
     if (!seen.current || isFetching || isError || action.isPending) return
-    const late = Date.now() > seen.current.expiresAt
+    const end = seen.current.card?.slice(-4)
     seen.current = null
     // mutateAsync, because this popup is closed before the answer comes.
     action
       .mutateAsync(async () => {
-        if (kind === 'RECLAIM') return !late
-        const status = await membersApi.getMemberStatus(person.id)
-        return (status.cards as { active: boolean }[]).some((c) => c.active)
+        const { cards } = (await membersApi.getMemberStatus(person.id)) as { cards: { uid: string; active: boolean }[] }
+        // Taken back: that card is no longer theirs
+        return kind === 'RECLAIM' ? !cards.some((c) => end && c.uid.endsWith(end)) : cards.some((c) => c.active)
       })
       .then((given) => (given ? toast.success(text.done) : toast.info('Stopped. No card was tapped.')))
       .catch(() => toast.info('Stopped waiting for a card.'))
@@ -158,7 +158,7 @@ export function CardDialog({ person, job, onClose }: { person: Person; job: Card
               Stop waiting
             </Button>
           )}
-          {branchId && !isLoading && !isError && !other && (!mine || over) && (job !== 'RECLAIM' || over) && (
+          {branchId && !isLoading && !isError && !other && (!mine || over) && (
             <Button disabled={action.isPending} onClick={start}>
               {over ? 'Start again' : 'Start'}
             </Button>

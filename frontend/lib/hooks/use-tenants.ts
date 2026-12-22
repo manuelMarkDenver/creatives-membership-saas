@@ -107,8 +107,13 @@ export function useTenantOwner(tenantId: string) {
     queryFn: async () => {
       const { apiClient } = await import('../api/client')
       const url = `/tenants/${tenantId}/owner`
-      const response = await apiClient.get(url)
-      return response.data
+      try {
+        return (await apiClient.get(url)).data
+      } catch (error) {
+        // The place has no owner
+        if ((error as { response?: { status?: number } }).response?.status === 404) return null
+        throw error
+      }
     },
     enabled: !!tenantId,
   })
