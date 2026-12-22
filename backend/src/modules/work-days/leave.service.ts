@@ -6,6 +6,7 @@ import { nameOf } from '../official-rates/official-rates.service';
 import { payPlace, todayInManila, type Db } from '../pay/pay-hours';
 import { assertHoursOpen } from '../pay/pay-lock';
 import { dayNumber } from '../pay/pay-periods';
+import { countingLists } from './holidays';
 import { datesBetween, isWorkingDay, loadPlan } from './plan';
 import { assertWholePlace, personFor, personName, reachOf } from './reach';
 import { readDay } from './schedule-rules';
@@ -86,6 +87,7 @@ export class LeaveService {
     const { person, kind, share, ...asked } = await this.asked(this.prisma, caller, tenantId, body);
     const { dates } = asked;
     const years = [...new Set(dates.map((d) => Number(d.slice(0, 4))))];
+    const confirmed = countingLists(await this.prisma.holidayList.findMany({ where: { status: 'CONFIRMED', year: { in: years } } }));
     const balances = await Promise.all(
       years.map(async (year) => {
         const { used, left } = (await this.balances(this.prisma, tenantId, body.memberId, year, kind.id))[0];
@@ -98,11 +100,12 @@ export class LeaveService {
       days: dates.length * share,
       dates,
       balances,
-      warnings: balances.flatMap((b) =>
-        b.left !== null && b.left < 0
+      warnings: balances.flatMap((b) => [
+        ...(b.left !== null && b.left < 0
           ? [`This is ${inDays(-b.left)} more than the ${inDays(kind.daysPerYear!)} a year of ${kind.name}, in ${b.year}.`]
-          : [],
-      ),
+          : []),
+        ...(confirmed.has(b.year) ? [] : [`The holidays of ${b.year} are not confirmed yet, so a holiday can still be counted as leave.`]),
+      ]),
     };
   }
 

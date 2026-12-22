@@ -33,6 +33,10 @@ export const isJustFree = (r: HoursRow) => !!r.noTaps && !r.marks?.absent && !r.
 const leaveText = (leave: NonNullable<DayMarks['leave']>) => `${leave.name}${leave.share === 0.5 ? ', half day' : ''}`
 const absentText = (m: DayMarks) => (m.leave ? 'Absent, other half' : 'Absent')
 
+/** They tapped, but at no moment they had to be here. "Late 8h" would read as if they came in the evening. */
+const isOutside = (m: DayMarks) =>
+  !!m.schedule && m.lateMinutes > 0 && m.lateMinutes >= Math.floor(m.schedule.workMinutes * (1 - (m.leave?.share ?? 0)))
+
 export function MarkBadges({ row, hideHolidays }: { row: HoursRow; hideHolidays?: boolean }) {
   const m = row.marks
   // The reason they gave on the tablet, with or without a schedule
@@ -44,7 +48,9 @@ export function MarkBadges({ row, hideHolidays }: { row: HoursRow; hideHolidays?
       {m.leave && <Badge variant="secondary" className="whitespace-normal">On leave: {leaveText(m.leave)}</Badge>}
       {!hideHolidays && m.holidays.map((h) => <Badge key={h.name} variant="outline" className="whitespace-normal">{h.name}</Badge>)}
       {m.restDay && <Badge variant="outline">Rest day</Badge>}
-      {m.lateMinutes > 0 && <Badge className={NEEDS_A_LOOK}>Late {minutesText(m.lateMinutes)}</Badge>}
+      {m.lateMinutes > 0 && (
+        <Badge className={NEEDS_A_LOOK}>{isOutside(m) ? 'Not in work hours' : `Late ${minutesText(m.lateMinutes)}`}</Badge>
+      )}
       {m.leftEarlyMinutes > 0 ? (
         <Badge className={NEEDS_A_LOOK}>
           Left early {minutesText(m.leftEarlyMinutes)}

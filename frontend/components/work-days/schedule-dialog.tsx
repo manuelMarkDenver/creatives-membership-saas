@@ -8,6 +8,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { workDaysApi, type Week, type WorkHours, type WorkSchedule } from '@/lib/api/work-days'
 import { useWorkDaysAction } from '@/lib/hooks/use-work-days'
+import { cn } from '@/lib/utils'
 import { DEFAULT_GRACE, OFFICE_HOURS, OFFICE_WEEK, WEEKDAYS } from './format'
 
 interface Typed {
@@ -66,14 +67,16 @@ export function ScheduleDialog(props: {
           {i === 'all' ? text : `${label}: ${text}`}
         </Label>
         <Input
-          id={`${key}-${i}`} type={type} value={d[key]} className="px-2"
+          id={`${key}-${i}`} type={type} value={d[key]}
+          // Seven rows on a phone: without its icon the whole time fits
+          className={i === 'all' ? 'px-2' : 'px-2 max-sm:px-1.5 max-sm:text-sm max-sm:[&::-webkit-calendar-picker-indicator]:hidden'}
           {...(type === 'text' && { inputMode: 'numeric' as const, maxLength: 3 })}
           onChange={(e) => set(i, { [key]: e.target.value })}
         />
       </div>
     )
     return (
-      <div className="grid grid-cols-[1fr_1fr_4.5rem] gap-2">
+      <div className={cn('grid gap-2', i === 'all' ? 'grid-cols-[1fr_1fr_4.5rem]' : 'grid-cols-[1fr_1fr_3rem] sm:grid-cols-[1fr_1fr_4.5rem]')}>
         {field('start', 'Start', 'time')}
         {field('end', 'End', 'time')}
         {field('breakMinutes', 'Break (min)', 'text')}

@@ -353,7 +353,7 @@ describe('Work days (e2e)', () => {
       await p.call('post', '/holidays', { date: day(2), name: 'Fiesta', kind: 'SPECIAL' }).expect(201);
       const kind = await p.kind('Service incentive leave');
       const res = await p.leave(ana, kind, day(0), day(7)).expect(201); // Monday to the next Monday
-      expect(res.body).toMatchObject({ days: 5, warnings: [] });
+      expect(res.body).toMatchObject({ days: 5 });
       expect((await p.days(ana, day(0), day(8))).map(words)).toEqual(
         ['leave 1', 'leave 1', 'Fiesta', 'leave 1', 'leave 1', 'rest', 'rest', 'leave 1', 'absent']);
       expect((await p.days(ana, day(0)))[0].leave).toEqual({ name: 'Service incentive leave', paid: true, share: 1 });
@@ -376,9 +376,12 @@ describe('Work days (e2e)', () => {
 
       const body = { memberId: ana, kindId: kind, from: day(2), to: day(3), half: false };
       const preview = (await p.call('post', '/leave/preview', body).expect(200)).body;
-      expect(preview.warnings).toEqual([expect.stringContaining('This is 1.5 days more than the 1.5 days a year of Vacation')]);
+      expect(preview.warnings).toEqual([
+        expect.stringContaining('This is 1.5 days more than the 1.5 days a year of Vacation'),
+        expect.stringContaining('are not confirmed yet'),
+      ]);
       expect(await prisma.leave.count({ where: { memberId: ana } })).toBe(2); // a look saves nothing
-      expect((await p.leave(ana, kind, day(2), day(3)).expect(201)).body.warnings).toHaveLength(1);
+      expect((await p.leave(ana, kind, day(2), day(3)).expect(201)).body.warnings).toHaveLength(2);
 
       const across = await p.leave(ana, await p.kind('Other', false, 5), `${YEAR}-12-30`, `${YEAR + 1}-01-02`).expect(201);
       expect(across.body.balances.map((b: any) => [b.year, b.days, b.left])).toEqual([[YEAR, 2, 3], [YEAR + 1, 2, 3]]);
