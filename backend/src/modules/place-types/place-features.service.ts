@@ -170,7 +170,7 @@ export class PlaceFeaturesService {
       }),
       memberStandings(db, tenantId),
       db.event.findFirst({ where: { gym: { tenantId }, memberId: { not: null } }, select: { id: true } }),
-      db.activity.count({ where: { tenantId, kind: 'CUSTOM', archivedAt: null } }),
+      db.activity.count({ where: { tenantId, kind: 'CUSTOM', archivedAt: null, forStaff: false } }),
       db.gymMemberProfile.count({ where: { ...person, isStaff: true } }),
       db.gymMemberProfile.count({ where: { ...person, accessLevel: { not: 'SINGLE_BRANCH' } } }),
     ]);

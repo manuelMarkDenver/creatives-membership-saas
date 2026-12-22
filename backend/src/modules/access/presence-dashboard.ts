@@ -38,7 +38,7 @@ export interface PresenceDashboard {
     totalSeconds: number;
     isIn: boolean;
   })[];
-  /** Closed hours per person, Monday to today. */
+  /** Closed hours per person, Monday to today, without unpaid breaks (as on the Hours page). */
   week: (PresencePerson & { totalSeconds: number; days: number })[];
   /** Earlier days (not today) that end on an IN. */
   missingTapOuts: (PresencePerson & { date: string })[];
@@ -100,7 +100,7 @@ export function buildPresenceDashboard(
       ...person(r),
       firstIn: r.firstIn,
       lastOut: r.lastOut,
-      totalSeconds: r.totalSeconds,
+      totalSeconds: r.paidSeconds,
       isIn: r.atWork,
     }))
     .sort(
@@ -119,7 +119,7 @@ export function buildPresenceDashboard(
       totalSeconds: 0,
       days: 0,
     };
-    w.totalSeconds += r.totalSeconds;
+    w.totalSeconds += r.paidSeconds;
     w.days += 1;
     week.set(r.memberId, w);
   }
