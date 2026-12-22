@@ -105,13 +105,9 @@ export function useTenantOwner(tenantId: string) {
   return useQuery({
     queryKey: ['tenant-owner', tenantId],
     queryFn: async () => {
-      console.log('Fetching owner data for tenant:', tenantId)
       const { apiClient } = await import('../api/client')
-      console.log('API client baseURL:', apiClient.defaults.baseURL)
       const url = `/tenants/${tenantId}/owner`
-      console.log('Making request to:', url)
       const response = await apiClient.get(url)
-      console.log('Owner data response:', response.data)
       return response.data
     },
     enabled: !!tenantId,
@@ -132,13 +128,9 @@ export function useUpdateTenantOwner() {
         phoneNumber?: string;
       } 
     }) => {
-      console.log('Updating owner data for tenant:', tenantId, 'with data:', data)
       const { apiClient } = await import('../api/client')
-      console.log('API client baseURL for update:', apiClient.defaults.baseURL)
       const url = `/tenants/${tenantId}/owner`
-      console.log('Making PUT request to:', url)
       const response = await apiClient.put(url, data)
-      console.log('Owner update response:', response.data)
       return response.data
     },
     onSuccess: () => {

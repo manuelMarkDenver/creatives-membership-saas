@@ -1,774 +1,402 @@
 'use client'
 
-import { useEffect, useMemo, useRef, useState } from 'react'
-import { AlertCircle, Crown, CreditCard, Upload } from 'lucide-react'
+import { useRef, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { toast } from 'react-toastify'
+import { ScanLine, Upload } from 'lucide-react'
+import { BranchPicker, PlacePicker, usePickedPlace } from '@/components/admin/place-picker'
+import { SuperOnly } from '@/components/admin/super-only'
+import { PageHeader } from '@/components/layout/page-header'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
-import { Switch } from '@/components/ui/switch'
-import { useProfile } from '@/lib/hooks/use-gym-users'
-import { useTenants } from '@/lib/hooks/use-tenants'
-import { useBranchesByTenant } from '@/lib/hooks/use-branches'
-import { apiClient } from '@/lib/api/client'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import type { Branch, Tenant } from '@/types'
-import { SearchableDropdown } from '@/components/ui/searchable-dropdown'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
+import { Switch } from '@/components/ui/switch'
+import { apiClient } from '@/lib/api/client'
+import { apiError } from '@/lib/hooks/use-staff'
+import { normalizeCardUid } from '@/lib/utils/card-uid'
+import { readCsv } from '@/lib/utils/csv'
+import { manilaDate } from '@/lib/utils/manila-day'
+import type { Branch } from '@/types'
 
-type InventoryCardStatus = 'AVAILABLE' | 'ASSIGNED' | 'DISABLED'
+const LIMIT = 200
+const STATUSES = [
+  { value: 'AVAILABLE', label: 'Left' },
+  { value: 'ASSIGNED', label: 'In use' },
+  { value: 'DISABLED', label: 'Turned off' },
+] as const
+type Status = (typeof STATUSES)[number]['value']
 
-function normalizeCardUid(rawUid: string): string {
-  const cleaned = rawUid.trim().toUpperCase()
-
-  if (cleaned.length >= 8 && /^\d+$/.test(cleaned)) {
-    let candidate = cleaned
-
-    if (candidate.length === 20) {
-      candidate =
-        candidate[2] +
-        candidate[3] +
-        candidate[4] +
-        candidate[6] +
-        candidate[8] +
-        candidate[10] +
-        candidate[12] +
-        candidate[14] +
-        candidate[16] +
-        candidate[18]
-    } else {
-      if (candidate.length < 10) candidate = candidate.padStart(10, '0')
-      else if (candidate.length > 10) candidate = candidate.substring(0, 10)
-    }
-
-    if (!candidate.startsWith('000')) {
-      const reversed = candidate.split('').reverse().join('')
-      if (reversed.startsWith('000')) return reversed
-    }
-
-    return candidate
-  }
-
-  return cleaned
+interface StockCard {
+  uid: string
+  status: Status
+  batchId: string | null
+  createdAt: string
+}
+interface Outcome {
+  uid: string
+  action: 'CREATED' | 'ATTEMPTED_CREATE' | 'SKIPPED'
+  reason: string
+  inventory?: { status: Status; allocatedGymId: string }
+  card?: { gymId: string; memberId: string | null; active: boolean }
+}
+interface AddResult {
+  unique: number
+  created: number
+  outcomes: Outcome[]
+}
+interface Target {
+  tenantId: string
+  branch: Branch
+  branches: Branch[]
 }
 
-function describeInventoryOutcome(outcome: any) {
-  if (!outcome) return null
+const addCards = async ({ tenantId, branch }: Target, uids: string[], batchId: string): Promise<AddResult> =>
+  (
+    await apiClient.post('/admin/inventory-cards/bulk', {
+      tenantId,
+      branchId: branch.id,
+      uids,
+      ...(batchId.trim() ? { batchId: batchId.trim() } : {}),
+    })
+  ).data
 
-  if (outcome.action === 'CREATED') {
-    return `Added to inventory: ${outcome.uid}`
-  }
-
-  if (outcome.action === 'ATTEMPTED_CREATE') {
-    return `Tried to add: ${outcome.uid} (may already exist)`
-  }
-
-  if (outcome.action === 'SKIPPED') {
-    if (outcome.reason === 'ALREADY_IN_INVENTORY_TARGET_BRANCH') {
-      return `Already in inventory for this branch: ${outcome.uid} (status: ${outcome.inventory?.status})`
-    }
-    if (outcome.reason === 'ALREADY_IN_INVENTORY_OTHER_BRANCH') {
-      return `Already in inventory for another branch: ${outcome.uid} (branch: ${outcome.inventory?.allocatedGymId}, status: ${outcome.inventory?.status})`
-    }
-    if (outcome.reason === 'ALREADY_IN_CARDS_TABLE') {
-      const assigned = outcome.card?.memberId ? 'assigned' : 'unassigned'
-      const active = outcome.card?.active ? 'active' : 'inactive'
-      return `Already exists as operational card: ${outcome.uid} (${assigned}, ${active}, branch: ${outcome.card?.gymId})`
-    }
-    return `Skipped: ${outcome.uid}`
-  }
-
-  return null
+/** What happened to one card, in words. */
+function said({ action, inventory, card, reason }: Outcome, { branch, branches }: Target): string {
+  if (action !== 'SKIPPED') return 'Added'
+  const at = inventory?.allocatedGymId ?? card?.gymId
+  if (card) return card.memberId ? 'Someone already has it' : 'Already used before'
+  if (reason === 'ALREADY_IN_INVENTORY_TARGET_BRANCH' || at === branch.id) return 'Already here'
+  const other = branches.find((b) => b.id === at)
+  return other ? `Already at ${other.name}` : 'Already at another place'
 }
 
-function parseCsvLine(line: string): string[] {
-  const out: string[] = []
-  let cur = ''
-  let inQuotes = false
-
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i]
-
-    if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        cur += '"'
-        i++
-        continue
-      }
-      inQuotes = !inQuotes
-      continue
-    }
-
-    if (ch === ',' && !inQuotes) {
-      out.push(cur)
-      cur = ''
-      continue
-    }
-
-    cur += ch
-  }
-
-  out.push(cur)
-  return out.map((v) => v.trim())
+export default function CardStockPage() {
+  return (
+    <SuperOnly>
+      <CardStock />
+    </SuperOnly>
+  )
 }
 
-function normalizeHeader(h: string) {
-  return h.trim().toLowerCase()
-}
+function CardStock() {
+  const queryClient = useQueryClient()
+  const { place, branches } = usePickedPlace()
+  const [picked, setPicked] = useState('')
+  const [status, setStatus] = useState<Status>('AVAILABLE')
+  const [search, setSearch] = useState('')
+  const [batch, setBatch] = useState('')
+  const [adding, setAdding] = useState<'scan' | 'file' | null>(null)
 
-export default function AdminInventoryCardsPage() {
-  const { data: profile } = useProfile()
-  const [tenantId, setTenantId] = useState('')
-  const [branchId, setBranchId] = useState('')
-  const [batchId, setBatchId] = useState('')
-  const [rawCsv, setRawCsv] = useState('')
-  const [uids, setUids] = useState<string[]>([])
-  const [parseError, setParseError] = useState<string | null>(null)
-  const [isUploading, setIsUploading] = useState(false)
-  const [uploadResult, setUploadResult] = useState<any>(null)
+  const branch = branches.find((b) => b.id === picked) ?? (branches.length === 1 ? branches[0] : undefined)
+  const target = place && branch ? { tenantId: place.id, branch, branches } : null
 
-  const [autoSaveScans, setAutoSaveScans] = useState(true)
-  const [scanInput, setScanInput] = useState('')
-  const [scannedUids, setScannedUids] = useState<string[]>([])
-  const [scanResult, setScanResult] = useState<any>(null)
-  const [isSavingScans, setIsSavingScans] = useState(false)
-  const [tapError, setTapError] = useState<string | null>(null)
-  const [tapModeOpen, setTapModeOpen] = useState(false)
-
-  const tapInputRef = useRef<HTMLInputElement | null>(null)
-
-  const [statusFilter, setStatusFilter] = useState<InventoryCardStatus>('AVAILABLE')
-  const [listResult, setListResult] = useState<any[] | null>(null)
-  const [isListing, setIsListing] = useState(false)
-
-  const preview = useMemo(() => uids.slice(0, 20), [uids])
-  const scannedPreview = useMemo(() => scannedUids.slice(-10).reverse(), [scannedUids])
-
-  const { data: tenantsData, isLoading: tenantsLoading } = useTenants(undefined, {
-    enabled: profile?.role === 'SUPER_ADMIN',
+  const { data, isLoading, isError } = useQuery({
+    queryKey: ['card-stock', branch?.id, status, search.trim(), batch.trim()],
+    queryFn: async (): Promise<StockCard[]> =>
+      (
+        await apiClient.get('/admin/inventory-cards', {
+          params: {
+            tenantId: place!.id,
+            branchId: branch!.id,
+            status,
+            limit: LIMIT,
+            q: search.trim() || undefined,
+            batchId: batch.trim() || undefined,
+          },
+        })
+      ).data,
+    enabled: !!target,
   })
-  const tenants: Tenant[] = Array.isArray(tenantsData)
-    ? tenantsData
-    : (tenantsData as any)?.data || []
+  const cards = data ?? []
+  const refresh = () => queryClient.invalidateQueries({ queryKey: ['card-stock'] })
 
-  const { data: branchesData, isLoading: branchesLoading } = useBranchesByTenant(tenantId)
-  const branches: Branch[] = Array.isArray(branchesData)
-    ? branchesData
-    : (branchesData as any)?.data || []
+  return (
+    <div className="max-w-3xl space-y-6">
+      <PageHeader
+        title="Card stock"
+        about="Add new cards to a branch, so it can give them out."
+        action={
+          target && (
+            <div className="flex flex-wrap gap-2">
+              <Button variant="outline" onClick={() => setAdding('file')}>
+                <Upload />
+                Add from a file
+              </Button>
+              <Button onClick={() => setAdding('scan')}>
+                <ScanLine />
+                Scan cards
+              </Button>
+            </div>
+          )
+        }
+      />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <PlacePicker />
+        <BranchPicker id="stock-branch" branches={branches} value={branch?.id ?? ''} onChange={setPicked} />
+      </div>
 
-  if (!profile || profile.role !== 'SUPER_ADMIN') {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Crown className="h-5 w-5" />
-            Access Denied
-          </CardTitle>
-          <CardDescription>You need Super Admin privileges to manage card inventory.</CardDescription>
-        </CardHeader>
-      </Card>
-    )
-  }
+      {!target ? (
+        <p className="text-muted-foreground">Pick a {place ? 'branch' : 'place'} to see its cards.</p>
+      ) : (
+        <>
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Select value={status} onValueChange={(v) => setStatus(v as Status)}>
+              <SelectTrigger aria-label="Which cards">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {STATUSES.map((s) => (
+                  <SelectItem key={s.value} value={s.value}>
+                    {s.label}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <Input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search card number"
+              aria-label="Search card number"
+            />
+            <Input value={batch} onChange={(e) => setBatch(e.target.value)} placeholder="Batch" aria-label="Batch" />
+          </div>
+          {isLoading ? (
+            <p className="text-muted-foreground">Loading...</p>
+          ) : isError ? (
+            <p className="text-destructive">Could not load the cards. Refresh the page to try again.</p>
+          ) : cards.length === 0 ? (
+            <p className="text-muted-foreground">No cards here.</p>
+          ) : (
+            <section>
+              <h2 className="mb-2 font-semibold">
+                {cards.length === LIMIT ? `Newest ${LIMIT} cards` : `${cards.length} ${cards.length === 1 ? 'card' : 'cards'}`}
+              </h2>
+              <ul className="divide-y rounded-xl border bg-card">
+                {cards.map((card) => (
+                  <li key={card.uid} className="flex min-h-12 flex-wrap items-center justify-between gap-x-3 px-4 py-2">
+                    <span className="break-all font-mono">{card.uid}</span>
+                    <span className="text-sm text-muted-foreground">
+                      {card.batchId && `Batch ${card.batchId} · `}Added {manilaDate(card.createdAt)}
+                    </span>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
+        </>
+      )}
 
-  const parseCsv = (csvText: string) => {
-    const lines = csvText
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean)
+      {target && adding === 'scan' && <ScanDialog target={target} onAdded={refresh} onClose={() => setAdding(null)} />}
+      {target && adding === 'file' && <FileDialog target={target} onAdded={refresh} onClose={() => setAdding(null)} />}
+    </div>
+  )
+}
 
-    if (lines.length < 2) {
-      throw new Error('CSV must include a header row and at least 1 data row')
-    }
+function BatchField({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor="add-batch">Batch (optional)</Label>
+      <Input id="add-batch" value={value} placeholder="2026-12 first box" onChange={(e) => onChange(e.target.value)} />
+    </div>
+  )
+}
 
-    const headers = parseCsvLine(lines[0]).map(normalizeHeader)
-    const uidIdx = headers.indexOf('uid')
-    const cardUidIdx = headers.indexOf('carduid')
-    const idx = uidIdx !== -1 ? uidIdx : cardUidIdx
+/** A USB card reader types the number and presses Enter, so the number box keeps the cursor. */
+function ScanDialog({ target, onAdded, onClose }: { target: Target; onAdded: () => void; onClose: () => void }) {
+  const box = useRef<HTMLInputElement>(null)
+  const [batch, setBatch] = useState('')
+  const [typed, setTyped] = useState('')
+  const [now, setNow] = useState(true)
+  const [busy, setBusy] = useState(false)
+  const [scans, setScans] = useState<{ uid: string; result: string | null }[]>([])
+  const waiting = scans.filter((s) => s.result === null).map((s) => s.uid)
 
-    if (idx === -1) {
-      throw new Error('Missing required header. Use: uid (or cardUid).')
-    }
-
-    const parsed: string[] = []
-    for (let i = 1; i < lines.length; i++) {
-      const cols = parseCsvLine(lines[i])
-      const uid = (cols[idx] || '').trim()
-      if (uid) parsed.push(uid)
-    }
-
-    return Array.from(new Set(parsed))
-  }
-
-  const onSelectFile = async (file: File | null) => {
-    setUploadResult(null)
-    setParseError(null)
-    setUids([])
-    setRawCsv('')
-
-    if (!file) return
-    const text = await file.text()
-    setRawCsv(text)
+  const save = async (uids: string[]) => {
+    setBusy(true)
     try {
-      setUids(parseCsv(text))
-    } catch (e) {
-      setParseError((e as Error).message)
-    }
-  }
-
-  const onUpload = async () => {
-    setUploadResult(null)
-    setParseError(null)
-
-    if (!tenantId.trim() || !branchId.trim()) {
-      setParseError('tenantId and branchId are required')
-      return
-    }
-
-    if (uids.length === 0) {
-      setParseError('No parsed uids to upload')
-      return
-    }
-
-    setIsUploading(true)
-    try {
-      const res = await apiClient.post('/admin/inventory-cards/bulk', {
-        tenantId: tenantId.trim(),
-        branchId: branchId.trim(),
-        uids,
-        ...(batchId.trim() ? { batchId: batchId.trim() } : {}),
-      })
-      setUploadResult(res.data)
-    } catch (e) {
-      setParseError((e as any)?.message || 'Upload failed')
+      const { outcomes } = await addCards(target, uids, batch)
+      const results = new Map(outcomes.map((o) => [o.uid, said(o, target)]))
+      setScans((all) => all.map((s) => (results.has(s.uid) ? { ...s, result: results.get(s.uid)! } : s)))
+      onAdded()
+    } catch (error) {
+      toast.error(apiError(error, 'Could not save. The cards are still in the list below.'))
     } finally {
-      setIsUploading(false)
+      setBusy(false)
+      box.current?.focus()
     }
   }
 
-  const addScannedUid = async (raw: string) => {
-    setTapError(null)
-    setScanResult(null)
-
-    if (!tenantId.trim() || !branchId.trim()) {
-      setTapError('Select tenant and branch first')
-      return
-    }
-
-    const uid = normalizeCardUid(raw)
+  const scan = () => {
+    const uid = normalizeCardUid(typed)
+    setTyped('')
     if (!uid) return
-
-    setScannedUids((prev) => (prev.includes(uid) ? prev : [...prev, uid]))
-
-    if (!autoSaveScans) {
-      setScanResult({ mode: 'COLLECT', uid })
-      return
-    }
-
-    setIsSavingScans(true)
-    try {
-      // Use bulk endpoint even for 1 uid (idempotent via skipDuplicates)
-      const res = await apiClient.post('/admin/inventory-cards/bulk', {
-        tenantId: tenantId.trim(),
-        branchId: branchId.trim(),
-        uids: [uid],
-        ...(batchId.trim() ? { batchId: batchId.trim() } : {}),
-      })
-      setScanResult({ mode: 'AUTO_SAVE', uid, result: res.data })
-    } catch (e) {
-      setTapError((e as any)?.message || 'Failed to save scanned card')
-    } finally {
-      setIsSavingScans(false)
-    }
-  }
-
-  const saveAllScans = async () => {
-    setTapError(null)
-    setScanResult(null)
-
-    if (!tenantId.trim() || !branchId.trim()) {
-      setTapError('Select tenant and branch first')
-      return
-    }
-
-    if (scannedUids.length === 0) {
-      setTapError('No scanned UIDs to save')
-      return
-    }
-
-    setIsSavingScans(true)
-    try {
-      const res = await apiClient.post('/admin/inventory-cards/bulk', {
-        tenantId: tenantId.trim(),
-        branchId: branchId.trim(),
-        uids: scannedUids,
-        ...(batchId.trim() ? { batchId: batchId.trim() } : {}),
-      })
-      setScanResult({ mode: 'BULK_SAVE', result: res.data })
-    } catch (e) {
-      setTapError((e as any)?.message || 'Failed to save scanned cards')
-    } finally {
-      setIsSavingScans(false)
-    }
-  }
-
-  useEffect(() => {
-    if (!tapModeOpen) return
-
-    let focusInterval: ReturnType<typeof setInterval> | null = null
-
-    const focusInput = () => {
-      if (tapInputRef.current) {
-        tapInputRef.current.focus()
-      }
-    }
-
-    // Focus immediately
-    setTimeout(focusInput, 0)
-
-    // Focus on any click/tap
-    const handleClick = () => focusInput()
-    document.addEventListener('click', handleClick)
-
-    // Refocus on visibility change
-    const handleVisibilityChange = () => {
-      if (!document.hidden) setTimeout(focusInput, 100)
-    }
-    document.addEventListener('visibilitychange', handleVisibilityChange)
-
-    // Safety net interval
-    focusInterval = setInterval(() => {
-      if (tapInputRef.current && document.activeElement !== tapInputRef.current) {
-        focusInput()
-      }
-    }, 3000)
-
-    return () => {
-      if (focusInterval) clearInterval(focusInterval)
-      document.removeEventListener('click', handleClick)
-      document.removeEventListener('visibilitychange', handleVisibilityChange)
-    }
-  }, [tapModeOpen])
-
-  const onList = async () => {
-    setListResult(null)
-    setParseError(null)
-
-    if (!tenantId.trim() || !branchId.trim()) {
-      setParseError('tenantId and branchId are required')
-      return
-    }
-
-    setIsListing(true)
-    try {
-      const params: any = {
-        tenantId: tenantId.trim(),
-        branchId: branchId.trim(),
-        status: statusFilter,
-        limit: '200',
-      }
-      if (batchId.trim()) params.batchId = batchId.trim()
-      const res = await apiClient.get('/admin/inventory-cards', { params })
-      setListResult(res.data)
-    } catch (e) {
-      setParseError((e as any)?.message || 'List failed')
-    } finally {
-      setIsListing(false)
-    }
+    if (scans.some((s) => s.uid === uid && s.result)) return
+    setScans((all) => [{ uid, result: null }, ...all.filter((s) => s.uid !== uid)])
+    if (now) save([uid])
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Card Inventory</h1>
-        <p className="text-sm text-muted-foreground">
-          Bulk upload card UIDs into inventory for a specific tenant + branch.
-        </p>
-      </div>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Upload</CardTitle>
-          <CardDescription>
-            Upload inventory cards only (assignment still happens via the existing kiosk tap flow).
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="space-y-2">
-              <Label>Tenant ID</Label>
-              <SearchableDropdown
-                value={tenantId}
-                onValueChange={(v) => {
-                  setTenantId(v)
-                  setBranchId('')
-                  setUploadResult(null)
-                  setListResult(null)
-                }}
-                items={tenants.map((t) => ({
-                  value: t.id,
-                  label: t.name,
-                  description: t.category,
-                }))}
-                placeholder={tenantsLoading ? 'Loading tenants…' : 'Select tenant'}
-                label="Tenants"
-                disabled={tenantsLoading}
-                searchPlaceholder="Search tenants…"
-                emptyText="No tenants found"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Branch ID</Label>
-              <SearchableDropdown
-                value={branchId}
-                onValueChange={(v) => {
-                  setBranchId(v)
-                  setUploadResult(null)
-                  setListResult(null)
-                }}
-                items={branches.map((b) => ({
-                  value: b.id,
-                  label: b.name,
-                  description: b.address || undefined,
-                }))}
-                placeholder={!tenantId ? 'Select tenant first' : branchesLoading ? 'Loading branches…' : 'Select branch'}
-                label="Branches"
-                disabled={!tenantId || branchesLoading}
-                searchPlaceholder="Search branches…"
-                emptyText="No branches found"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Batch ID (optional)</Label>
-              <Input
-                value={batchId}
-                onChange={(e) => setBatchId(e.target.value)}
-                placeholder="e.g. 2026-01-setup-01"
-              />
-              <p className="text-xs text-muted-foreground">
-                Useful for bulk disable/move operations.
-              </p>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <Label>CSV File</Label>
-            <Input
-              type="file"
-              accept=".csv,text/csv"
-              onChange={(e) => onSelectFile(e.target.files?.[0] || null)}
-            />
-            <p className="text-xs text-muted-foreground">Required header: `uid` (or `cardUid`).</p>
-          </div>
-
-          {parseError && (
-            <Alert variant="destructive">
-              <AlertCircle className="h-4 w-4" />
-              <AlertTitle>Can’t parse/upload</AlertTitle>
-              <AlertDescription>{parseError}</AlertDescription>
-            </Alert>
-          )}
-
-          <div className="flex flex-wrap items-center gap-3">
-            <Button onClick={onUpload} disabled={isUploading || uids.length === 0}>
-              <Upload className="h-4 w-4 mr-2" />
-              {isUploading ? 'Uploading…' : `Upload (${uids.length})`}
-            </Button>
-
-            <div className="flex items-center gap-2">
-              <Label className="text-sm text-muted-foreground">Status</Label>
-              <Select
-                value={statusFilter}
-                onValueChange={(v) => setStatusFilter(v as InventoryCardStatus)}
-              >
-                <SelectTrigger className="w-[170px]">
-                  <SelectValue placeholder="Select status" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="AVAILABLE">AVAILABLE</SelectItem>
-                  <SelectItem value="ASSIGNED">ASSIGNED</SelectItem>
-                  <SelectItem value="DISABLED">DISABLED</SelectItem>
-                </SelectContent>
-              </Select>
-            </div>
-
-            <Button variant="outline" onClick={onList} disabled={isListing}>
-              <CreditCard className="h-4 w-4 mr-2" />
-              {isListing ? 'Loading…' : `List ${statusFilter}`}
-            </Button>
-
-            <div className="text-sm text-muted-foreground">
-              {uids.length > 0 ? `Parsed ${uids.length} UIDs.` : 'No UIDs parsed yet.'}
-            </div>
-          </div>
-
-          {uids.length > 0 && (
-            <div className="rounded-lg border bg-muted/30 p-4">
-              <div className="text-xs text-muted-foreground mb-2">Preview (first 20)</div>
-              <div className="grid grid-cols-2 md:grid-cols-4 gap-2">
-                {preview.map((u) => (
-                  <div key={u} className="font-mono text-xs truncate">{u}</div>
-                ))}
-              </div>
-              <div className="text-[11px] text-muted-foreground mt-2">Raw CSV loaded: {rawCsv ? 'yes' : 'no'}</div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Manual Tapping</CardTitle>
-          <CardDescription>
-            Scan cards using an RFID reader that types into an input (keyboard emulation). Use auto-save for consecutive taps.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="flex flex-wrap items-center gap-4">
-            <div className="flex items-center gap-2">
-              <Switch checked={autoSaveScans} onCheckedChange={setAutoSaveScans} />
-              <span className="text-sm">Auto-save each scan</span>
-            </div>
-            <div className="text-sm text-muted-foreground">Scanned this session: {scannedUids.length}</div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-2">
-            <Button
-              onClick={() => {
-                if (!tenantId || !branchId) {
-                  setTapError('Select tenant and branch first')
-                  return
-                }
-                setTapError(null)
-                setTapModeOpen(true)
-              }}
-              disabled={!tenantId || !branchId}
-            >
-              Start Tap Mode
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setScannedUids([])
-                setScanResult(null)
-                setTapError(null)
-              }}
-              disabled={scannedUids.length === 0}
-            >
-              Clear session
-            </Button>
-            <Button
-              variant="outline"
-              onClick={saveAllScans}
-              disabled={autoSaveScans || scannedUids.length === 0 || isSavingScans}
-            >
-              {isSavingScans ? 'Saving…' : 'Save all'}
-            </Button>
-          </div>
-
-          {tapError && (
-            <Alert variant="destructive">
-              <AlertCircle className="h-4 w-4" />
-              <AlertTitle>Something went wrong</AlertTitle>
-              <AlertDescription>{tapError}</AlertDescription>
-            </Alert>
-          )}
-
-          {scannedUids.length > 0 && (
-            <div className="rounded-lg border bg-muted/30 p-4">
-              <div className="text-xs text-muted-foreground mb-2">Recent scans (last 10)</div>
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-                {scannedPreview.map((u) => (
-                  <div key={u} className="font-mono text-xs truncate">{u}</div>
-                ))}
-              </div>
-            </div>
-          )}
-        </CardContent>
-      </Card>
-
-      <Dialog
-        open={tapModeOpen}
-        onOpenChange={(open) => {
-          setTapModeOpen(open)
-          setScanInput('')
-          setTapError(null)
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent
+        className="max-h-[90dvh] overflow-y-auto"
+        onOpenAutoFocus={(e) => {
+          e.preventDefault()
+          box.current?.focus()
         }}
       >
-        <DialogContent
-          className="sm:max-w-2xl"
-          onOpenAutoFocus={(e) => {
+        <DialogHeader>
+          <DialogTitle>Scan cards for {target.branch.name}</DialogTitle>
+          <DialogDescription>Tap each card on the reader, one after the other. No reader? Type the number.</DialogDescription>
+        </DialogHeader>
+        <form
+          className="space-y-1.5"
+          onSubmit={(e) => {
             e.preventDefault()
-            setTimeout(() => tapInputRef.current?.focus(), 0)
+            scan()
           }}
         >
-          {/* Hidden input for RFID keyboard emulation - always focused while modal is open */}
-          <input
-            ref={tapInputRef}
-            type="text"
-            value={scanInput}
-            onChange={(e) => setScanInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === 'Enter' || e.key === 'NumpadEnter' || e.key === 'Tab') {
-                if (e.key === 'Tab') e.preventDefault()
-                const raw = scanInput
-                setScanInput('')
-                void addScannedUid(raw)
-              }
-            }}
-            onBlur={() => {
-              setTimeout(() => {
-                if (tapModeOpen) tapInputRef.current?.focus()
-              }, 10)
-            }}
-            className="absolute top-0 left-0 w-0 h-0 opacity-0 pointer-events-none"
-            autoFocus
-            inputMode="none"
-            readOnly={false}
-          />
-
-          <DialogHeader>
-            <DialogTitle>Tap Mode</DialogTitle>
-            <DialogDescription>
-              Tap cards now. This modal keeps focus on the scan input so you don’t accidentally type into other fields.
-            </DialogDescription>
-          </DialogHeader>
-
-          <div className="rounded-lg border border-emerald-200 dark:border-emerald-900 bg-emerald-50 dark:bg-emerald-950/30 p-4">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <div className="text-sm font-semibold text-emerald-900 dark:text-emerald-200">
-                  INVENTORY TAP MODE ACTIVE
-                </div>
-                <div className="text-xs text-emerald-900/80 dark:text-emerald-200/80">
-                  Target: tenant={tenantId} branch={branchId}{batchId ? ` batch=${batchId}` : ''}
-                </div>
-              </div>
-              <div className="text-sm text-emerald-900 dark:text-emerald-200">
-                Scanned: <span className="font-mono">{scannedUids.length}</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="flex flex-wrap items-center gap-3">
-            <div className="flex items-center gap-2">
-              <Switch checked={autoSaveScans} onCheckedChange={setAutoSaveScans} />
-              <span className="text-sm">Auto-save each scan</span>
-            </div>
-            <Button variant="outline" onClick={() => tapInputRef.current?.focus()}>
-              Refocus
-            </Button>
-            <Button
-              onClick={saveAllScans}
-              disabled={autoSaveScans || scannedUids.length === 0 || isSavingScans}
-            >
-              {isSavingScans ? 'Saving…' : 'Save all'}
-            </Button>
-            <Button
-              variant="outline"
-              onClick={() => {
-                setScannedUids([])
-                setScanResult(null)
-                setTapError(null)
-                setScanInput('')
-                setTimeout(() => tapInputRef.current?.focus(), 0)
+          <Label htmlFor="scan-uid">Card number</Label>
+          <div className="flex gap-2">
+            <Input
+              id="scan-uid"
+              ref={box}
+              value={typed}
+              autoComplete="off"
+              className="font-mono"
+              onChange={(e) => setTyped(e.target.value)}
+              onKeyDown={(e) => {
+                // Some readers end with Tab
+                if (e.key === 'Tab' && typed.trim()) {
+                  e.preventDefault()
+                  scan()
+                }
               }}
-              disabled={scannedUids.length === 0}
-            >
-              Clear session
+            />
+            <Button type="submit" variant="outline" disabled={!typed.trim()}>
+              Add
             </Button>
           </div>
-
-          {tapError && (
-            <Alert variant="destructive">
-              <AlertCircle className="h-4 w-4" />
-              <AlertTitle>Something went wrong</AlertTitle>
-              <AlertDescription>{tapError}</AlertDescription>
-            </Alert>
+        </form>
+        <BatchField value={batch} onChange={setBatch} />
+        <Label htmlFor="scan-now" className="flex min-h-11 cursor-pointer items-center justify-between gap-4 font-normal">
+          Save each card right away
+          <Switch id="scan-now" checked={now} onCheckedChange={setNow} />
+        </Label>
+        {scans.length > 0 && (
+          <section>
+            <h3 className="mb-2 font-semibold" aria-live="polite">
+              {scans.length} scanned
+            </h3>
+            <ul className="max-h-60 divide-y overflow-y-auto rounded-xl border">
+              {scans.map((s) => (
+                <li key={s.uid} className="flex flex-wrap items-center justify-between gap-x-3 px-4 py-2">
+                  <span className="break-all font-mono">{s.uid}</span>
+                  <span className="text-sm text-muted-foreground">{s.result ?? 'Not saved yet'}</span>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+        <DialogFooter>
+          {waiting.length > 0 && (
+            <Button disabled={busy} onClick={() => save(waiting)}>
+              Save {waiting.length} {waiting.length === 1 ? 'card' : 'cards'}
+            </Button>
           )}
+          <Button variant={waiting.length > 0 ? 'ghost' : 'default'} onClick={onClose}>
+            {waiting.length > 0 ? 'Close without saving' : 'Done'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}
 
-          {scanResult ? (
-            <div className="rounded-lg border bg-muted/30 p-4">
-              <div className="text-xs text-muted-foreground mb-2">Last result</div>
-              {scanResult?.result?.outcomes?.[0] ? (
-                <div className="mb-3 rounded-md border bg-background p-3 text-sm">
-                  {describeInventoryOutcome(scanResult.result.outcomes[0])}
-                </div>
-              ) : null}
-              <div className="text-xs font-mono whitespace-pre-wrap break-words">
-                {JSON.stringify(scanResult, null, 2)}
-              </div>
+function FileDialog({ target, onAdded, onClose }: { target: Target; onAdded: () => void; onClose: () => void }) {
+  const [batch, setBatch] = useState('')
+  const [uids, setUids] = useState<string[]>([])
+  const [problem, setProblem] = useState('')
+  const [result, setResult] = useState<AddResult | null>(null)
+  const [busy, setBusy] = useState(false)
+
+  const read = async (file?: File) => {
+    setUids([])
+    setProblem('')
+    if (!file) return
+    const { columns, rows } = readCsv(await file.text())
+    const at = ['uid', 'carduid'].map((name) => columns.indexOf(name)).find((i) => i >= 0)
+    if (at === undefined) return setProblem('The first line needs a column named uid.')
+    const found = [...new Set(rows.map((r) => r[at]).filter(Boolean))]
+    if (found.length === 0) return setProblem('No card numbers in this file.')
+    setUids(found)
+  }
+  const add = async () => {
+    setBusy(true)
+    try {
+      setResult(await addCards(target, uids, batch))
+      onAdded()
+    } catch (error) {
+      toast.error(apiError(error, 'Could not add the cards. Try again.'))
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const skipped = result?.outcomes.filter((o) => o.action === 'SKIPPED') ?? []
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Add cards to {target.branch.name}</DialogTitle>
+          <DialogDescription>
+            {result
+              ? `${result.created} of ${result.unique} added.`
+              : 'Use a CSV file with one card number per line, under a column named uid.'}
+          </DialogDescription>
+        </DialogHeader>
+        {result ? (
+          skipped.length > 0 && (
+            <ul className="max-h-60 divide-y overflow-y-auto rounded-xl border">
+              {skipped.map((o) => (
+                <li key={o.uid} className="flex flex-wrap items-center justify-between gap-x-3 px-4 py-2">
+                  <span className="break-all font-mono">{o.uid}</span>
+                  <span className="text-sm text-muted-foreground">{said(o, target)}</span>
+                </li>
+              ))}
+            </ul>
+          )
+        ) : (
+          <>
+            <div className="space-y-1.5">
+              <Label htmlFor="card-file">File</Label>
+              <Input id="card-file" type="file" accept=".csv,text/csv" onChange={(e) => read(e.target.files?.[0])} />
+              {problem && <p className="text-sm text-destructive">{problem}</p>}
+              {uids.length > 0 && (
+                <p className="break-words text-sm text-muted-foreground">
+                  Starts with {uids.slice(0, 3).join(', ')}.
+                </p>
+              )}
             </div>
-          ) : null}
-
-          {scannedUids.length > 0 ? (
-            <div className="rounded-lg border bg-muted/30 p-4">
-              <div className="text-xs text-muted-foreground mb-2">Recent scans (last 10)</div>
-              <div className="grid grid-cols-2 md:grid-cols-5 gap-2">
-                {scannedPreview.map((u) => (
-                  <div key={u} className="font-mono text-xs truncate">{u}</div>
-                ))}
-              </div>
-            </div>
-          ) : null}
-
-          <div className="text-xs text-muted-foreground">
-            Tip: You can tap anywhere on the page if focus is lost; Tap Mode will refocus the scanner input.
-          </div>
-        </DialogContent>
-      </Dialog>
-
-      {uploadResult && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Upload Result</CardTitle>
-          </CardHeader>
-          <CardContent>
-            <Textarea value={JSON.stringify(uploadResult, null, 2)} readOnly className="font-mono h-40" />
-          </CardContent>
-        </Card>
-      )}
-
-      {listResult && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Inventory</CardTitle>
-            <CardDescription>{listResult.length} cards</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>uid</TableHead>
-                  <TableHead>status</TableHead>
-                  <TableHead>batchId</TableHead>
-                  <TableHead>createdAt</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {listResult.map((c: any) => (
-                  <TableRow key={c.uid}>
-                    <TableCell className="font-mono">{c.uid}</TableCell>
-                    <TableCell>{c.status}</TableCell>
-                    <TableCell>{c.batchId || ''}</TableCell>
-                    <TableCell>
-                      {c.createdAt ? new Date(c.createdAt).toLocaleString() : ''}
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      )}
-    </div>
+            <BatchField value={batch} onChange={setBatch} />
+          </>
+        )}
+        <DialogFooter>
+          {result ? (
+            <Button onClick={onClose}>Done</Button>
+          ) : (
+            <>
+              <Button variant="ghost" onClick={onClose}>
+                Cancel
+              </Button>
+              <Button disabled={busy || uids.length === 0} onClick={add}>
+                {uids.length > 0 ? `Add ${uids.length} ${uids.length === 1 ? 'card' : 'cards'}` : 'Add cards'}
+              </Button>
+            </>
+          )}
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }

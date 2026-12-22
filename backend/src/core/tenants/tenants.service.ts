@@ -366,6 +366,14 @@ export class TenantsService {
     }
   }
 
+  async hasFinishedFirstSteps(id: string) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id },
+      select: { onboardingCompletedAt: true },
+    });
+    return !!tenant?.onboardingCompletedAt;
+  }
+
   async updateTenant(id: string, data: UpdateTenantDto) {
     try {
       // Validate UUID format

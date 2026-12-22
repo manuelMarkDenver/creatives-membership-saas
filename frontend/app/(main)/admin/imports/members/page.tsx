@@ -1,358 +1,173 @@
 'use client'
 
-import { useMemo, useState } from 'react'
-import { AlertCircle, Crown, Upload } from 'lucide-react'
+import { useState } from 'react'
+import { toast } from 'react-toastify'
+import { BranchPicker, PlacePicker, usePickedPlace } from '@/components/admin/place-picker'
+import { SuperOnly } from '@/components/admin/super-only'
+import { PageHeader } from '@/components/layout/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
-import { useProfile } from '@/lib/hooks/use-gym-users'
-import { useTenants } from '@/lib/hooks/use-tenants'
-import { useBranchesByTenant } from '@/lib/hooks/use-branches'
 import { apiClient } from '@/lib/api/client'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import type { Branch, Tenant } from '@/types'
-import { SearchableDropdown } from '@/components/ui/searchable-dropdown'
+import { useRefreshPeople } from '@/lib/hooks/use-people'
+import { apiError } from '@/lib/hooks/use-staff'
+import { usePlaceConfig } from '@/lib/place-types'
+import { readCsv } from '@/lib/utils/csv'
 
-type ParsedRow = {
+interface Row {
   externalMemberId: string
   firstName: string
   lastName: string
   email?: string
   phoneNumber?: string
 }
+interface Result {
+  summary: { total: number; created: number; updated: number; failed: number }
+  results: { externalMemberId: string; status: 'CREATED' | 'UPDATED' | 'FAILED'; error?: string }[]
+}
+const NEEDED = ['externalMemberId', 'firstName', 'lastName'] as const
+const PREVIEW = 10
 
-function parseCsvLine(line: string): string[] {
-  const out: string[] = []
-  let cur = ''
-  let inQuotes = false
-
-  for (let i = 0; i < line.length; i++) {
-    const ch = line[i]
-
-    if (ch === '"') {
-      if (inQuotes && line[i + 1] === '"') {
-        cur += '"'
-        i++
-        continue
-      }
-      inQuotes = !inQuotes
-      continue
-    }
-
-    if (ch === ',' && !inQuotes) {
-      out.push(cur)
-      cur = ''
-      continue
-    }
-
-    cur += ch
-  }
-
-  out.push(cur)
-  return out.map((v) => v.trim())
+/** The people in a CSV file, or what is wrong with it. */
+function readPeople(text: string): Row[] | string {
+  const { columns, rows } = readCsv(text)
+  const at = (name: string) => columns.indexOf(name.toLowerCase())
+  const missing = NEEDED.filter((name) => at(name) < 0)
+  if (missing.length > 0) return `The first line is missing: ${missing.join(', ')}.`
+  if (rows.length === 0) return 'No people in this file.'
+  const cell = (row: string[], name: string) => (at(name) < 0 ? '' : row[at(name)] ?? '')
+  return rows.map((row) => ({
+    externalMemberId: cell(row, 'externalMemberId'),
+    firstName: cell(row, 'firstName'),
+    lastName: cell(row, 'lastName'),
+    ...(cell(row, 'email') ? { email: cell(row, 'email') } : {}),
+    ...(cell(row, 'phoneNumber') ? { phoneNumber: cell(row, 'phoneNumber') } : {}),
+  }))
 }
 
-function normalizeHeader(h: string) {
-  return h.trim().toLowerCase()
+export default function ImportPeoplePage() {
+  return (
+    <SuperOnly>
+      <ImportPeople />
+    </SuperOnly>
+  )
 }
 
-export default function AdminMemberImportPage() {
-  const { data: profile } = useProfile()
-  const [tenantId, setTenantId] = useState('')
-  const [branchId, setBranchId] = useState('')
-  const [rawCsv, setRawCsv] = useState('')
-  const [rows, setRows] = useState<ParsedRow[]>([])
-  const [parseError, setParseError] = useState<string | null>(null)
-  const [isImporting, setIsImporting] = useState(false)
-  const [importResult, setImportResult] = useState<any>(null)
+function ImportPeople() {
+  const { place, branches } = usePickedPlace()
+  const { config } = usePlaceConfig()
+  const refreshPeople = useRefreshPeople()
+  const [picked, setPicked] = useState('')
+  const [rows, setRows] = useState<Row[]>([])
+  const [problem, setProblem] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [result, setResult] = useState<Result | null>(null)
 
-  const preview = useMemo(() => rows.slice(0, 10), [rows])
+  const branch = branches.find((b) => b.id === picked) ?? (branches.length === 1 ? branches[0] : undefined)
+  const people = (place ? config.words.people : 'People').toLowerCase()
+  const word = (n: number) => (n === 1 && place ? config.words.person.toLowerCase() : people)
+  const failed = result?.results.filter((r) => r.status === 'FAILED') ?? []
 
-  const { data: tenantsData, isLoading: tenantsLoading } = useTenants(undefined, {
-    enabled: profile?.role === 'SUPER_ADMIN',
-  })
-
-  const tenants: Tenant[] = Array.isArray(tenantsData)
-    ? tenantsData
-    : (tenantsData as any)?.data || []
-
-  const { data: branchesData, isLoading: branchesLoading } = useBranchesByTenant(tenantId)
-  const branches: Branch[] = Array.isArray(branchesData)
-    ? branchesData
-    : (branchesData as any)?.data || []
-
-  if (!profile || profile.role !== 'SUPER_ADMIN') {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Crown className="h-5 w-5" />
-            Access Denied
-          </CardTitle>
-          <CardDescription>You need Super Admin privileges to import members.</CardDescription>
-        </CardHeader>
-      </Card>
-    )
-  }
-
-  const parseCsv = (csvText: string) => {
-    const lines = csvText
-      .split(/\r?\n/)
-      .map((l) => l.trim())
-      .filter(Boolean)
-
-    if (lines.length < 2) {
-      throw new Error('CSV must include a header row and at least 1 data row')
-    }
-
-    const headers = parseCsvLine(lines[0]).map(normalizeHeader)
-
-    const idx = (name: string) => headers.indexOf(name)
-    const externalMemberIdIdx = idx('externalmemberid')
-    const firstNameIdx = idx('firstname')
-    const lastNameIdx = idx('lastname')
-    const emailIdx = idx('email')
-    const phoneIdx = idx('phonenumber')
-
-    if (externalMemberIdIdx === -1 || firstNameIdx === -1 || lastNameIdx === -1) {
-      throw new Error(
-        'Missing required headers. Required: externalMemberId, firstName, lastName. Optional: email, phoneNumber.',
-      )
-    }
-
-    const parsed: ParsedRow[] = []
-
-    for (let i = 1; i < lines.length; i++) {
-      const cols = parseCsvLine(lines[i])
-      const externalMemberId = (cols[externalMemberIdIdx] || '').trim()
-      const firstName = (cols[firstNameIdx] || '').trim()
-      const lastName = (cols[lastNameIdx] || '').trim()
-      const email = emailIdx !== -1 ? (cols[emailIdx] || '').trim() : ''
-      const phoneNumber = phoneIdx !== -1 ? (cols[phoneIdx] || '').trim() : ''
-
-      parsed.push({
-        externalMemberId,
-        firstName,
-        lastName,
-        ...(email ? { email } : {}),
-        ...(phoneNumber ? { phoneNumber } : {}),
-      })
-    }
-
-    return parsed
-  }
-
-  const onSelectFile = async (file: File | null) => {
-    setImportResult(null)
-    setParseError(null)
+  const read = async (file?: File) => {
+    setResult(null)
     setRows([])
-    setRawCsv('')
-
+    setProblem('')
     if (!file) return
-
-    const text = await file.text()
-    setRawCsv(text)
-    try {
-      setRows(parseCsv(text))
-    } catch (e) {
-      setParseError((e as Error).message)
-    }
+    const found = readPeople(await file.text())
+    if (typeof found === 'string') setProblem(found)
+    else setRows(found)
   }
-
-  const onImport = async () => {
-    setImportResult(null)
-    setParseError(null)
-
-    if (!tenantId.trim() || !branchId.trim()) {
-      setParseError('tenantId and branchId are required')
-      return
-    }
-
-    if (rows.length === 0) {
-      setParseError('No parsed rows to import')
-      return
-    }
-
-    setIsImporting(true)
+  const send = async () => {
+    if (!place || !branch) return
+    setBusy(true)
     try {
-      const res = await apiClient.post('/admin/members/import', {
-        tenantId: tenantId.trim(),
-        branchId: branchId.trim(),
+      const { data } = await apiClient.post('/admin/members/import', {
+        tenantId: place.id,
+        branchId: branch.id,
         members: rows,
       })
-      setImportResult(res.data)
-    } catch (e) {
-      setParseError((e as any)?.message || 'Import failed')
+      setResult(data)
+      setRows([])
+      refreshPeople()
+    } catch (error) {
+      toast.error(apiError(error, 'Could not import. Try again.'))
     } finally {
-      setIsImporting(false)
+      setBusy(false)
     }
   }
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Member Import</h1>
+    <div className="max-w-2xl space-y-6">
+      <PageHeader title="Import people" about="Add many people at once from a file. Cards are given afterwards." />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <PlacePicker />
+        <BranchPicker id="import-branch" branches={branches} value={branch?.id ?? ''} onChange={setPicked} />
+      </div>
+      <div className="space-y-1.5">
+        <Label htmlFor="people-file">File</Label>
+        {/* A new box after each import, so the same file can be picked again */}
+        <Input
+          key={result ? 'again' : 'first'}
+          id="people-file"
+          type="file"
+          accept=".csv,text/csv"
+          onChange={(e) => read(e.target.files?.[0])}
+        />
         <p className="text-sm text-muted-foreground">
-          Bulk import members to a specific tenant + branch (no card assignment).
+          A CSV file. Its first line has these names: externalMemberId, firstName, lastName, and if you have them, email and
+          phoneNumber. externalMemberId is the number they have now. Someone with the same number is updated, not added twice.
         </p>
+        {problem && <p className="text-destructive">{problem}</p>}
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Target</CardTitle>
-          <CardDescription>
-            Use the IDs from your existing admin pages (Tenant ID from `Tenants`, Branch ID from `Branches`).
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Tenant ID</Label>
-              <SearchableDropdown
-                value={tenantId}
-                onValueChange={(v) => {
-                  setTenantId(v)
-                  setBranchId('')
-                  setImportResult(null)
-                }}
-                items={tenants.map((t) => ({
-                  value: t.id,
-                  label: t.name,
-                  description: t.category,
-                }))}
-                placeholder={tenantsLoading ? 'Loading tenants…' : 'Select tenant'}
-                label="Tenants"
-                disabled={tenantsLoading}
-                searchPlaceholder="Search tenants…"
-                emptyText="No tenants found"
-              />
-              <p className="text-xs text-muted-foreground">Required. Used to scope `externalMemberId` uniqueness.</p>
-            </div>
-            <div className="space-y-2">
-              <Label>Branch ID</Label>
-              <SearchableDropdown
-                value={branchId}
-                onValueChange={(v) => {
-                  setBranchId(v)
-                  setImportResult(null)
-                }}
-                items={branches.map((b) => ({
-                  value: b.id,
-                  label: b.name,
-                  description: b.address || undefined,
-                }))}
-                placeholder={!tenantId ? 'Select tenant first' : branchesLoading ? 'Loading branches…' : 'Select branch'}
-                label="Branches"
-                disabled={!tenantId || branchesLoading}
-                searchPlaceholder="Search branches…"
-                emptyText="No branches found"
-              />
-              <p className="text-xs text-muted-foreground">Required. Members get this as their primary branch.</p>
-            </div>
-          </div>
-
-          <div className="space-y-2">
-            <Label>CSV File</Label>
-            <Input
-              type="file"
-              accept=".csv,text/csv"
-              onChange={(e) => onSelectFile(e.target.files?.[0] || null)}
-            />
-            <p className="text-xs text-muted-foreground">
-              Required headers: `externalMemberId`, `firstName`, `lastName`. Optional: `email`, `phoneNumber`.
-            </p>
-          </div>
-
-          {parseError && (
-            <Alert variant="destructive">
-              <AlertCircle className="h-4 w-4" />
-              <AlertTitle>Can’t parse/import</AlertTitle>
-              <AlertDescription>{parseError}</AlertDescription>
-            </Alert>
-          )}
-
-          <div className="flex flex-wrap items-center gap-3">
-            <Button onClick={onImport} disabled={isImporting || rows.length === 0}>
-              <Upload className="h-4 w-4 mr-2" />
-              {isImporting ? 'Importing…' : `Import (${rows.length})`}
-            </Button>
-            <div className="text-sm text-muted-foreground">
-              {rows.length > 0 ? `Parsed ${rows.length} rows.` : 'No rows parsed yet.'}
-            </div>
-          </div>
-        </CardContent>
-      </Card>
-
       {rows.length > 0 && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Preview</CardTitle>
-            <CardDescription>
-              First 10 rows. Raw CSV loaded: {rawCsv ? 'yes' : 'no'}
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>externalMemberId</TableHead>
-                  <TableHead>firstName</TableHead>
-                  <TableHead>lastName</TableHead>
-                  <TableHead>email</TableHead>
-                  <TableHead>phoneNumber</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {preview.map((r, i) => (
-                  <TableRow key={`${r.externalMemberId}-${i}`}>
-                    <TableCell className="font-mono">{r.externalMemberId}</TableCell>
-                    <TableCell>{r.firstName}</TableCell>
-                    <TableCell>{r.lastName}</TableCell>
-                    <TableCell>{r.email || ''}</TableCell>
-                    <TableCell>{r.phoneNumber || ''}</TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
+        <section className="space-y-4">
+          <div>
+            <h2 className="mb-2 font-semibold">
+              {rows.length} {word(rows.length)} in the file
+            </h2>
+            <ul className="divide-y rounded-xl border bg-card">
+              {rows.slice(0, PREVIEW).map((r, i) => (
+                <li key={i} className="px-4 py-2">
+                  <p className="break-words font-semibold">
+                    {r.firstName} {r.lastName}
+                  </p>
+                  <p className="break-words text-sm text-muted-foreground">
+                    {[r.externalMemberId, r.email, r.phoneNumber].filter(Boolean).join(' · ')}
+                  </p>
+                </li>
+              ))}
+            </ul>
+            {rows.length > PREVIEW && (
+              <p className="mt-2 text-sm text-muted-foreground">and {rows.length - PREVIEW} more</p>
+            )}
+          </div>
+          <Button onClick={send} disabled={busy || !branch}>
+            {busy ? 'Importing...' : `Import ${rows.length} ${word(rows.length)}`}
+          </Button>
+          {!branch && (
+            <p className="text-sm text-muted-foreground">Pick a {place ? 'branch' : 'place and a branch'} first.</p>
+          )}
+        </section>
       )}
 
-      {importResult && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Import Result</CardTitle>
-            <CardDescription>Row-level success/failure summary.</CardDescription>
-          </CardHeader>
-          <CardContent className="space-y-4">
-            <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
-              <div>
-                <div className="text-muted-foreground">Total</div>
-                <div className="font-semibold">{importResult?.summary?.total ?? '-'}</div>
-              </div>
-              <div>
-                <div className="text-muted-foreground">Created</div>
-                <div className="font-semibold">{importResult?.summary?.created ?? '-'}</div>
-              </div>
-              <div>
-                <div className="text-muted-foreground">Updated</div>
-                <div className="font-semibold">{importResult?.summary?.updated ?? '-'}</div>
-              </div>
-              <div>
-                <div className="text-muted-foreground">Failed</div>
-                <div className="font-semibold">{importResult?.summary?.failed ?? '-'}</div>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <Label>Raw Response</Label>
-              <Textarea value={JSON.stringify(importResult, null, 2)} readOnly className="font-mono h-64" />
-            </div>
-          </CardContent>
-        </Card>
+      {result && (
+        <section className="space-y-3 rounded-xl border bg-card p-4" aria-live="polite">
+          <h2 className="font-semibold">Done</h2>
+          <p>
+            {result.summary.created} added, {result.summary.updated} updated, {result.summary.failed} not imported.
+          </p>
+          {failed.length > 0 && (
+            <ul className="max-h-60 divide-y overflow-y-auto border-t">
+              {failed.map((r, i) => (
+                <li key={i} className="py-2 text-sm">
+                  <span className="font-mono">{r.externalMemberId || 'No number'}</span>
+                  <span className="text-muted-foreground">: {r.error || 'Could not add'}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </section>
       )}
     </div>
   )

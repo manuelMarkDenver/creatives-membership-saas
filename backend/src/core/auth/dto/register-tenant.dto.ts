@@ -5,8 +5,10 @@ import {
   IsEmail,
   IsBoolean,
   IsNotEmpty,
+  IsIn,
 } from 'class-validator';
 import { BusinessCategory } from '@prisma/client';
+import { PLACE_TYPE_KEYS } from '../../../modules/place-types/place-types';
 
 export class RegisterTenantDto {
   @IsString()
@@ -15,6 +17,11 @@ export class RegisterTenantDto {
 
   @IsEnum(BusinessCategory)
   category: BusinessCategory;
+
+  /** Kind of place (see place-types.ts). Omitted: from the category. */
+  @IsOptional()
+  @IsIn(PLACE_TYPE_KEYS, { message: 'Unknown kind of place' })
+  placeType?: string;
 
   @IsString()
   @IsNotEmpty()

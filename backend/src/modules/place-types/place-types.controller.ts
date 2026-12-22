@@ -20,10 +20,10 @@ import {
 
 /** Place types: the list (for the super admin's select) and the current place's resolved config. */
 @Controller('place-types')
-@UseGuards(AuthGuard)
 export class PlaceTypesController {
   constructor(private prisma: PrismaService) {}
 
+  /** Open to everyone: sign-up asks for the kind of place before there is a login. */
   @Get()
   list() {
     return {
@@ -38,6 +38,7 @@ export class PlaceTypesController {
    * with ?tenantId=; anyone else always gets their own place, whatever they pass.
    */
   @Get('current')
+  @UseGuards(AuthGuard)
   async current(@GetUser() user: User, @Query('tenantId') tenantId?: string) {
     const id =
       user.role === Role.SUPER_ADMIN

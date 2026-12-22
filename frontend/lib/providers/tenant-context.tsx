@@ -31,7 +31,6 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
         try {
           const { apiClient } = await import('../api/client')
           const res = await apiClient.get(`/tenants/${tenantId}`)
-          console.log('Fetched tenant:', res.data)
           setCurrentTenant(res.data)
         } catch (error) {
           console.error('Failed to fetch tenant:', error)
@@ -97,7 +96,6 @@ export function TenantProvider({ children }: { children: React.ReactNode }) {
 
   // Save tenant to localStorage when it changes (only on client)
   useEffect(() => {
-    console.log('currentTenant updated:', currentTenant)
     if (mounted) {
       if (currentTenant && authManager.isAuthenticated()) {
         const serialized = safeStringify(currentTenant)

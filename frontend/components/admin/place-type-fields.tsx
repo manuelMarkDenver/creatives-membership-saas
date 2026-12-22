@@ -2,15 +2,7 @@
 
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
-import {
-  Select,
-  SelectContent,
-  SelectGroup,
-  SelectItem,
-  SelectLabel,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
+import { KindSelect } from '@/components/places/kind-select'
 import {
   FEATURE_LABELS,
   MONEY_FEATURES,
@@ -28,7 +20,7 @@ interface Props {
 
 /**
  * Super admin: the kind of place (grouped select) and its feature switches. Each switch starts at
- * the type's value; "Reset to type defaults" clears this place's own switches.
+ * the type's value; "Back to the usual ones" clears this place's own switches.
  */
 export function PlaceTypeFields({ placeType, overrides, onChange }: Props) {
   const { data } = usePlaceTypes()
@@ -50,60 +42,35 @@ export function PlaceTypeFields({ placeType, overrides, onChange }: Props) {
   const hasOverrides = Object.keys(overrides).length > 0
 
   return (
-    <div className="grid gap-3 rounded-lg border p-4">
-      <div className="grid gap-2">
+    <div className="space-y-4">
+      <div className="space-y-1.5">
         <Label htmlFor="edit-place-type">Kind of place</Label>
-        <Select
-          value={placeType}
-          // A new type: start from its defaults.
-          onValueChange={(value) => onChange({ placeType: value, overrides: {} })}
-        >
-          <SelectTrigger id="edit-place-type">
-            <SelectValue placeholder="Select a kind of place" />
-          </SelectTrigger>
-          <SelectContent className="max-h-80">
-            {(data?.groups ?? []).map((g) => (
-              <SelectGroup key={g.key}>
-                <SelectLabel>{g.label}</SelectLabel>
-                {types
-                  .filter((t) => t.group === g.key)
-                  .map((t) => (
-                    <SelectItem key={t.key} value={t.key}>
-                      {t.label}
-                    </SelectItem>
-                  ))}
-              </SelectGroup>
-            ))}
-          </SelectContent>
-        </Select>
-        {type && (
-          <p className="text-xs text-muted-foreground">
-            People are called {type.words.people}.{' '}
-            {noMoney ? 'No money: nobody pays at the place and nobody expires.' : 'People pay for passes.'}
-            {type.notAvailable.length > 0 && <> Not available yet: {type.notAvailable.join(', ')}.</>}
-          </p>
+        {/* A new kind starts from its own features. */}
+        <KindSelect id="edit-place-type" value={placeType} onChange={(key) => onChange({ placeType: key, overrides: {} })} />
+        {type && type.notAvailable.length > 0 && (
+          <p className="text-sm text-muted-foreground">Not available yet: {type.notAvailable.join(', ')}.</p>
         )}
       </div>
 
       <div className="grid gap-2">
         <div className="flex items-center justify-between">
-          <Label>Features for this place</Label>
+          <Label>Features</Label>
           {hasOverrides && (
             <button
               type="button"
-              className="text-xs text-blue-600 underline hover:text-blue-800"
+              className="min-h-9 text-sm font-semibold text-accent-foreground underline"
               onClick={() => onChange({ placeType, overrides: {} })}
             >
-              Reset to type defaults
+              Back to the usual ones
             </button>
           )}
         </div>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+        <div className="grid grid-cols-1 gap-x-4 sm:grid-cols-2">
           {featureKeys.map((k) => {
             const locked = noMoney && MONEY_FEATURES.includes(k)
             const changed = k in overrides
             return (
-              <label key={k} className={`flex items-center gap-2 text-sm ${locked ? 'opacity-50' : ''}`}>
+              <label key={k} className={`flex min-h-11 items-center gap-3 ${locked ? 'opacity-50' : ''}`}>
                 <Checkbox
                   checked={valueOf(k)}
                   disabled={locked || !type}
@@ -111,8 +78,8 @@ export function PlaceTypeFields({ placeType, overrides, onChange }: Props) {
                 />
                 <span>
                   {FEATURE_LABELS[k]}
-                  {changed && <span className="ml-1 text-xs text-amber-600">(changed)</span>}
-                  {locked && <span className="ml-1 text-xs">(no money at this kind of place)</span>}
+                  {changed && <span className="text-sm text-muted-foreground"> (changed)</span>}
+                  {locked && <span className="block text-sm">Nobody pays at this kind of place</span>}
                 </span>
               </label>
             )

@@ -65,6 +65,7 @@ describe('Tenant billing (e2e)', () => {
         placeType,
         featureOverrides: overrides,
         adminEmailRecipients: [],
+        onboardingCompletedAt: from, // past the first-time steps
         billing: { create: newBillingRecord(placeType, { now: from }) },
       },
     });

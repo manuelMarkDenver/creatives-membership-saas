@@ -59,6 +59,8 @@ export class AuthService {
         );
       }
 
+      const placeType = data.placeType ?? placeTypeForCategory(data.category);
+
       // Generate random password for owner
       const tempPassword = this.generateTemporaryPassword();
       const hashedPassword = await bcrypt.hash(tempPassword, 12);
@@ -79,10 +81,8 @@ export class AuthService {
             name: data.name.trim(),
             slug,
             category: data.category,
-            placeType: placeTypeForCategory(data.category),
-            billing: {
-              create: newBillingRecord(placeTypeForCategory(data.category)),
-            },
+            placeType,
+            billing: { create: newBillingRecord(placeType) },
             status: 'PENDING', // Will be activated after email verification
             adminEmailRecipients: [ownerEmail], // Default to owner's email
           },

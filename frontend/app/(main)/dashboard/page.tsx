@@ -1,268 +1,114 @@
 'use client'
 
-import { useState } from 'react'
-import { useProfile } from '@/lib/hooks/use-gym-users'
-import { useTenants, useSystemStats } from '@/lib/hooks/use-tenants'
-import { useBillingList } from '@/lib/hooks/use-billing'
-import { BillingPill } from '@/components/billing/billing-pill'
-import { formatPHPCompact } from '@/lib/utils/currency'
-import { Card, CardContent } from '@/components/ui/card'
-import { Badge } from '@/components/ui/badge'
-import { Button } from '@/components/ui/button'
-import { CollapsibleStatsOverview, type StatItem } from '@/components/ui/collapsible-stats-overview'
-import ChangePasswordModal from '@/components/modals/change-password-modal'
-import { Building2, Users, MapPin, Crown, TrendingUp, Activity, Plus, Globe, MoreHorizontal, ExternalLink, Settings, Eye, ChevronDown, ChevronUp } from 'lucide-react'
 import Link from 'next/link'
+import { BillingPill } from '@/components/billing/billing-pill'
 import { PlaceDashboard } from '@/components/dashboard/place-dashboard'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
+import { PageHeader } from '@/components/layout/page-header'
+import { useBillingList } from '@/lib/hooks/use-billing'
+import { useProfile } from '@/lib/hooks/use-gym-users'
+import { useSystemStats, useTenants } from '@/lib/hooks/use-tenants'
+import { pesos } from '@/lib/utils/billing-format'
+import { manilaDate, manilaDaysUntil } from '@/lib/utils/manila-day'
+import type { Tenant } from '@/types'
 
-function SuperAdminDashboard() {
-  const { data: systemStats, isLoading: statsLoading } = useSystemStats()
-  const { data: tenantsData, isLoading: tenantsLoading } = useTenants(undefined, { enabled: true })
-  const { data: billingRows } = useBillingList()
-  const tenants = tenantsData || []
-  const [recentTenantsExpanded, setRecentTenantsExpanded] = useState(true)
-
-  if (statsLoading || tenantsLoading) {
-    return <div className="animate-pulse">Loading Super Admin Dashboard...</div>
-  }
-
-  const stats = systemStats?.overview || {
-    totalTenants: 0,
-    totalBranches: 0,
-    totalUsers: 0,
-    activeTenants: 0
-  }
-
-  // Prepare stats for mobile-first layout
-  const dashboardStats: StatItem[] = [
-    {
-      key: 'totalTenants',
-      label: 'Tenants',
-      value: stats.totalTenants,
-      icon: Building2,
-      color: 'text-blue-700 dark:text-blue-400',
-      description: `${stats.activeTenants} active`
-    },
-    {
-      key: 'totalUsers',
-      label: 'Users',
-      value: stats.totalUsers,
-      icon: Users,
-      color: 'text-green-700 dark:text-green-400',
-      description: 'All roles included'
-    },
-    {
-      key: 'totalBranches',
-      label: 'Branches',
-      value: stats.totalBranches,
-      icon: MapPin,
-      color: 'text-purple-700 dark:text-purple-400',
-      description: 'Across all tenants'
-    },
-    {
-      key: 'payingPlaces',
-      label: 'Paying',
-      value: billingRows?.filter((b) => !b.complimentary && !b.onTrial).length ?? 0,
-      icon: TrendingUp,
-      color: 'text-emerald-700 dark:text-emerald-400',
-      description: `${billingRows?.filter((b) => b.onTrial).length ?? 0} on a trial`
-    },
-    {
-      key: 'toCollect',
-      label: 'To collect',
-      value: formatPHPCompact(billingRows?.reduce((sum, b) => sum + (b.unpaid ?? 0), 0) ?? 0),
-      icon: TrendingUp,
-      color: 'text-indigo-700 dark:text-indigo-400',
-      description: 'Unpaid invoices'
-    },
-    {
-      key: 'systemHealth',
-      label: 'Health',
-      value: 'Healthy',
-      icon: Activity,
-      color: 'text-green-700 dark:text-green-400',
-      description: 'All systems operational'
-    }
-  ]
-
-  // Compact summary for mobile (first 3 most important stats)
-  const compactSummary = [
-    dashboardStats[0], // Tenants
-    dashboardStats[1], // Users  
-    dashboardStats[3], // Paying places
-  ]
-
-  return (
-    <div className="space-y-4">
-      {/* Header - Mobile Optimized */}
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
-        <div>
-          <h1 className="text-2xl sm:text-3xl font-bold tracking-tight flex items-center gap-2">
-            <Crown className="h-6 w-6 sm:h-8 sm:w-8 text-amber-500" />
-            Super Admin Dashboard
-          </h1>
-          <p className="text-sm sm:text-base text-muted-foreground">
-            System-wide overview and management
-          </p>
-        </div>
-        <Link href="/tenants">
-          <Button className="bg-amber-600 hover:bg-amber-700 w-full sm:w-auto">
-            <Plus className="w-4 h-4 mr-2" />
-            Create Tenant
-          </Button>
-        </Link>
-      </div>
-
-      {/* Mobile-First Stats Overview */}
-      <CollapsibleStatsOverview 
-        title="System Statistics"
-        stats={dashboardStats}
-        compactSummary={compactSummary}
-      />
-
-      {/* Recent Tenants - Collapsible on Mobile */}
-      <Card className="border-2 shadow-md bg-white dark:bg-gray-800">
-        <div 
-          className="flex items-center justify-between p-4 cursor-pointer hover:bg-gray-50 dark:hover:bg-gray-800/50 transition-colors"
-          onClick={() => setRecentTenantsExpanded(!recentTenantsExpanded)}
-        >
-          <div className="flex items-center gap-2">
-            <Globe className="h-5 w-5 text-blue-500" />
-            <h3 className="font-semibold text-lg">Recent Tenants</h3>
-          </div>
-          <Button 
-            variant="ghost" 
-            size="sm" 
-            className="h-8 w-8 p-0"
-            onClick={(e) => {
-              e.stopPropagation()
-              setRecentTenantsExpanded(!recentTenantsExpanded)
-            }}
-          >
-            {recentTenantsExpanded ? (
-              <ChevronUp className="h-4 w-4" />
-            ) : (
-              <ChevronDown className="h-4 w-4" />
-            )}
-          </Button>
-        </div>
-        
-        {recentTenantsExpanded && (
-          <CardContent className="pt-0">
-            <p className="text-sm text-muted-foreground mb-4">
-              Latest gym tenants added to the system
-            </p>
-            <div className="space-y-4">
-            {(tenants || []).slice(0, 5).map((tenant: any) => (
-              <div key={tenant.id} className="group relative flex items-center justify-between p-6 border rounded-xl hover:bg-gradient-to-r hover:from-gray-50 hover:to-blue-50 dark:hover:from-gray-800 dark:hover:to-blue-900/20 transition-all duration-200 hover:shadow-md hover:border-blue-200 dark:hover:border-blue-800">
-                <div className="flex items-center space-x-4">
-                  <div className="relative">
-                    <div className="w-14 h-14 bg-gradient-to-br from-blue-500 to-purple-600 rounded-xl flex items-center justify-center text-white font-bold text-lg shadow-lg">
-                      {tenant.name.charAt(0).toUpperCase()}
-                    </div>
-                    {/* Status indicator */}
-                    <div className="absolute -top-1 -right-1 w-4 h-4 bg-green-500 border-2 border-white rounded-full"></div>
-                  </div>
-                  <div className="flex-1 min-w-0">
-                    <div className="flex items-center gap-3 mb-1">
-                      <h4 className="font-bold text-lg text-gray-900 dark:text-white truncate">{tenant.name}</h4>
-                      <div className="flex gap-1">
-                        <Badge variant="secondary" className="text-xs px-2 py-1 rounded-full">
-                          {tenant.placeConfig?.label ?? tenant.category?.replace('_', ' ')}
-                        </Badge>
-                        <Badge variant="outline" className="text-xs px-2 py-1 rounded-full border-blue-200 text-blue-700 dark:border-blue-800 dark:text-blue-400">
-                          <MapPin className="w-3 h-3 mr-1" />
-                          {(tenant.branches?.length || 0)} branches
-                        </Badge>
-                      </div>
-                    </div>
-                    <p className="text-sm text-gray-600 dark:text-gray-400 mb-2">{tenant.email || tenant.address || 'No contact info'}</p>
-                    <div className="flex items-center gap-4 text-xs text-gray-500 dark:text-gray-400">
-                      <span className="flex items-center gap-1">
-                        <Globe className="w-3 h-3" />
-                        Created: {new Date(tenant.createdAt).toLocaleDateString()}
-                      </span>
-                    </div>
-                  </div>
-                </div>
-                
-                <div className="flex items-center gap-4">
-                  <BillingPill row={billingRows?.find((b) => b.tenantId === tenant.id)} />
-
-                  {/* Action Buttons */}
-                  <div className="flex items-center gap-2">
-                    {/* Quick Actions */}
-                    <div className="hidden md:flex gap-2">
-                      <Button 
-                        variant="outline" 
-                        size="sm" 
-                        className="h-8 px-3 text-xs hover:bg-blue-50 hover:border-blue-300 dark:hover:bg-blue-900/20"
-                        onClick={() => window.open(`/dashboard?tenant=${tenant.id}`, '_blank')}
-                      >
-                        <Eye className="w-3 h-3 mr-1" />
-                        View
-                      </Button>
-                      <Link href={`/tenants`}>
-                        <Button 
-                          variant="outline" 
-                          size="sm" 
-                          className="h-8 px-3 text-xs hover:bg-green-50 hover:border-green-300 dark:hover:bg-green-900/20"
-                        >
-                          <Settings className="w-3 h-3 mr-1" />
-                          Manage
-                        </Button>
-                      </Link>
-                    </div>
-                    
-                    {/* More Actions Dropdown */}
-                    <DropdownMenu>
-                      <DropdownMenuTrigger asChild>
-                        <Button 
-                          variant="ghost" 
-                          size="sm" 
-                          className="h-8 w-8 p-0 hover:bg-gray-100 dark:hover:bg-gray-800 opacity-0 group-hover:opacity-100 transition-opacity"
-                        >
-                          <MoreHorizontal className="h-4 w-4" />
-                        </Button>
-                      </DropdownMenuTrigger>
-                      <DropdownMenuContent align="end" className="w-48">
-                        <DropdownMenuItem 
-                          onClick={() => window.open(`/dashboard?tenant=${tenant.id}`, '_blank')}
-                          className="cursor-pointer"
-                        >
-                          <Eye className="w-4 h-4 mr-2" />
-                          View Details
-                        </DropdownMenuItem>
-                        <DropdownMenuItem asChild>
-                          <Link href={`/tenants`} className="cursor-pointer flex items-center w-full">
-                            <Settings className="w-4 h-4 mr-2" />
-                            Manage Tenant
-                          </Link>
-                        </DropdownMenuItem>
-                        <DropdownMenuItem 
-                          onClick={() => window.open(`/tenants`, '_blank')}
-                          className="cursor-pointer"
-                        >
-                          <ExternalLink className="w-4 h-4 mr-2" />
-                          Open in New Tab
-                        </DropdownMenuItem>
-                      </DropdownMenuContent>
-                    </DropdownMenu>
-                  </div>
-                </div>
-              </div>
-            ))}
-          </div>
-        </CardContent>
-        )}
-      </Card>
-    </div>
-  )
-}
+const SOON = 7
 
 export default function DashboardPage() {
   const { data: profile } = useProfile()
   if (!profile) return <p className="text-muted-foreground">Loading...</p>
-  return (profile.role as string) === 'SUPER_ADMIN' ? <SuperAdminDashboard /> : <PlaceDashboard />
+  return (profile.role as string) === 'SUPER_ADMIN' ? <AllPlaces /> : <PlaceDashboard />
+}
+
+/** Super admin: every place in figures, then the ones whose billing needs a look. */
+function AllPlaces() {
+  const stats = useSystemStats()
+  const tenants = useTenants()
+  const list = useBillingList()
+  const places = (tenants.data ?? []) as Tenant[]
+  const billing = list.data
+
+  // A figure that didn't load shows a dash, never zero
+  const figures = [
+    { name: 'Places', value: stats.data?.overview.totalTenants },
+    { name: 'Branches', value: stats.data?.overview.totalBranches },
+    { name: 'Paying', value: billing?.filter((b) => !b.complimentary && !b.onTrial).length },
+    { name: 'On a trial', value: billing?.filter((b) => !b.complimentary && b.onTrial).length },
+    { name: 'To collect', value: billing && pesos(billing.reduce((sum, b) => sum + (b.unpaid ?? 0), 0)) },
+    { name: 'People and logins', value: stats.data?.overview.totalUsers },
+  ]
+  const ofPlace = (id: string) => billing?.find((b) => b.tenantId === id)
+  const toLookAt = places.filter((p) => {
+    const b = ofPlace(p.id)
+    return b && !b.complimentary && (b.unpaid !== null || b.state === 'grace' || b.state === 'ended' || manilaDaysUntil(b.lastDay) <= SOON)
+  })
+  const newest = [...places].sort((a, b) => b.createdAt.localeCompare(a.createdAt)).slice(0, 5)
+
+  return (
+    <div className="max-w-3xl space-y-6">
+      <PageHeader title="Overview" about="All places together." />
+      <dl className="grid grid-cols-2 gap-px overflow-hidden rounded-xl border bg-border sm:grid-cols-3">
+        {figures.map((f) => (
+          <div key={f.name} className="bg-card px-4 py-3">
+            <dt className="text-sm text-muted-foreground">{f.name}</dt>
+            <dd className="text-2xl font-bold tabular-nums">{f.value ?? '–'}</dd>
+          </div>
+        ))}
+      </dl>
+      {(tenants.isError || list.isError || stats.isError) && (
+        <p className="text-destructive">Some of this could not load. Refresh the page to try again.</p>
+      )}
+      {!tenants.isLoading && !tenants.isError && (
+        <>
+          {billing && (
+            <PlaceList
+              title="Billing to look at"
+              empty="Nothing due in the next 7 days."
+              places={toLookAt}
+              href={(p) => `/billing?tenantId=${p.id}`}
+              about={(p) => <BillingPill row={ofPlace(p.id)} />}
+            />
+          )}
+          <PlaceList
+            title="Newest places"
+            empty="No places yet."
+            places={newest}
+            href={(p) => `/tenants/${p.id}`}
+            about={(p) => (
+              <span className="text-sm text-muted-foreground">
+                {p.placeConfig?.label} · Since {manilaDate(p.createdAt)}
+              </span>
+            )}
+          />
+        </>
+      )}
+    </div>
+  )
+}
+
+function PlaceList(props: {
+  title: string
+  empty: string
+  places: Tenant[]
+  href: (place: Tenant) => string
+  about: (place: Tenant) => React.ReactNode
+}) {
+  return (
+    <section>
+      <h2 className="mb-2 font-semibold">{props.title}</h2>
+      {props.places.length === 0 ? (
+        <p className="text-muted-foreground">{props.empty}</p>
+      ) : (
+        <ul className="divide-y rounded-xl border bg-card">
+          {props.places.map((place) => (
+            <li key={place.id}>
+              <Link href={props.href(place)} className="block space-y-1 px-4 py-3 hover:bg-muted">
+                <span className="block break-words font-semibold">{place.name}</span>
+                {props.about(place)}
+              </Link>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
 }

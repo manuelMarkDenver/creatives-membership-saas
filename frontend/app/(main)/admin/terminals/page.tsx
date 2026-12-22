@@ -1,26 +1,40 @@
 'use client'
 
 import { useEffect, useState } from 'react'
-import { AlertCircle, Crown, Monitor, QrCode } from 'lucide-react'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { QRCodeSVG } from 'qrcode.react'
+import { MoreVertical, Plus, Power, QrCode } from 'lucide-react'
+import { toast } from 'react-toastify'
+import { BranchPicker, PlacePicker, usePickedPlace } from '@/components/admin/place-picker'
+import { SuperOnly } from '@/components/admin/super-only'
+import { PageHeader } from '@/components/layout/page-header'
+import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { useProfile } from '@/lib/hooks/use-gym-users'
-import { useTenants } from '@/lib/hooks/use-tenants'
-import { useBranchesByTenant } from '@/lib/hooks/use-branches'
 import { apiClient } from '@/lib/api/client'
-import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import type { Branch, Tenant } from '@/types'
-import { SearchableDropdown } from '@/components/ui/searchable-dropdown'
+import { APP_NAME } from '@/lib/branding'
+import { apiError } from '@/lib/hooks/use-staff'
+import { manilaDate, manilaTime } from '@/lib/utils/manila-day'
+import type { Branch } from '@/types'
+
+interface Tablet {
+  id: string
+  name: string
+  isActive: boolean
+  lastSeenAt: string | null
+  gym?: { name: string }
+}
+interface Pairing {
+  code: string
+  expiresAt: string
+  tabletName: string
+}
 
 const CONFIGURED_API_URL = process.env.NEXT_PUBLIC_API_URL || ''
 const TABLET_HOST_KEY = 'gymboss.tabletServerHost'
-
-type Pairing = { code: string; expiresAt: string; terminalName: string }
 
 const isLocalHost = (host: string) => ['localhost', '127.0.0.1', '::1', '[::1]', ''].includes(host) || host.startsWith('127.')
 
@@ -74,388 +88,280 @@ function pairingLink(code: string, apiUrl: string): string {
   return `gymbosslab://pair?code=${encodeURIComponent(code.replace('-', ''))}&api=${encodeURIComponent(apiUrl)}`
 }
 
-export default function AdminTerminalsPage() {
-  const { data: profile } = useProfile()
-  const tabletApi = useTabletApiUrl()
-  const [tenantId, setTenantId] = useState('')
-  const [branchId, setBranchId] = useState('')
-  const [terminals, setTerminals] = useState<any[] | null>(null)
-  const [isLoading, setIsLoading] = useState(false)
-  const [browseError, setBrowseError] = useState<string | null>(null)
-  const [createError, setCreateError] = useState<string | null>(null)
-  const [actionsError, setActionsError] = useState<string | null>(null)
+export default function TabletsPage() {
+  return (
+    <SuperOnly>
+      <Tablets />
+    </SuperOnly>
+  )
+}
 
-  const [newBranchId, setNewBranchId] = useState('')
-  const [newName, setNewName] = useState('')
+function Tablets() {
+  const queryClient = useQueryClient()
+  const { place, branches } = usePickedPlace()
+  const [adding, setAdding] = useState(false)
+  const [asking, setAsking] = useState<{ tablet: Tablet; to: 'pair' | 'off' } | null>(null)
   const [pairing, setPairing] = useState<Pairing | null>(null)
-  const [isCreating, setIsCreating] = useState(false)
 
-  if (!profile || profile.role !== 'SUPER_ADMIN') {
-    return (
-      <Card>
-        <CardHeader>
-          <CardTitle className="flex items-center gap-2">
-            <Crown className="h-5 w-5" />
-            Access Denied
-          </CardTitle>
-          <CardDescription>You need Super Admin privileges to manage terminals.</CardDescription>
-        </CardHeader>
-      </Card>
-    )
-  }
-
-  const { data: tenantsData, isLoading: tenantsLoading } = useTenants(undefined, {
-    enabled: profile?.role === 'SUPER_ADMIN',
+  const key = ['tablets', place?.id]
+  const { data, isLoading, isError } = useQuery({
+    queryKey: key,
+    queryFn: async (): Promise<Tablet[]> =>
+      (await apiClient.get('/admin/terminals', { params: { tenantId: place!.id } })).data,
+    enabled: !!place,
   })
-  const tenants: Tenant[] = Array.isArray(tenantsData)
-    ? tenantsData
-    : (tenantsData as any)?.data || []
+  const tablets = data ?? []
+  const refresh = () => queryClient.invalidateQueries({ queryKey: key })
 
-  const { data: branchesData, isLoading: branchesLoading } = useBranchesByTenant(tenantId)
-  const branches: Branch[] = Array.isArray(branchesData)
-    ? branchesData
-    : (branchesData as any)?.data || []
-
-  const load = async () => {
-    setBrowseError(null)
-    setActionsError(null)
-    setPairing(null)
-    setTerminals(null)
-
-    if (!tenantId.trim()) {
-      setBrowseError('Tenant is required')
-      return
-    }
-
-    setIsLoading(true)
-    try {
-      const res = await apiClient.get('/admin/terminals', {
-        params: {
-          tenantId: tenantId.trim(),
-          ...(branchId.trim() ? { branchId: branchId.trim() } : {}),
-        },
-      })
-      setTerminals(res.data)
-    } catch (e) {
-      setBrowseError((e as any)?.message || 'Failed to load terminals')
-    } finally {
-      setIsLoading(false)
-    }
-  }
-
-  const create = async () => {
-    setCreateError(null)
-    setPairing(null)
-
-    if (!tenantId.trim() || !newBranchId.trim() || !newName.trim()) {
-      setCreateError('Tenant, branch, and terminal name are required')
-      return
-    }
-
-    setIsCreating(true)
-    try {
-      const res = await apiClient.post('/admin/terminals', {
-        tenantId: tenantId.trim(),
-        branchId: newBranchId.trim(),
-        name: newName.trim(),
-      })
-      if (res.data?.pairingCode) {
-        setPairing({ code: res.data.pairingCode, expiresAt: res.data.pairingCodeExpiresAt, terminalName: res.data.name })
-      }
-      await load()
-    } catch (e) {
-      setCreateError((e as any)?.message || 'Failed to create terminal')
-    } finally {
-      setIsCreating(false)
-    }
-  }
-
-  const pairTablet = async (terminalId: string, terminalName: string) => {
-    setActionsError(null)
-    setPairing(null)
-    if (!tenantId.trim()) {
-      setActionsError('Tenant is required')
-      return
-    }
-    try {
-      const res = await apiClient.post(`/admin/terminals/${terminalId}/pairing-code`, { tenantId: tenantId.trim() })
-      setPairing({ code: res.data.code, expiresAt: res.data.expiresAt, terminalName })
-    } catch (e) {
-      setActionsError((e as Error)?.message || 'Failed to create a pairing code')
-    }
-  }
-
-  const toggleActive = async (terminalId: string, isActive: boolean) => {
-    setActionsError(null)
-    if (!tenantId.trim()) {
-      setActionsError('Tenant is required')
-      return
-    }
-
-    try {
-      await apiClient.patch(`/admin/terminals/${terminalId}`, {
-        tenantId: tenantId.trim(),
-        isActive,
-      })
-      await load()
-    } catch (e) {
-      setActionsError((e as any)?.message || 'Failed to update terminal')
-    }
-  }
+  const pair = useMutation({
+    mutationFn: async (tablet: Tablet) => {
+      const { data } = await apiClient.post(`/admin/terminals/${tablet.id}/pairing-code`, { tenantId: place!.id })
+      return { code: data.code, expiresAt: data.expiresAt, tabletName: tablet.name }
+    },
+    onSuccess: (made) => {
+      setAsking(null)
+      setPairing(made)
+    },
+    onError: (error) => toast.error(apiError(error, 'Could not make a code. Try again.')),
+  })
+  const turn = useMutation({
+    mutationFn: ({ tablet, on }: { tablet: Tablet; on: boolean }) =>
+      apiClient.patch(`/admin/terminals/${tablet.id}`, { tenantId: place!.id, isActive: on }),
+    onSuccess: (_, { tablet, on }) => {
+      setAsking(null)
+      toast.success(`${tablet.name} is ${on ? 'on' : 'off'}`)
+    },
+    onError: (error) => toast.error(apiError(error, 'Could not change the tablet. Try again.')),
+    onSettled: refresh,
+  })
 
   return (
-    <div className="space-y-6">
-      <div>
-        <h1 className="text-2xl font-bold tracking-tight">Terminals</h1>
-        <p className="text-sm text-muted-foreground">
-          Register kiosks (tablet terminals), rotate secrets, and deactivate lost devices.
-        </p>
+    <div className="max-w-3xl space-y-6">
+      <PageHeader
+        title="Tablets"
+        about="The tablets people tap their cards on."
+        action={
+          place && (
+            <Button onClick={() => setAdding(true)} disabled={branches.length === 0}>
+              <Plus />
+              Add tablet
+            </Button>
+          )
+        }
+      />
+      <div className="max-w-sm">
+        <PlacePicker />
       </div>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Browse</CardTitle>
-          <CardDescription>Load terminals by tenant (optional: filter by branch).</CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Tenant ID</Label>
-              <SearchableDropdown
-                value={tenantId}
-                onValueChange={(v) => {
-                  setTenantId(v)
-                  setBranchId('')
-                  setNewBranchId('')
-                  setTerminals(null)
-                  setPairing(null)
-                  setBrowseError(null)
-                  setCreateError(null)
-                  setActionsError(null)
-                }}
-                items={tenants.map((t) => ({
-                  value: t.id,
-                  label: t.name,
-                  description: t.category,
-                }))}
-                placeholder={tenantsLoading ? 'Loading tenants…' : 'Select tenant'}
-                label="Tenants"
-                disabled={tenantsLoading}
-                searchPlaceholder="Search tenants…"
-                emptyText="No tenants found"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Branch ID (optional)</Label>
-              <SearchableDropdown
-                value={branchId || '__ALL__'}
-                onValueChange={(v) => {
-                  setBranchId(v === '__ALL__' ? '' : v)
-                  setTerminals(null)
-                }}
-                items={[
-                  { value: '__ALL__', label: 'All branches' },
-                  ...branches.map((b) => ({
-                    value: b.id,
-                    label: b.name,
-                    description: b.address || undefined,
-                  })),
-                ]}
-                placeholder={!tenantId ? 'Select tenant first' : branchesLoading ? 'Loading branches…' : 'All branches'}
-                label="Branches"
-                disabled={!tenantId || branchesLoading}
-                searchPlaceholder="Search branches…"
-                emptyText="No branches found"
-              />
-            </div>
-          </div>
+      {!place ? (
+        <p className="text-muted-foreground">Pick a place to see its tablets.</p>
+      ) : isLoading ? (
+        <p className="text-muted-foreground">Loading...</p>
+      ) : isError ? (
+        <p className="text-destructive">Could not load the tablets. Refresh the page to try again.</p>
+      ) : tablets.length === 0 ? (
+        <p className="text-muted-foreground">No tablets here yet.</p>
+      ) : (
+        <ul className="divide-y rounded-xl border bg-card">
+          {tablets.map((tablet) => (
+            <li key={tablet.id} className="flex min-h-16 items-center justify-between gap-3 py-2 pl-4 pr-2">
+              <div className="min-w-0">
+                <p className="flex flex-wrap items-center gap-2 break-words font-semibold">
+                  {tablet.name}
+                  {!tablet.isActive && <Badge variant="secondary">Turned off</Badge>}
+                </p>
+                <p className="break-words text-sm text-muted-foreground">
+                  {[
+                    tablet.gym?.name,
+                    tablet.lastSeenAt
+                      ? `Last online ${manilaDate(tablet.lastSeenAt)}, ${manilaTime(tablet.lastSeenAt)}`
+                      : 'Never online',
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
+              </div>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button variant="ghost" size="icon" aria-label={`More for ${tablet.name}`}>
+                    <MoreVertical />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem
+                    // One that was never online has nothing to lose
+                    onSelect={() => (tablet.lastSeenAt ? setAsking({ tablet, to: 'pair' }) : pair.mutate(tablet))}
+                  >
+                    <QrCode />
+                    Pair
+                  </DropdownMenuItem>
+                  <DropdownMenuItem
+                    onSelect={() => (tablet.isActive ? setAsking({ tablet, to: 'off' }) : turn.mutate({ tablet, on: true }))}
+                  >
+                    <Power />
+                    {tablet.isActive ? 'Turn off' : 'Turn on'}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </li>
+          ))}
+        </ul>
+      )}
 
-          {browseError && (
-            <Alert variant="destructive">
-              <AlertCircle className="h-4 w-4" />
-              <AlertTitle>Something went wrong</AlertTitle>
-              <AlertDescription>{browseError}</AlertDescription>
-            </Alert>
-          )}
-
-          <Button onClick={load} disabled={isLoading}>
-            <Monitor className="h-4 w-4 mr-2" />
-            {isLoading ? 'Loading…' : 'Load terminals'}
-          </Button>
-        </CardContent>
-      </Card>
-
-      <Card>
-        <CardHeader>
-          <CardTitle>Create Terminal</CardTitle>
-          <CardDescription>
-            After creating, scan the QR or type the pairing code on the tablet.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="space-y-4">
-          {createError && (
-            <Alert variant="destructive">
-              <AlertCircle className="h-4 w-4" />
-              <AlertTitle>Something went wrong</AlertTitle>
-              <AlertDescription>{createError}</AlertDescription>
-            </Alert>
-          )}
-
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Branch ID</Label>
-              <SearchableDropdown
-                value={newBranchId}
-                onValueChange={(v) => {
-                  setNewBranchId(v)
-                  setPairing(null)
-                }}
-                items={branches.map((b) => ({
-                  value: b.id,
-                  label: b.name,
-                  description: b.address || undefined,
-                }))}
-                placeholder={!tenantId ? 'Select tenant first' : branchesLoading ? 'Loading branches…' : 'Select branch'}
-                label="Branches"
-                disabled={!tenantId || branchesLoading}
-                searchPlaceholder="Search branches…"
-                emptyText="No branches found"
-              />
-            </div>
-            <div className="space-y-2">
-              <Label>Terminal Name</Label>
-              <Input value={newName} onChange={(e) => setNewName(e.target.value)} placeholder="Front Desk Kiosk" />
-            </div>
-          </div>
-
-          <Button onClick={create} disabled={isCreating}>
-            {isCreating ? 'Creating…' : 'Create terminal'}
-          </Button>
-        </CardContent>
-      </Card>
-
-      {pairing && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Pair a tablet with “{pairing.terminalName}”</CardTitle>
-            <CardDescription>
-              Valid until {new Date(pairing.expiresAt).toLocaleTimeString()} and works once. Pairing gives the tablet a
-              new secret, so a tablet paired before stops working.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-6 md:flex-row md:items-start">
-            <div className="space-y-2 self-start">
-              {tabletApi.url ? (
-                <div className="rounded-lg bg-white p-3">
-                  <QRCodeSVG value={pairingLink(pairing.code, tabletApi.url)} size={220} level="M" />
-                </div>
+      {adding && place && (
+        <AddTablet
+          key={place.id}
+          tenantId={place.id}
+          branches={branches}
+          onClose={() => setAdding(false)}
+          onAdded={(made) => {
+            setAdding(false)
+            setPairing(made)
+            refresh()
+          }}
+        />
+      )}
+      {asking && (
+        <Dialog open onOpenChange={(open) => !open && setAsking(null)}>
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>
+                {asking.to === 'pair' ? `Pair a tablet as ${asking.tablet.name}?` : `Turn off ${asking.tablet.name}?`}
+              </DialogTitle>
+              <DialogDescription>
+                {asking.to === 'pair'
+                  ? 'Once a tablet uses the new code, the one paired now stops sending its taps.'
+                  : 'It can no longer send taps or get changes until you turn it on again.'}
+              </DialogDescription>
+            </DialogHeader>
+            <DialogFooter>
+              <Button variant="ghost" onClick={() => setAsking(null)}>
+                Cancel
+              </Button>
+              {asking.to === 'pair' ? (
+                <Button disabled={pair.isPending} onClick={() => pair.mutate(asking.tablet)}>
+                  Make a code
+                </Button>
               ) : (
-                <div className="flex h-[244px] w-[244px] items-center justify-center rounded-lg border p-4 text-center text-sm text-muted-foreground">
-                  Enter the server address for the tablet to show the QR.
-                </div>
-              )}
-              {tabletApi.needsTypedHost && (
-                <div className="space-y-1">
-                  <Label htmlFor="tablet-host" className="text-xs">Server address for the tablet (this PC&apos;s Wi-Fi IP)</Label>
-                  <Input
-                    id="tablet-host"
-                    placeholder="e.g. 192.168.1.7"
-                    value={tabletApi.typedHost}
-                    onChange={(e) => tabletApi.saveTypedHost(e.target.value)}
-                    className="h-8 w-[244px]"
-                  />
-                </div>
-              )}
-              <p className="max-w-[244px] break-all text-xs text-muted-foreground">
-                Tablet connects to: {tabletApi.url || '(not set)'}
-              </p>
-            </div>
-            <div className="space-y-4">
-              <div>
-                <p className="text-sm text-muted-foreground">Pairing code</p>
-                <p className="font-mono text-4xl font-bold tracking-widest">{pairing.code}</p>
-              </div>
-              <ol className="list-decimal space-y-1 pl-5 text-sm">
-                <li>On the tablet, open GymBossLab Access and tap <strong>Scan QR</strong>, or point the tablet&apos;s camera at the QR.</li>
-                <li>No camera? Type the pairing code on the tablet.</li>
-                <li>Or copy the link below and send it to the tablet (Messenger, email), then tap it there.</li>
-              </ol>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="outline" size="sm" onClick={() => tabletApi.url && navigator.clipboard?.writeText(pairingLink(pairing.code, tabletApi.url))}>
-                  Copy pairing link
+                <Button
+                  variant="destructive"
+                  disabled={turn.isPending}
+                  onClick={() => turn.mutate({ tablet: asking.tablet, on: false })}
+                >
+                  Turn off
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => navigator.clipboard?.writeText(pairing.code)}>
-                  Copy code
-                </Button>
-              </div>
-            </div>
-          </CardContent>
-        </Card>
+              )}
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       )}
-
-      {terminals && (
-        <Card>
-          <CardHeader>
-            <CardTitle>Terminals</CardTitle>
-            <CardDescription>{terminals.length} total</CardDescription>
-          </CardHeader>
-          <CardContent>
-            {actionsError && (
-              <div className="mb-4">
-                <Alert variant="destructive">
-                  <AlertCircle className="h-4 w-4" />
-                  <AlertTitle>Something went wrong</AlertTitle>
-                  <AlertDescription>{actionsError}</AlertDescription>
-                </Alert>
-              </div>
-            )}
-
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>id</TableHead>
-                  <TableHead>name</TableHead>
-                  <TableHead>branch</TableHead>
-                  <TableHead>active</TableHead>
-                  <TableHead>lastSeenAt</TableHead>
-                  <TableHead>actions</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {terminals.map((t) => (
-                  <TableRow key={t.id}>
-                    <TableCell className="font-mono">{t.id}</TableCell>
-                    <TableCell>{t.name}</TableCell>
-                    <TableCell>
-                      <div className="font-mono text-xs">{t.gymId}</div>
-                      <div className="text-xs text-muted-foreground">{t.gym?.name || ''}</div>
-                    </TableCell>
-                    <TableCell>
-                      <span className={t.isActive ? 'text-emerald-600' : 'text-muted-foreground'}>
-                        {t.isActive ? 'active' : 'inactive'}
-                      </span>
-                    </TableCell>
-                    <TableCell>
-                      {t.lastSeenAt ? new Date(t.lastSeenAt).toLocaleString() : ''}
-                    </TableCell>
-                    <TableCell>
-                      <div className="flex items-center gap-2">
-                        <Button variant="outline" size="sm" onClick={() => pairTablet(t.id, t.name)}>
-                          <QrCode className="h-4 w-4 mr-2" />
-                          Pair a tablet
-                        </Button>
-                        <Button variant="outline" size="sm" onClick={() => toggleActive(t.id, !t.isActive)}>
-                          {t.isActive ? 'Deactivate' : 'Activate'}
-                        </Button>
-                      </div>
-                    </TableCell>
-                  </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </CardContent>
-        </Card>
-      )}
+      {pairing && <PairDialog pairing={pairing} onClose={() => setPairing(null)} />}
     </div>
+  )
+}
+
+function AddTablet(props: {
+  tenantId: string
+  branches: Branch[]
+  onClose: () => void
+  onAdded: (pairing: Pairing) => void
+}) {
+  const [branchId, setBranchId] = useState(props.branches.length === 1 ? props.branches[0].id : '')
+  const [name, setName] = useState('')
+  const add = useMutation({
+    mutationFn: async () =>
+      (await apiClient.post('/admin/terminals', { tenantId: props.tenantId, branchId, name: name.trim() })).data,
+    onSuccess: (made) =>
+      props.onAdded({ code: made.pairingCode, expiresAt: made.pairingCodeExpiresAt, tabletName: made.name }),
+    onError: (error) => toast.error(apiError(error, 'Could not add the tablet. Try again.')),
+  })
+  const ready = !!branchId && !!name.trim()
+  return (
+    <Dialog open onOpenChange={(open) => !open && props.onClose()}>
+      <DialogContent>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            if (ready) add.mutate()
+          }}
+        >
+          <DialogHeader>
+            <DialogTitle>Add tablet</DialogTitle>
+            <DialogDescription>Next you get a code to pair it.</DialogDescription>
+          </DialogHeader>
+          <div className="space-y-1.5">
+            <Label htmlFor="tablet-name">Name</Label>
+            <Input id="tablet-name" value={name} placeholder="Front desk" onChange={(e) => setName(e.target.value)} />
+          </div>
+          <BranchPicker id="tablet-branch" branches={props.branches} value={branchId} onChange={setBranchId} />
+          <DialogFooter>
+            <Button type="button" variant="ghost" onClick={props.onClose}>
+              Cancel
+            </Button>
+            <Button type="submit" disabled={!ready || add.isPending}>
+              Add tablet
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function PairDialog({ pairing, onClose }: { pairing: Pairing; onClose: () => void }) {
+  const tabletApi = useTabletApiUrl()
+  const link = tabletApi.url ? pairingLink(pairing.code, tabletApi.url) : ''
+  const copy = (text: string, name: string) =>
+    navigator.clipboard.writeText(text).then(
+      () => toast.success(`${name} copied`),
+      () => toast.error('Could not copy'),
+    )
+  return (
+    <Dialog open onOpenChange={(open) => !open && onClose()}>
+      <DialogContent className="max-h-[90dvh] overflow-y-auto">
+        <DialogHeader>
+          <DialogTitle>Pair {pairing.tabletName}</DialogTitle>
+          <DialogDescription>Works once, until {manilaTime(pairing.expiresAt)}.</DialogDescription>
+        </DialogHeader>
+        <div className="space-y-4 text-center">
+          {link && (
+            <div className="mx-auto w-fit rounded-lg bg-white p-3">
+              <QRCodeSVG value={link} size={208} level="M" />
+            </div>
+          )}
+          <div>
+            <p className="text-sm text-muted-foreground">Code</p>
+            <p className="font-mono text-3xl font-bold tracking-widest">{pairing.code}</p>
+          </div>
+        </div>
+        <ol className="list-decimal space-y-1 pl-5 text-sm">
+          <li>On the tablet, open {APP_NAME} and tap Scan QR.</li>
+          <li>No camera? Type the code instead.</li>
+          <li>Or send the link to the tablet and tap it there.</li>
+        </ol>
+        {tabletApi.needsTypedHost && (
+          <div className="space-y-1.5">
+            <Label htmlFor="tablet-host">This computer&apos;s Wi-Fi address (for testing)</Label>
+            <Input
+              id="tablet-host"
+              placeholder="192.168.1.7"
+              value={tabletApi.typedHost}
+              onChange={(e) => tabletApi.saveTypedHost(e.target.value)}
+            />
+          </div>
+        )}
+        <p className="break-all text-sm text-muted-foreground">Server: {tabletApi.url || 'not set yet'}</p>
+        <DialogFooter>
+          <Button variant="outline" onClick={() => copy(pairing.code, 'Code')}>
+            Copy code
+          </Button>
+          <Button variant="outline" disabled={!link} onClick={() => copy(link, 'Link')}>
+            Copy link
+          </Button>
+          <Button onClick={onClose}>Done</Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   )
 }
