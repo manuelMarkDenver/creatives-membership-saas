@@ -4,6 +4,7 @@ import { addDays, nextPassStart } from '../gym/passes/pass-dates';
 import { Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
+import { localDateOf, localDayStart } from '../access/hours-report';
 import { finishPendingCard } from '../access/pending-card-tap';
 import { ActivityPayload, MAX_PUSH_BATCH, OutboxEvent, PushResult, TapPayload } from './sync.types';
 
@@ -228,6 +229,31 @@ export class SyncPushService {
         },
       },
     });
+
+    // Handing in their card while still in is also their time out, or that day would miss one.
+    if (cardJob?.type === 'CARD_RECLAIMED' && member && p.result === 'ALLOW') {
+      const tapsToday = await tx.event.count({
+        where: {
+          type: 'ACCESS_ALLOW',
+          memberId: member.userId,
+          gym: { tenantId: ctx.tenantId },
+          createdAt: { gte: localDayStart(localDateOf(tappedAt)), lt: tappedAt },
+        },
+      });
+      if (tapsToday % 2 === 1) {
+        await tx.event.create({
+          data: {
+            gymId: branchId,
+            terminalId: ctx.terminalId,
+            type: 'ACCESS_ALLOW',
+            cardUid: p.cardUid,
+            memberId: member.userId,
+            createdAt: tappedAt,
+            meta: { source: 'device-sync', syncEventId: p.id ?? null, reason: p.reason ?? null, cardTakenBack: true },
+          },
+        });
+      }
+    }
 
     if (!cardJob && member && p.result === 'ALLOW') {
       await tx.gymMemberProfile.update({

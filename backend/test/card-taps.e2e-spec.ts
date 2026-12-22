@@ -177,6 +177,30 @@ describe('Website card jobs finished by tablet taps (e2e)', () => {
     }
   });
 
+  it('handing in the card while still in is also the time out, and only then', async () => {
+    // Noon in Manila, so the taps before it are always the same day
+    const noon = new Date(`${new Date(Date.now() + 8 * 60 * MIN).toISOString().slice(0, 10)}T04:00:00Z`).getTime();
+    for (const [earlier, times] of [
+      [[-120], 2], // in: this tap is the way out
+      [[-120, -60], 2], // already out: nothing added
+      [[], 0], // never came today
+      [[-24 * 60], 1], // yesterday's missing tap out is not today's
+    ] as const) {
+      const { memberId, uid } = await withCard();
+      const own = { memberId, result: 'ALLOW', reason: 'OK' };
+      await wait(memberId, { purpose: 'RECLAIM', expectedCardUid: uid, expiresAt: new Date(noon + 5 * MIN) });
+      // One batch, like a tablet that was offline (the server limits how often a tablet may send)
+      const taps = [...earlier.map((min) => noon + min * MIN), noon].map((tappedAt) => tapEvent(uid, { ...own, tappedAt }));
+      await push(...taps);
+      if (times === 2) await push(...taps);
+      expect(await card(uid)).toBeNull();
+      const visits = await prisma.event.findMany({ where: { memberId, type: 'ACCESS_ALLOW' }, orderBy: { createdAt: 'asc' } });
+      expect(visits).toHaveLength(times);
+      if (earlier.length === 1 && times === 2) expect(visits[1].createdAt.getTime()).toBe(noon);
+      expect(await prisma.event.count({ where: { memberId, type: 'CARD_RECLAIMED' } })).toBe(1);
+    }
+  });
+
   it('stopping a take-back changes nothing, unless the pass was cancelled for it', async () => {
     const { memberId, uid } = await withCard();
     await prisma.gymMemberProfile.update({ where: { userId: memberId }, data: { cardStatus: 'ACTIVE', cardUid: uid } });
