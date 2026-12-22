@@ -1,7 +1,9 @@
 'use client'
 
+import Link from 'next/link'
 import { PageHeader } from '@/components/layout/page-header'
 import { useProfile } from '@/lib/hooks/use-gym-users'
+import { canUsePay } from '@/lib/pay-access'
 import { hasStaffBreaks, usePlaceConfig } from '@/lib/place-types'
 import { PlaceHolidayList } from './holidays'
 import { LeaveKinds } from './leave-kinds'
@@ -29,9 +31,20 @@ export default function WorkDaysPage() {
     <div key={tenantId} className="max-w-2xl space-y-8">
       <PageHeader
         title="Schedules and leave"
-        about="For the marks on Hours: late, left early, absent, rest day, holiday and on leave. Marks change no hours and no pay."
+        about="For the marks on Hours: late, left early, absent, rest day, holiday and on leave."
         back={back}
       />
+      <p className="-mt-6 text-sm text-muted-foreground">
+        {/* Without the add-on there is no pay to change */}
+        {!config.features.staffPay
+          ? 'This changes no hours and no pay.'
+          : 'This changes no hours. It changes pay only for what is switched on in Staff pay settings.'}{' '}
+        {config.features.staffPay && canUsePay(profile) && (
+          <Link href="/staff-pay/settings" className="font-semibold text-accent-foreground underline">
+            Open Staff pay settings
+          </Link>
+        )}
+      </p>
       <Schedules tenantId={tenantId} readOnly={readOnly} />
       <PlaceHolidayList tenantId={tenantId} readOnly={readOnly} />
       <LeaveKinds tenantId={tenantId} readOnly={readOnly} />
