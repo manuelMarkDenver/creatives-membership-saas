@@ -113,6 +113,8 @@ function OnePerson({ person }: { person: Person }) {
   const pass = passOf(person)
   const sellsPasses = config.memberBilling === 'PASSES'
   const serve = canServe(person) && !standing.deleted
+  // Also from someone deleted, so their card can go to the next person
+  const canTakeBack = canServe(person) && standing.card !== 'none'
   const passOver = !pass || manilaDaysUntil(pass.endDate) < 0
 
   const word = config.words.person
@@ -270,27 +272,27 @@ function OnePerson({ person }: { person: Person }) {
         </Section>
       )}
 
-      {!standing.deleted && (
+      {(!standing.deleted || canTakeBack) && (
         <Section title="Card">
           <p>
-            {standing.card === 'active' ? 'Has a working card.' : standing.card === 'off' ? 'Card is turned off.' : 'No card yet.'}
+            {standing.deleted ? 'They still have a card.' : standing.card === 'active' ? 'Has a working card.' : standing.card === 'off' ? 'Card is turned off.' : 'No card yet.'}
             {standing.card === 'active' && profile?.cardAssignedAt && (
               <span className="block text-sm text-muted-foreground">Given {manilaDate(profile.cardAssignedAt)}</span>
             )}
           </p>
-          {serve && (
+          {(serve || canTakeBack) && (
             <div className="flex flex-wrap gap-2">
               {standing.card === 'none' && main?.label !== 'Give a card' && (
                 <Button variant="outline" onClick={() => setOpen('ONBOARD')}>
                   Give a card
                 </Button>
               )}
-              {standing.card === 'off' && main?.label !== 'Turn card on' && (
+              {serve && standing.card === 'off' && main?.label !== 'Turn card on' && (
                 <Button variant="outline" disabled={action.isPending} onClick={turnCardOn}>
                   Turn on
                 </Button>
               )}
-              {standing.card === 'active' && (
+              {serve && standing.card === 'active' && (
                 <>
                   <Button variant="outline" onClick={() => setOpen('REPLACE')}>
                     Replace
@@ -299,6 +301,11 @@ function OnePerson({ person }: { person: Person }) {
                     Turn off
                   </Button>
                 </>
+              )}
+              {canTakeBack && (
+                <Button variant="outline" onClick={() => setOpen('RECLAIM')}>
+                  Take back
+                </Button>
               )}
             </div>
           )}

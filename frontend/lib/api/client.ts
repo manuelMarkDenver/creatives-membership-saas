@@ -83,6 +83,8 @@ import { authManager } from '@/lib/auth/auth-utils'
 // Check if error is tenant-related (404 for tenant endpoints)
 const isTenantNotFoundError = (error: any): boolean => {
   if (error.response?.status !== 404) return false
+  // A super admin looks at other places: something missing there doesn't end their own session
+  if (authManager.getCurrentUser()?.role === 'SUPER_ADMIN') return false
   
   const url = error.config?.url || ''
   // Check if URL contains tenant-specific endpoints

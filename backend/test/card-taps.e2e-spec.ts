@@ -3,21 +3,20 @@
  * Runs against a real Postgres: set DIRECT_URL to a throwaway database with migrations applied.
  */
 import { INestApplication, ValidationPipe } from '@nestjs/common';
-import { ConfigModule } from '@nestjs/config';
 import { Test } from '@nestjs/testing';
 import { randomUUID } from 'crypto';
 import request from 'supertest';
-import { PrismaModule } from '../src/core/prisma/prisma.module';
+import { AppModule } from '../src/app.module';
 import { PrismaService } from '../src/core/prisma/prisma.service';
-import { AccessModule } from '../src/modules/access/access.module';
 import { TerminalsService } from '../src/modules/access/terminals.service';
-import { SyncModule } from '../src/modules/sync/sync.module';
+import { GymMembersService } from '../src/modules/gym/members/gym-members.service';
 
 const MIN = 60_000;
 
 describe('Website card jobs finished by tablet taps (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
+  let members: GymMembersService;
   let tenantId: string;
   let branch: string;
   let otherBranch: string;
@@ -71,13 +70,14 @@ describe('Website card jobs finished by tablet taps (e2e)', () => {
 
   beforeAll(async () => {
     const moduleRef = await Test.createTestingModule({
-      imports: [ConfigModule.forRoot({ isGlobal: true }), PrismaModule, AccessModule, SyncModule],
+      imports: [AppModule],
     }).compile();
     app = moduleRef.createNestApplication();
     app.setGlobalPrefix('api/v1');
     app.useGlobalPipes(new ValidationPipe({ transform: true }));
     await app.init();
     prisma = app.get(PrismaService);
+    members = app.get(GymMembersService, { strict: false });
     const tenant = await prisma.tenant.create({
       data: { name: 'Card Test Gym', slug: `card-test-${randomUUID()}`, category: 'GYM' as any },
     });
@@ -148,6 +148,62 @@ describe('Website card jobs finished by tablet taps (e2e)', () => {
     await push(tapEvent(uid));
     expect(await waiting()).not.toBeNull();
     expect(await lastEvent(uid)).toMatchObject({ type: 'ACCESS_DENY_RECLAIM_MISMATCH', memberId });
+  });
+
+  it('takes back a card that still works, or was turned off, also from someone deleted', async () => {
+    for (const [cardOver, stockStatus, deletedAt] of [
+      [{ active: true }, 'ASSIGNED', null],
+      [{ active: false }, 'DISABLED', null],
+      [{ active: true }, 'ASSIGNED', new Date()],
+    ] as const) {
+      const { memberId, uid } = await withCard(cardOver);
+      await prisma.inventoryCard.update({ where: { uid }, data: { status: stockStatus } });
+      await prisma.gymMemberProfile.update({ where: { userId: memberId }, data: { cardStatus: 'ACTIVE', cardUid: uid, deletedAt } });
+      const { uid: someoneElses } = await withCard();
+      await members.restartReclaimPending(branch, memberId, memberId);
+      expect(await card(uid)).toMatchObject({ memberId, active: cardOver.active });
+      await push(tapEvent(someoneElses));
+      expect(await card(someoneElses)).toMatchObject({ active: true });
+      await push(tapEvent(uid, { memberId, result: 'ALLOW', reason: 'OK' }));
+      expect(await waiting()).toBeNull();
+      expect(await card(uid)).toBeNull();
+      expect(await stock(uid)).toBe('AVAILABLE');
+      expect(await profile(memberId)).toMatchObject({ cardStatus: 'NO_CARD', cardUid: null, totalVisits: 0 });
+      // and it can be given to the next person
+      const next = await newMember();
+      await wait(next);
+      await push(tapEvent(uid));
+      expect(await card(uid)).toMatchObject({ memberId: next, active: true });
+    }
+  });
+
+  it('stopping a take-back changes nothing, unless the pass was cancelled for it', async () => {
+    const { memberId, uid } = await withCard();
+    await prisma.gymMemberProfile.update({ where: { userId: memberId }, data: { cardStatus: 'ACTIVE', cardUid: uid } });
+    await members.restartReclaimPending(branch, memberId, memberId);
+    await members.cancelPendingAssignment(branch, memberId);
+    expect(await waiting()).toBeNull();
+    expect(await card(uid)).toMatchObject({ memberId, active: true });
+    expect(await stock(uid)).toBe('ASSIGNED');
+    expect(await profile(memberId)).toMatchObject({ cardStatus: 'ACTIVE', cardUid: uid });
+
+    await prisma.card.update({ where: { uid }, data: { active: false, isReclaimPending: true } });
+    await members.restartReclaimPending(branch, memberId, memberId);
+    await members.cancelPendingAssignment(branch, memberId);
+    expect(await card(uid)).toMatchObject({ active: false, isReclaimPending: false });
+    expect(await stock(uid)).toBe('DISABLED');
+    expect(await profile(memberId)).toMatchObject({ cardStatus: 'NO_CARD', cardUid: null });
+  });
+
+  it("a take-back never pushes out someone else's wait, and needs a card", async () => {
+    const first = await newMember();
+    await wait(first);
+    const { memberId } = await withCard();
+    await expect(members.restartReclaimPending(branch, memberId, memberId)).rejects.toThrow('already waiting');
+    expect(await waiting()).toMatchObject({ memberId: first, purpose: 'ONBOARD' });
+    await prisma.pendingMemberAssignment.deleteMany({ where: { gymId: branch } });
+    const none = await newMember();
+    await expect(members.restartReclaimPending(branch, none, none)).rejects.toThrow('no card');
   });
 
   it('counts when the tap happened, not when it arrived', async () => {
