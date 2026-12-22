@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import type { PayRecordStatus, PayUnit, Prisma } from '@prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
+import { ADD_ONS } from '../place-types/feature-list';
 import { HOURS_MAX_RANGE_DAYS } from '../access/hours-report';
 import {
   dayMark,
@@ -39,7 +40,8 @@ import {
 import type { AmountDto, LastOfMonthDto, LockDto, RateDto, SettingsDto } from './pay.dto';
 
 /** The add-on's price for now. Shown only: nobody is charged, billing doesn't know about it. */
-export const PRICE = { centavosPerMonth: 299_00, free: true };
+const ADD_ON = ADD_ONS.find((a) => a.key === 'staffPay')!;
+export const PRICE = { centavosPerMonth: ADD_ON.monthlyPrice! * 100, for: ADD_ON.priceFor, free: ADD_ON.freeForNow };
 
 /** How many periods back can be picked, besides every locked one. */
 const PERIODS_SHOWN = 13;

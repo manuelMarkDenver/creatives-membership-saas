@@ -5,7 +5,8 @@
  * To add an add-on, add one ADD_ONS entry with storedIn 'feature'. It is then off at every kind of
  * place, can be switched per place, and shows in the lists. Its pages check `features.<key>`.
  *
- * The prices are only shown. Nothing here charges anyone: billing doesn't read this file.
+ * The prices are only shown. Nothing here charges anyone: billing doesn't read this file. They were set on
+ * Dec 22, 2026 from published Philippine prices, and not tried with customers yet.
  */
 import type { BaseFeatureKey } from './place-types';
 
@@ -31,8 +32,10 @@ export interface AddOn extends Described {
   storedIn: 'feature' | 'crossBranchAccessEnabled';
   /** The feature it can't work without. */
   needs?: 'hours';
-  /** Whole pesos a month for one place. null: no price decided yet. */
+  /** Whole pesos a month, for what `priceFor` says. null: no price decided yet. */
   monthlyPrice: number | null;
+  /** What the price is for, in words that follow "₱299 a month". */
+  priceFor: string;
   freeForNow: boolean;
   /** What a place that has it loses when it is switched off. */
   whenOff: string;
@@ -44,7 +47,8 @@ const LIST = [
     name: 'One card for more than one branch',
     about: 'The place can let people into its other branches.',
     storedIn: 'crossBranchAccessEnabled',
-    monthlyPrice: null,
+    monthlyPrice: 499,
+    priceFor: 'for each branch after the first',
     freeForNow: true,
     whenOff: 'Everyone can then only enter their own branch.',
   },
@@ -55,6 +59,7 @@ const LIST = [
     storedIn: 'feature',
     needs: 'hours',
     monthlyPrice: 299,
+    priceFor: 'for up to 10 people with pay, then ₱200 for every 10 more',
     freeForNow: true,
     whenOff: 'The owner no longer sees Staff pay. Nothing is deleted.',
   },
