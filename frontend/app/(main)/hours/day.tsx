@@ -6,12 +6,12 @@ import { Badge } from '@/components/ui/badge'
 import { HoursRow } from '@/lib/api/hours'
 import { cn } from '@/lib/utils'
 import { EditSpec } from './corrections'
+import { MarkBadges } from './marks'
 import {
   activitySeconds,
   dateIn,
   formatDuration,
   formatTime,
-  LEAVE_WORDS,
   MARK_WORDS,
   NEEDS_A_LOOK,
   paidSeconds,
@@ -32,10 +32,14 @@ export interface DayRowProps {
   canAdd: 'activity' | 'break' | null
   onEdit: (spec: EditSpec) => void
   onHistory: () => void
+  /** The holiday is in the heading already. */
+  hideHolidays?: boolean
+  /** Hours for a day without taps. null = not possible. */
+  onAddTime: (() => void) | null
 }
 
 /** One person's day. Open, it shows the taps and what can be fixed. */
-export function DayRow({ row, title, open, onToggle, activities, ...details }: DayRowProps) {
+export function DayRow({ row, title, open, onToggle, activities, hideHolidays, onAddTime, ...details }: DayRowProps) {
   const { timeZone, tapLabel } = details
   const done = activities
     .map((a) => ({ ...a, seconds: activitySeconds(row, a.id) }))
@@ -43,6 +47,21 @@ export function DayRow({ row, title, open, onToggle, activities, ...details }: D
   const marksOf = (activityId: string) =>
     [...new Set((row.activityPeriods ?? []).filter((p) => p.activityId === activityId).flatMap((p) => p.mark ?? []))]
   const doing = row.atWork && row.activityPeriods?.find((p) => p.end === null)
+  if (row.noTaps)
+    return (
+      <li className="flex min-h-14 items-center justify-between gap-3 px-4 py-1.5">
+        <span className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
+          <span className="break-words font-semibold">{title}</span>
+          <MarkBadges row={row} hideHolidays={hideHolidays} />
+        </span>
+        {onAddTime && (
+          <Button size="sm" variant="ghost" aria-label={`Add time: ${title}`} onClick={onAddTime}>
+            <Plus />
+            Add time
+          </Button>
+        )}
+      </li>
+    )
   return (
     <li>
       <button
@@ -64,7 +83,7 @@ export function DayRow({ row, title, open, onToggle, activities, ...details }: D
                 {doing.name} since {formatTime(doing.start, timeZone)}
               </Badge>
             )}
-            {row.leaveReason && <Badge variant="outline">Left early: {LEAVE_WORDS[row.leaveReason]}</Badge>}
+            <MarkBadges row={row} hideHolidays={hideHolidays} />
             {row.openActivity && !row.atWork && <Badge variant="outline">Activity not ended</Badge>}
             {row.edited && <Badge variant="secondary">Edited</Badge>}
           </span>
@@ -147,7 +166,7 @@ function DayDetails({
   canAdd,
   onEdit,
   onHistory,
-}: Omit<DayRowProps, 'title' | 'open' | 'onToggle' | 'activities'>) {
+}: Omit<DayRowProps, 'title' | 'open' | 'onToggle' | 'activities' | 'hideHolidays' | 'onAddTime'>) {
   const time = (iso: string) => formatTime(iso, timeZone)
   const periods = row.activityPeriods ?? []
   const openPeriod = periods.find((p) => p.end === null)

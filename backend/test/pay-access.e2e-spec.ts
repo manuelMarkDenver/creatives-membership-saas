@@ -272,6 +272,9 @@ describe('Staff pay access (e2e)', () => {
       'GET /auth/me', 'POST /auth/change-password', 'POST /auth/set-google-password', 'GET /tenants/:id',
       'GET /place-types/current', 'GET /admin/hours', 'GET /admin/hours/dashboard', 'POST /admin/hours/corrections',
       'GET /admin/activities', 'GET /admin/activities/staff',
+      'GET /admin/work-days/schedules', 'GET /admin/work-days/people/:memberId/schedule', 'GET /admin/work-days/holidays',
+      'GET /admin/work-days/marks', 'GET /admin/work-days/leave-kinds', 'GET /admin/work-days/people/:memberId/leave',
+      'POST /admin/work-days/leave/preview', 'POST /admin/work-days/leave',
     ];
 
     /** Every route that asks for a sign-in, read from the server itself, so new ones are tried too. */

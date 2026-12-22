@@ -6,7 +6,7 @@ import type { Caller } from '../access/hours.service';
 import { nameOf, record } from '../official-rates/official-rates.service';
 import { pageAddress } from '../official-rates/page-reader';
 import { todayInManila } from '../pay/pay-hours';
-import { fixedHolidays } from './first-holidays';
+import { HOLIDAYS_TO_COME, IS_WHOLE_LIST, philippineHolidays } from './first-holidays';
 import { byDate, countingLists, daysOf, forPlace, readHoliday, readHolidays, sameDay, type HolidayDay } from './holidays';
 import { assertPayOpen, assertWholePlace, reachOf } from './reach';
 import type { HolidayDraftDto, PlaceHolidayDto } from './work-days.dto';
@@ -15,7 +15,20 @@ const NO_DRAFT = () => new NotFoundException('This draft is no longer here');
 const json = (days: HolidayDay[]) => days as unknown as Prisma.InputJsonArray;
 
 /** What a new draft starts from, when there is no confirmed list for that year yet. */
-const suggestedDays = (year: number) => ({ days: fixedHolidays(year), isWhole: false, issuance: '', source: '' });
+function suggestedDays(year: number) {
+  const known = philippineHolidays(year);
+  if (!known) return null;
+  return {
+    days: known.map(({ date, name, kind }) => ({ date, name, kind })),
+    /** Every proclamation the days come from; the page of the first one. */
+    issuance: [...new Set(known.map((h) => h.issuance).filter(Boolean))].join('; ').slice(0, 200),
+    source: known.find((h) => h.source)?.source ?? '',
+    /** False: only the days that are the same every year. */
+    isWhole: IS_WHOLE_LIST,
+    /** Announced later, each by its own proclamation. */
+    toCome: HOLIDAYS_TO_COME.filter((h) => h.year === year).map((h) => h.name),
+  };
+}
 
 /** The holidays every place uses (super admins only), and what a place changes for itself. */
 @Injectable()
@@ -40,7 +53,7 @@ export class HolidaysService {
           drafts: own.filter((l) => l.status === 'DRAFT').map(shape),
           /** Confirmed once, then replaced. */
           earlier: own.filter((l) => l.status === 'CONFIRMED' && l !== current).map(shape),
-          /** To fill a first draft. `isWhole` false: only the days that are the same every year. */
+          /** To fill a first draft. Null: we don't have that year. */
           suggested: current ? null : suggestedDays(y),
         };
       }),

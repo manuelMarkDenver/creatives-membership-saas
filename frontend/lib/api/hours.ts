@@ -1,4 +1,5 @@
 import { apiClient } from './client'
+import type { DayMarks } from './work-days'
 
 export type TapDirection = 'IN' | 'OUT'
 
@@ -97,6 +98,10 @@ export interface HoursRow {
   edited?: boolean
   corrections?: HoursCorrection[]
   cancelled?: HoursCancelled[]
+  /** Added on the Hours page: late, absent, on leave... Only where there are schedules. */
+  marks?: DayMarks
+  /** Only there for its marks: nobody tapped. */
+  noTaps?: boolean
 }
 
 export interface HoursPerson {
