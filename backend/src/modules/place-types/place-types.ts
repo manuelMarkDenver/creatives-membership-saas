@@ -12,6 +12,8 @@
  * ?for=<key> slides), plus `home` (household / family) and `general` (neutral default).
  */
 
+import { ADD_ON_FEATURE_KEYS, ADD_ONS, type AddOnFeatureKey } from './feature-list';
+
 /** How the place charges its people. NONE: the place pays Tap1k; its people never pay and never expire. */
 export type MemberBilling = 'PASSES' | 'NONE';
 
@@ -34,7 +36,8 @@ export const PLACE_GROUPS: { key: PlaceGroupKey; label: string }[] = [
   { key: 'general', label: 'General' },
 ];
 
-export interface PlaceFeatures {
+/** Paid add-ons (feature-list.ts) are features too: off at every kind of place until a super admin turns one on. */
+export interface PlaceFeatures extends Record<AddOnFeatureKey, boolean> {
   /** Membership plans (web). */
   plans: boolean;
   /** Walk-in day cards and the Daily page. */
@@ -49,8 +52,6 @@ export interface PlaceFeatures {
   activities: boolean;
   /** Staff tap in and out for their hours, apart from the place's own people. Needs `hours`. */
   staffHours: boolean;
-  /** Paid add-on: pay periods and estimated pay from the hours. Off everywhere until a super admin turns it on. */
-  staffPay: boolean;
 }
 
 /**
@@ -107,6 +108,10 @@ const PER_HOUR_DASHBOARD: DashboardWidgetKey[] = [
   ...GYM_DASHBOARD,
 ];
 
+const ADD_ONS_OFF = Object.fromEntries(
+  ADD_ON_FEATURE_KEYS.map((k) => [k, false]),
+) as Record<AddOnFeatureKey, boolean>;
+
 const PASSES: PlaceFeatures = {
   plans: true,
   walkIns: false,
@@ -116,7 +121,7 @@ const PASSES: PlaceFeatures = {
   // People who pay to get in just tap in and out. A super admin can switch activities on for a place.
   activities: false,
   staffHours: true,
-  staffPay: false,
+  ...ADD_ONS_OFF,
 };
 const PASSES_WALK_INS: PlaceFeatures = { ...PASSES, walkIns: true };
 const NO_MONEY: PlaceFeatures = {
@@ -128,7 +133,7 @@ const NO_MONEY: PlaceFeatures = {
   activities: true,
   // An office's own people are the staff already.
   staffHours: false,
-  staffPay: false,
+  ...ADD_ONS_OFF,
 };
 /** Places with staff besides the people they are for. */
 const NO_MONEY_STAFF: PlaceFeatures = { ...NO_MONEY, staffHours: true };
@@ -420,7 +425,8 @@ export function placeTypeForCategory(
   return category === 'GYM' ? 'gym' : DEFAULT_PLACE_TYPE;
 }
 
-export const FEATURE_KEYS = [
+/** Features that come with the kind of place. */
+export const BASE_FEATURE_KEYS = [
   'plans',
   'walkIns',
   'revenue',
@@ -428,9 +434,13 @@ export const FEATURE_KEYS = [
   'hours',
   'activities',
   'staffHours',
-  'staffPay',
 ] as const;
-export type FeatureKey = (typeof FEATURE_KEYS)[number];
+export type BaseFeatureKey = (typeof BASE_FEATURE_KEYS)[number];
+export type FeatureKey = BaseFeatureKey | AddOnFeatureKey;
+export const FEATURE_KEYS: readonly FeatureKey[] = [
+  ...BASE_FEATURE_KEYS,
+  ...ADD_ON_FEATURE_KEYS,
+];
 
 /** Features that are about money: always off when the type's memberBilling is NONE. */
 export const MONEY_FEATURES: FeatureKey[] = [
@@ -439,6 +449,14 @@ export const MONEY_FEATURES: FeatureKey[] = [
   'revenue',
   'expiry',
 ];
+
+/** Features that can't work without another one: off while that one is off. */
+export const FEATURE_NEEDS: Partial<Record<FeatureKey, FeatureKey>> = {
+  staffHours: 'hours',
+  ...Object.fromEntries(
+    ADD_ONS.filter((a) => a.storedIn === 'feature' && a.needs).map((a) => [a.key, a.needs]),
+  ),
+};
 
 /** Per-place switches on top of the type (Tenant.featureOverrides). Only the keys set override. */
 export type FeatureOverrides = Partial<PlaceFeatures>;
@@ -471,6 +489,14 @@ export function cleanFeatureOverrides(raw: unknown): FeatureOverrides {
   return out;
 }
 
+/** Only the add-ons among a place's switches: what stays when its features go back to the usual ones. */
+export function addOnOverrides(raw: unknown): FeatureOverrides {
+  const all = cleanFeatureOverrides(raw);
+  return Object.fromEntries(
+    ADD_ON_FEATURE_KEYS.filter((k) => k in all).map((k) => [k, all[k]]),
+  );
+}
+
 /**
  * THE resolver: the place's type merged with its feature overrides. Everything that reads features
  * (access check, tenant API, sync pull, web menu and dashboard) goes through this.
@@ -486,10 +512,14 @@ export function resolvePlaceConfig(
   const features: PlaceFeatures = { ...type.features, ...overrides };
   if (type.memberBilling === 'NONE')
     for (const k of MONEY_FEATURES) features[k] = false;
-  if (!features.hours) features.staffHours = features.staffPay = false;
+  const missingNeed = (k: FeatureKey) => {
+    const need = FEATURE_NEEDS[k];
+    return !!need && !features[need];
+  };
+  for (const k of FEATURE_KEYS) if (missingNeed(k)) features[k] = false;
   const effective: FeatureOverrides = {};
   for (const k of FEATURE_KEYS) {
-    if ((k === 'staffHours' || k === 'staffPay') && !features.hours) continue; // off because hours are, not by its own switch
+    if (missingNeed(k)) continue; // off because the other one is, not by its own switch
     if (features[k] !== type.features[k]) effective[k] = features[k];
   }
   return {

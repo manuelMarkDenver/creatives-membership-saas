@@ -79,6 +79,7 @@ export function useUpdateTenant() {
       queryClient.invalidateQueries({ queryKey: tenantKeys.lists() })
       // Its type or feature switches may have changed: menu, badge and dashboard follow.
       queryClient.invalidateQueries({ queryKey: ['place-types', 'current'] })
+      queryClient.invalidateQueries({ queryKey: ['place-features'] })
     },
   })
 }
