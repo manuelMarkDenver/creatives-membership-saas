@@ -5,6 +5,7 @@ import { billingApi } from '@/lib/api/billing'
 export const billingKeys = {
   all: ['billing'] as const,
   place: (tenantId?: string) => [...billingKeys.all, 'place', tenantId ?? 'own'] as const,
+  status: () => [...billingKeys.all, 'status'] as const,
   list: () => [...billingKeys.all, 'list'] as const,
 }
 
@@ -13,6 +14,16 @@ export function useBilling(tenantId?: string, enabled = true) {
   return useQuery({
     queryKey: billingKeys.place(tenantId),
     queryFn: () => billingApi.get(tenantId),
+    enabled,
+    staleTime: 60 * 1000,
+  })
+}
+
+/** State and dates of one's own place. Managers and staff may read it too. */
+export function useBillingStatus(enabled = true) {
+  return useQuery({
+    queryKey: billingKeys.status(),
+    queryFn: billingApi.status,
     enabled,
     staleTime: 60 * 1000,
   })

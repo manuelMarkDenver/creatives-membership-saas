@@ -3,6 +3,7 @@ import { AppController } from './app.controller';
 import { AppService } from './app.service';
 import { PrismaModule } from './core/prisma/prisma.module';
 import { ConfigModule } from '@nestjs/config';
+import { APP_INTERCEPTOR } from '@nestjs/core';
 import * as path from 'path';
 import { NotificationsModule } from './core/notifications/notifications.module';
 import { TenantsModule } from './core/tenants/tenants.module';
@@ -24,6 +25,7 @@ import { ActivitiesModule } from './modules/activities/activities.module';
 import { DemoModule } from './modules/demo/demo.module';
 import { PlaceTypesModule } from './modules/place-types/place-types.module';
 import { BillingModule } from './modules/billing/billing.module';
+import { PlanEndedInterceptor } from './modules/billing/plan-ended.interceptor';
 
 @Module({
   imports: [
@@ -53,7 +55,10 @@ import { BillingModule } from './modules/billing/billing.module';
     BillingModule,
   ],
   controllers: [AppController],
-  providers: [AppService],
+  providers: [
+    AppService,
+    { provide: APP_INTERCEPTOR, useClass: PlanEndedInterceptor },
+  ],
 })
 export class AppModule {
   configure(consumer: MiddlewareConsumer) {

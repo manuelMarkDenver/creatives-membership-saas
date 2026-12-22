@@ -1,3 +1,4 @@
+import type { PlaceBilling } from '../billing/place-stop';
 import type { PlaceConfig } from '../place-types/place-types';
 /**
  * Wire contract with the Android app (mirrors mobile/src/sync/types.ts and mobile/src/domain/types.ts).
@@ -119,6 +120,11 @@ export type PullResult = {
   policy?: Partial<AccessPolicy>;
   /** The place's type with its feature switches, resolved (resolvePlaceConfig). Missing on servers before place types. */
   placeType?: PlaceConfig;
+  /**
+   * What the place's own plan with Tap1k allows, on every pull: null = free of charge (never stops, no
+   * limit). Missing on older servers, or when it could not be worked out: keep the last one.
+   */
+  placeBilling?: PlaceBilling | null;
 };
 
 export type TapPayload = {

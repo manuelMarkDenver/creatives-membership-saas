@@ -47,6 +47,16 @@ export class BillingController {
     );
   }
 
+  /** For the banner managers and staff see too: state and dates, no amounts. */
+  @Get('status')
+  @RequiredRoles(Role.OWNER, Role.MANAGER, Role.STAFF, Role.SUPER_ADMIN)
+  status(
+    @GetUser() user: AuthenticatedUser,
+    @Query('tenantId', OptionalUuid) tenantId?: string,
+  ) {
+    return this.billing.status(this.placeOf(user, tenantId));
+  }
+
   /** The exact amount for adding blocks today, before asking for them. */
   @Post('add-blocks/quote')
   @HttpCode(200)
