@@ -1,3 +1,4 @@
+import { localDateOf } from '../../access/hours-report';
 import {
   Injectable,
   NotFoundException,
@@ -1476,6 +1477,15 @@ export class GymMembersService {
         throw new BadRequestException('Member is already deleted from gym');
       }
 
+      const place = await this.prisma.tenant.findUnique({
+        where: { id: existingMember.gymMemberProfile.tenantId },
+        select: { placeType: true },
+      });
+      const worksHere = worksShifts(
+        place?.placeType,
+        existingMember.gymMemberProfile.isStaff,
+      );
+
       // Soft delete at gym level (GymMemberProfile)
       const updatedGymProfile = await this.prisma.gymMemberProfile.update({
         where: { userId: memberId },
@@ -1486,6 +1496,10 @@ export class GymMembersService {
           deletionNotes:
             actionData?.notes || 'Member account soft deleted from gym',
           updatedAt: new Date(),
+          // Their last day of work, unless one was filled in. It can be changed after they are back.
+          ...(worksHere && !existingMember.gymMemberProfile.endedOn
+            ? { endedOn: localDateOf(new Date()) }
+            : {}),
         },
       });
 
@@ -1594,6 +1608,11 @@ export class GymMembersService {
           deletionReason: null,
           deletionNotes: null,
           updatedAt: new Date(),
+          // Filled in by the deletion: they work here again.
+          ...(existingMember.gymMemberProfile.endedOn ===
+          localDateOf(existingMember.gymMemberProfile.deletedAt)
+            ? { endedOn: null }
+            : {}),
         },
       });
 

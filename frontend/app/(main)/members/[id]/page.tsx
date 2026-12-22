@@ -291,7 +291,10 @@ function OnePerson({ person }: { person: Person }) {
       {(!standing.deleted || canTakeBack) && (
         <Section title="Card">
           <p>
-            {standing.deleted ? 'They still have a card.' : standing.card === 'active' ? 'Has a working card.' : standing.card === 'off' ? 'Card is turned off.' : 'No card yet.'}
+            {standing.deleted
+              ? standing.card === 'active'
+                ? "They still have a card. Take it back, or turn it off if you can't get it."
+                : 'Their card is turned off. Take it back if you get it.' : standing.card === 'active' ? 'Has a working card.' : standing.card === 'off' ? 'Card is turned off.' : 'No card yet.'}
             {standing.card === 'active' && profile?.cardAssignedAt && (
               <span className="block text-sm text-muted-foreground">Given {manilaDate(profile.cardAssignedAt)}</span>
             )}
@@ -317,6 +320,11 @@ function OnePerson({ person }: { person: Person }) {
                     Turn off
                   </Button>
                 </>
+              )}
+              {standing.deleted && standing.card === 'active' && canTakeBack && (
+                <Button variant="outline" onClick={() => setOpen('card-off')}>
+                  Turn off
+                </Button>
               )}
               {canTakeBack && (
                 <Button variant="outline" onClick={() => setOpen('RECLAIM')}>

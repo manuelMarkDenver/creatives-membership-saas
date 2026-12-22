@@ -306,4 +306,28 @@ describe('People who work here (e2e)', () => {
       await p.fix({ memberId: fay, date, newDay: true, items: [tapAt(p.branchId, at('08:00')), tapAt(p.branchId, at('17:00'))] }).expect(201);
     });
   });
+
+  it('deleting someone who works here fills in their last day, and their card can still be turned off', async () => {
+    const p = await makePlace();
+    const profile = (id: string) => prisma.gymMemberProfile.findUniqueOrThrow({ where: { userId: id } });
+    const remove = (id: string) => http().post(`/api/v1/gym/members/${id}/soft-delete`).set(p.web).send({ reason: 'OTHER' });
+    const cole = await p.added({ firstName: 'Cole', isStaff: true });
+    const uid = `SMP${randomUUID().slice(0, 12)}`;
+    await prisma.card.create({ data: { uid, gymId: p.branchId, memberId: cole, active: true } });
+    await prisma.gymMemberProfile.update({ where: { userId: cole }, data: { cardStatus: 'ACTIVE', cardUid: uid } });
+    expect((await remove(cole)).status).toBeLessThan(300);
+    const today = new Date(Date.now() + 8 * 3600_000).toISOString().slice(0, 10);
+    expect((await profile(cole)).endedOn).toBe(today);
+    expect((await http().post(`/api/v1/admin/members/${cole}/disable-card`).set(p.web).send({ reason: 'LOST' })).status).toBeLessThan(300);
+    expect(await prisma.card.findUnique({ where: { uid } })).toMatchObject({ active: false });
+    // Back again: the last day the deletion filled in goes, one typed by hand stays.
+    await http().post(`/api/v1/gym/members/${cole}/restore`).set(p.web).send({ reason: 'OTHER' }).expect(201);
+    expect((await profile(cole)).endedOn).toBeNull();
+    await prisma.gymMemberProfile.update({ where: { userId: cole }, data: { endedOn: '2026-11-30' } });
+    await remove(cole);
+    expect((await profile(cole)).endedOn).toBe('2026-11-30');
+    const member = await p.added({ firstName: 'Mia', days: 30, paymentAmount: 1 });
+    await remove(member);
+    expect((await profile(member)).endedOn).toBeNull();
+  });
 });
