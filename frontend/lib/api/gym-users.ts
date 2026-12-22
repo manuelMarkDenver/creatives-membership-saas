@@ -31,6 +31,8 @@ export interface UserQueryParams {
   tenantId?: string
   branchId?: string
   accessLevel?: AccessLevel
+  /** Only people who work there, apart from the place's own. */
+  isStaff?: boolean
 }
 
 export interface AssignBranchDto {

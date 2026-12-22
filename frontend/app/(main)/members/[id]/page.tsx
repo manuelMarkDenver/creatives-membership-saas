@@ -1,7 +1,7 @@
 'use client'
 
-import { Suspense, useState } from 'react'
-import { useParams, useSearchParams } from 'next/navigation'
+import { Suspense, useEffect, useState } from 'react'
+import { useParams, usePathname, useSearchParams } from 'next/navigation'
 import { toast } from 'react-toastify'
 import { MoreVertical } from 'lucide-react'
 import { PageHeader } from '@/components/layout/page-header'
@@ -14,6 +14,7 @@ import { Payments } from '@/components/members/payments'
 import { ReasonDialog } from '@/components/members/reason-dialog'
 import { RemindMenu } from '@/components/members/remind-menu'
 import { Section } from '@/components/members/section'
+import { WorkSection } from '@/components/members/work-section'
 import { branchList } from '@/components/staff/branch-picker'
 import { Button } from '@/components/ui/button'
 import {
@@ -30,7 +31,8 @@ import { gymSubscriptionsApi } from '@/lib/api/gym-subscriptions'
 import { useActionReasons, useMemberHistory } from '@/lib/hooks/use-gym-member-actions'
 import {
   isStaff,
-  lastList,
+  LIST_PATH,
+  listHref,
   nameOf,
   passOf,
   Person,
@@ -40,6 +42,7 @@ import {
   usePeople,
   usePeopleRights,
   usePersonAction,
+  worksHere,
 } from '@/lib/hooks/use-people'
 import { apiError } from '@/lib/hooks/use-staff'
 import { usePlaceConfig } from '@/lib/place-types'
@@ -56,14 +59,23 @@ export default function PersonPage() {
 
 function LoadPerson() {
   const { id } = useParams<{ id: string }>()
+  const pathname = usePathname() ?? ''
   const { config } = usePlaceConfig()
   const { people: members, staff: workers, isLoading, isError, isPending } = usePeople()
   const people = [...members, ...workers]
   const person = people.find((p) => p.id === id)
+  const list = person ? (isStaff(person) ? 'staff' : 'members') : pathname.startsWith(LIST_PATH.staff) ? 'staff' : 'members'
+
+  // Old links to staff said /members. The address follows the person, so the menu marks the right page.
+  useEffect(() => {
+    if (person && !pathname.startsWith(`${LIST_PATH[list]}/`))
+      window.history.replaceState(null, '', `${LIST_PATH[list]}/${person.id}`)
+  }, [person, pathname, list])
+
   if (person) return <OnePerson person={person} />
   return (
     <div className="space-y-6">
-      <PageHeader title="" back={{ name: config.words.people, href: `/members${lastList.search}` }} />
+      <PageHeader title="" back={{ name: list === 'staff' ? 'Staff' : config.words.people, href: listHref(list) }} />
       {isError ? (
         <p className="text-destructive">Could not load this page. Refresh to try again.</p>
       ) : isLoading || isPending ? (
@@ -114,6 +126,7 @@ function OnePerson({ person }: { person: Person }) {
   const standing = standingOf(person, config.features.expiry)
   const pass = passOf(person)
   const staff = isStaff(person)
+  const works = worksHere(person, config)
   const sellsPasses = config.memberBilling === 'PASSES' && !staff
   const serve = canServe(person) && !standing.deleted
   // Also from someone deleted, so their card can go to the next person
@@ -178,7 +191,7 @@ function OnePerson({ person }: { person: Person }) {
     [
       ['Phone', details.phoneNumber],
       ['Email', details.email],
-      ['Joined', profile?.joinedDate ? manilaDate(profile.joinedDate) : ''],
+      ['Joined', !works && profile?.joinedDate ? manilaDate(profile.joinedDate) : ''],
       ['Birthday', details.dateOfBirth && manilaDate(details.dateOfBirth)],
       ['Gender', details.gender && plain(details.gender)],
       [
@@ -199,7 +212,7 @@ function OnePerson({ person }: { person: Person }) {
 
   return (
     <div className="max-w-2xl space-y-6">
-      <PageHeader title={name} back={{ name: staff ? 'Staff' : config.words.people, href: `/members${lastList.search}` }} />
+      <PageHeader title={name} back={{ name: staff ? 'Staff' : config.words.people, href: listHref(staff ? 'staff' : 'members') }} />
 
       <div className="flex flex-wrap items-center gap-4">
         <FaceButton person={person} canChange={canManage && !standing.deleted} />
@@ -323,6 +336,8 @@ function OnePerson({ person }: { person: Person }) {
           <BranchAccessEditor person={person} branches={branches} />
         </Section>
       )}
+
+      {works && <WorkSection person={person} canChange={canManage && !standing.deleted} />}
 
       <Section title="Details">
         {rows.length === 0 ? (

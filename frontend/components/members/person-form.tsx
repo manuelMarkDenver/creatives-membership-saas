@@ -28,6 +28,13 @@ export interface PersonFields {
   trainerContactNumber: string
   /** '' is the plain one. */
   avatar: string
+  // Only for people who work here
+  /** Employee code. */
+  externalMemberId: string
+  /** Start date. */
+  joinedDate: string
+  /** Last day they worked here. */
+  endedOn: string
 }
 
 export const EMPTY_PERSON: PersonFields = {
@@ -51,6 +58,9 @@ export const EMPTY_PERSON: PersonFields = {
   preferredTrainer: '',
   trainerContactNumber: '',
   avatar: '',
+  externalMemberId: '',
+  joinedDate: '',
+  endedOn: '',
 }
 
 /** Kinds of place where height, goals and trainers make sense. */
@@ -74,6 +84,8 @@ export function Field(props: {
   set: Set
   type?: string
   autoFocus?: boolean
+  placeholder?: string
+  maxLength?: number
 }) {
   const id = `person-${props.name}`
   return (
@@ -83,6 +95,8 @@ export function Field(props: {
         id={id}
         type={props.type ?? 'text'}
         autoFocus={props.autoFocus}
+        placeholder={props.placeholder}
+        maxLength={props.maxLength}
         value={props.fields[props.name]}
         onChange={(e) => props.set(props.name, e.target.value)}
       />

@@ -5,6 +5,7 @@ import {
   Clock,
   CreditCard,
   Home,
+  IdCard,
   ListChecks,
   MapPin,
   Monitor,
@@ -27,6 +28,8 @@ export interface NavigationItem {
   feature?: FeatureKey
   /** Paid extra: also hidden until the place is known to have it. */
   addOn?: boolean
+  /** The people who work there: only where there are any (useHasStaffPage). */
+  staffPage?: boolean
   /** The name is the place's word for its people (Members, Employees, Family members...). */
   peopleWord?: boolean
   /** Other addresses that belong to this item, so it stays marked while they are open. */
@@ -41,6 +44,7 @@ export interface NavigationGroup {
 
 const OVERVIEW: NavigationItem = { name: 'Overview', href: '/dashboard', icon: Home }
 const PEOPLE: NavigationItem = { name: 'People', href: '/members', icon: Users, peopleWord: true }
+const STAFF: NavigationItem = { name: 'Staff', href: '/team', icon: IdCard, staffPage: true }
 const WALK_INS: NavigationItem = { name: 'Walk-ins', href: '/daily', icon: CalendarDays, feature: 'walkIns' }
 const HOURS: NavigationItem = { name: 'Hours', href: '/hours', icon: Clock, feature: 'hours' }
 /** An add-on, for owners only: managers never see pay. */
@@ -102,14 +106,14 @@ function groupsFor(role: Role, placeName?: string): NavigationGroup[] {
       return [
         { title: 'All places', items: ALL_PLACES },
         // The rest works on one place, so it needs one to be picked.
-        ...(placeName ? [{ title: placeName, items: [PEOPLE, HOURS, STAFF_PAY, ACTIVITIES, BRANCHES, BILLING] }] : []),
+        ...(placeName ? [{ title: placeName, items: [PEOPLE, STAFF, HOURS, STAFF_PAY, ACTIVITIES, BRANCHES, BILLING] }] : []),
       ]
     case 'OWNER':
-      return [{ items: [OVERVIEW, PEOPLE, WALK_INS, HOURS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
+      return [{ items: [OVERVIEW, PEOPLE, STAFF, WALK_INS, HOURS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
     case 'MANAGER':
-      return [{ items: [OVERVIEW, PEOPLE, WALK_INS, HOURS] }, { items: [PLANS, CARDS, SETTINGS] }]
+      return [{ items: [OVERVIEW, PEOPLE, STAFF, WALK_INS, HOURS] }, { items: [PLANS, CARDS, SETTINGS] }]
     case 'STAFF':
-      return [{ items: [OVERVIEW, PEOPLE, WALK_INS, BRANCHES] }]
+      return [{ items: [OVERVIEW, PEOPLE, STAFF, WALK_INS, BRANCHES] }]
     default:
       return [{ items: [OVERVIEW] }]
   }
@@ -120,12 +124,13 @@ function groupsFor(role: Role, placeName?: string): NavigationGroup[] {
  * the people page uses the place's word. `phoneItems` is what fits in the bar on a phone; the
  * rest goes under More.
  */
-export function useRoleNavigation(userRole?: Role, place?: PlaceConfig, placeName?: string) {
+export function useRoleNavigation(userRole?: Role, place?: PlaceConfig, placeName?: string, hasStaffPage = false) {
   const { groups, phoneItems, moreItems } = useMemo(() => {
     const visible = (userRole ? groupsFor(userRole, placeName) : [])
       .map((group) => ({
         ...group,
         items: group.items
+          .filter((item) => !item.staffPage || hasStaffPage)
           .filter((item) => !item.feature || (place ? hasPageFor(place, item.feature) : !item.addOn))
           .map((item) => {
             if (place && item.peopleWord) return { ...item, name: place.words.people }
@@ -139,9 +144,9 @@ export function useRoleNavigation(userRole?: Role, place?: PlaceConfig, placeNam
     const phone =
       (userRole as string) === 'SUPER_ADMIN'
         ? all.filter((item) => ['/tenants', '/dashboard', '/members', '/locations'].includes(item.href))
-        : (visible[0]?.items ?? []).slice(0, 4)
+        : (visible[0]?.items ?? []).filter((item) => !item.staffPage).slice(0, 4) // Staff is under More
     return { groups: visible, phoneItems: phone, moreItems: all.filter((item) => !phone.includes(item)) }
-  }, [userRole, place, placeName])
+  }, [userRole, place, placeName, hasStaffPage])
 
   return {
     groups,

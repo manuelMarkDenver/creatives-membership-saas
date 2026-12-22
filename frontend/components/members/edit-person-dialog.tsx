@@ -16,9 +16,10 @@ import {
   usePersonFields,
 } from '@/components/members/person-form'
 import { membersApi } from '@/lib/api/gym-members'
-import { nameOf, Person, usePersonAction, useRefreshPeople } from '@/lib/hooks/use-people'
+import { nameOf, Person, usePersonAction, useRefreshPeople, worksHere } from '@/lib/hooks/use-people'
 import { apiError } from '@/lib/hooks/use-staff'
 import { usePlaceConfig } from '@/lib/place-types'
+import { manilaDay } from '@/lib/utils/manila-day'
 
 const NUMBERS: (keyof PersonFields)[] = ['height', 'weight']
 const FITNESS: (keyof PersonFields)[] = [
@@ -40,6 +41,7 @@ export function fieldsOf(person: Person): PersonFields {
     fields[key] = value === null || value === undefined ? '' : String(value)
   }
   fields.dateOfBirth = fields.dateOfBirth.slice(0, 10)
+  fields.joinedDate = fields.joinedDate && manilaDay(fields.joinedDate)
   return fields
 }
 
@@ -49,7 +51,8 @@ export function changesOf(before: PersonFields, after: PersonFields) {
   for (const key of Object.keys(after) as (keyof PersonFields)[]) {
     const value = after[key].trim()
     if (value === before[key]) continue
-    if (key === 'firstName' || key === 'lastName') changes[key] = value
+    // An emptied employee code is refused by the server, which says so
+    if (key === 'firstName' || key === 'lastName' || key === 'externalMemberId') changes[key] = value
     else if (!value) changes[key] = null
     else if (key === 'dateOfBirth') changes[key] = new Date(`${value}T00:00:00Z`).toISOString()
     else changes[key] = NUMBERS.includes(key) ? Math.round(Number(value)) : value
@@ -98,6 +101,7 @@ export function MoreFields({ fields, set }: { fields: PersonFields; set: (f: key
 }
 
 export function EditPersonDialog({ person, onClose }: { person: Person; onClose: () => void }) {
+  const { config } = usePlaceConfig()
   const before = fieldsOf(person)
   const { fields, set } = usePersonFields(before)
   const action = usePersonAction()
@@ -139,6 +143,16 @@ export function EditPersonDialog({ person, onClose }: { person: Person; onClose:
             <Field name="phoneNumber" label="Phone" type="tel" fields={fields} set={set} />
             <Field name="email" label="Email" type="email" fields={fields} set={set} />
           </div>
+          {worksHere(person, config) && (
+            <fieldset className="space-y-4">
+              <legend className="font-semibold">Work</legend>
+              <Field name="externalMemberId" label="Employee code" maxLength={30} fields={fields} set={set} />
+              <div className="grid gap-4 sm:grid-cols-2">
+                <Field name="joinedDate" label="Start date" type="date" fields={fields} set={set} />
+                <Field name="endedOn" label="Last day (when they leave)" type="date" fields={fields} set={set} />
+              </div>
+            </fieldset>
+          )}
           <MoreFields fields={fields} set={set} />
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>

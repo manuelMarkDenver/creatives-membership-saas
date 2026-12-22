@@ -1,8 +1,9 @@
 'use client'
 
 import { useState } from 'react'
-import { ChevronDown } from 'lucide-react'
+import { ChevronDown, Plus } from 'lucide-react'
 import { Badge } from '@/components/ui/badge'
+import { Button } from '@/components/ui/button'
 import { HoursRow } from '@/lib/api/hours'
 import { cn } from '@/lib/utils'
 import { DayRow, DayRowProps } from './day'
@@ -20,7 +21,16 @@ function sumOf(rows: HoursRow[]) {
 }
 
 /** One row per person with a total for everyone. On a phone each row is a card. A click shows their days. */
-export function ByPerson({ rows, dayProps }: { rows: HoursRow[]; dayProps: (row: HoursRow) => Omit<DayRowProps, 'title'> }) {
+export function ByPerson({
+  rows,
+  dayProps,
+  onAddDay,
+}: {
+  rows: HoursRow[]
+  dayProps: (row: HoursRow) => Omit<DayRowProps, 'title'>
+  /** Hours for a day this person didn't tap. */
+  onAddDay: (memberId: string) => void
+}) {
   const [open, setOpen] = useState<Set<string>>(new Set())
   const byId = new Map<string, HoursRow[]>()
   for (const row of rows) byId.set(row.memberId, [...(byId.get(row.memberId) ?? []), row])
@@ -102,6 +112,12 @@ export function ByPerson({ rows, dayProps }: { rows: HoursRow[]; dayProps: (row:
                       <DayRow key={row.date} title={formatDate(row.date)} {...dayProps(row)} />
                     ))}
                   </ul>
+                  <div className="border-t px-2 py-1">
+                    <Button size="sm" variant="ghost" onClick={() => onAddDay(id)}>
+                      <Plus />
+                      Add another day
+                    </Button>
+                  </div>
                 </td>
               </tr>
             )}

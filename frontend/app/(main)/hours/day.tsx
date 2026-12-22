@@ -267,7 +267,7 @@ function DayDetails({
           onClick={() => onEdit({ type: 'add-tap', title: missingOut ? 'Add the missing tap out' : row.atWork ? 'Add a tap out' : 'Add a tap' })}
         >
           <Plus />
-          {row.missingTapOut ? 'Add tap out' : 'Add tap'}
+          {row.taps.at(-1)?.direction === 'IN' ? 'Add tap out' : 'Add tap'}
         </Button>
         {openPeriod && (
           <Button

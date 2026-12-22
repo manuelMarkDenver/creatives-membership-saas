@@ -6,6 +6,7 @@ import { usePathname } from 'next/navigation'
 import { MoreHorizontal } from 'lucide-react'
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { useProfile } from '@/lib/hooks/use-gym-users'
+import { useHasStaffPage } from '@/lib/hooks/use-people'
 import { useTenantContext } from '@/lib/providers/tenant-context'
 import { setTenantContext } from '@/lib/api'
 import {
@@ -73,10 +74,13 @@ export default function MainLayout({ children }: MainLayoutProps) {
 
   // The place's type with its own switches: hides what it doesn't use, names its people.
   const { config: place, isLoaded: placeLoaded } = usePlaceConfig()
+  const canSeePeople = ['SUPER_ADMIN', 'OWNER', 'MANAGER', 'STAFF'].includes(profile?.role as string)
+  const { has: hasStaffPage } = useHasStaffPage(canSeePeople)
   const { groups, phoneItems, moreItems } = useRoleNavigation(
     profile?.role,
     placeLoaded ? place : undefined,
     currentTenant?.name,
+    hasStaffPage,
   )
   // A page this place doesn't have (e.g. plans at a home), reached by typing its address.
   const pageFeature = featureForPath(pathname)

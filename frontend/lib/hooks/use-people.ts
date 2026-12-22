@@ -1,6 +1,7 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { usersApi } from '@/lib/api/gym-users'
 import { useProfile, useUsersByTenant } from '@/lib/hooks/use-gym-users'
-import { usePlaceConfig } from '@/lib/place-types'
+import { usePlaceConfig, type PlaceConfig } from '@/lib/place-types'
 import { calculateMemberStatus, type MemberData } from '@/lib/utils/member-status'
 import { addDays, daysLeftText, manilaDay, manilaDaysUntil } from '@/lib/utils/manila-day'
 import type { User } from '@/types'
@@ -93,6 +94,27 @@ export const toneClass: Record<Tone, string> = {
 /** They work here: they tap for their hours and need no pass. */
 export const isStaff = (p: Person) => !!p.gymMemberProfile?.isStaff
 
+/** Has an employee code, a start date and hours here: staff, and everyone where people clock in for work (worksShifts on the server). */
+export const worksHere = (p: Person, place: PlaceConfig) => isStaff(p) || place.group === 'time-clock'
+
+/** '' for people who don't work here: a number from an import isn't theirs to see or find. */
+export const employeeCode = (p: Person, place: PlaceConfig) =>
+  worksHere(p, place) ? (p.gymMemberProfile?.externalMemberId ?? '') : ''
+
+/** Whether this place has a Staff page: staff hours are on, or people who work there are still on the list. */
+export function useHasStaffPage(enabled = true) {
+  const { config, isLoaded, tenantId } = usePlaceConfig()
+  const ask = enabled && isLoaded && !config.features.staffHours && !!tenantId
+  const { data, isLoading } = useQuery({
+    // Under the same key as the list of people, so it is asked again when they change
+    queryKey: ['users', 'tenant', tenantId, 'any-staff'],
+    queryFn: async () => (await usersApi.getByTenant(tenantId!, { isStaff: true, limit: 1 })).length > 0,
+    enabled: ask,
+    staleTime: 5 * 60 * 1000,
+  })
+  return { has: isLoaded && (config.features.staffHours || !!data), isKnown: isLoaded && !(ask && isLoading) }
+}
+
 /** Everyone at the current place who carries a card. `people`: the place's own; `staff`: who works there. Website logins are in neither. */
 export function usePeople() {
   const { tenantId } = usePlaceConfig()
@@ -159,5 +181,10 @@ export function usePersonAction<T = unknown>() {
   return useMutation({ mutationFn: (run: () => Promise<T>) => run(), onSettled: refresh })
 }
 
-/** Search and filters of the list, so "Back" from a person returns to the same place. */
-export const lastList = { search: '' }
+/** Where each list is. /staff is for Staff logins. */
+export const LIST_PATH = { members: '/members', staff: '/team' } as const
+export type ListName = keyof typeof LIST_PATH
+
+/** Search and filters of each list, so "Back" from a person returns to the same place. */
+export const lastSearch: Record<ListName, string> = { members: '', staff: '' }
+export const listHref = (list: ListName) => `${LIST_PATH[list]}${lastSearch[list]}`

@@ -71,6 +71,8 @@ export interface HoursRow {
   isStaff?: boolean
   /** Still in, so the tap out isn't missing yet. */
   atWork?: boolean
+  /** No fixed hours: nothing is missing or marked. */
+  flexible?: boolean
   /** Their day can end the next morning. */
   worksShifts?: boolean
   /** Local date (YYYY-MM-DD) in the report's timezone. */
@@ -97,6 +99,15 @@ export interface HoursRow {
   cancelled?: HoursCancelled[]
 }
 
+export interface HoursPerson {
+  id: string
+  name: string
+  nickname: string | null
+  isStaff?: boolean
+  /** Their home branch. */
+  branchId?: string | null
+}
+
 export interface HoursReport {
   timezone: string
   /** e.g. "+08:00". Missing on older servers. */
@@ -105,7 +116,7 @@ export interface HoursReport {
   to: string
   maxRangeDays: number
   branches: { id: string; name: string }[]
-  people: { id: string; name: string; nickname: string | null; isStaff?: boolean }[]
+  people: HoursPerson[]
   /** Activities used in these rows, one column each. Empty for places without activities. Keyed by id. */
   activities?: { id: string; code?: string | null; name: string; archived: boolean }[]
   /** What the place calls a tap in / out (Settings → Activities → Defaults). Missing on older servers. */
@@ -138,6 +149,8 @@ export interface CreateHoursCorrections {
   memberId: string
   date: string
   reason: string
+  /** Hours for a day without any taps. The server refuses it when there are some. */
+  newDay?: boolean
   items: HoursCorrectionItem[]
 }
 

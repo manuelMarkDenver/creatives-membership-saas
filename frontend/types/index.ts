@@ -259,6 +259,12 @@ export interface GymMemberProfile {
   avatar?: string | null
   /** Works at the place: taps for hours, needs no pass. */
   isStaff?: boolean
+  /** Employee code, for people who work here. For others a number from an import. */
+  externalMemberId?: string | null
+  /** No fixed hours. */
+  flexibleHours?: boolean
+  /** Last day they worked here, YYYY-MM-DD. */
+  endedOn?: string | null
   // Profile fields
   gender?: string
   height?: number

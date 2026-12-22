@@ -42,7 +42,7 @@ export function timeInputValue(iso: string, timeZone: string): string {
   return `${get('hour')}:${get('minute')}`
 }
 
-function apiError(error: unknown, fallback: string): string {
+export function apiError(error: unknown, fallback: string): string {
   const message = (error as { response?: { data?: { message?: string | string[] } } })?.response?.data?.message
   return Array.isArray(message) ? message.join(', ') : message || fallback
 }

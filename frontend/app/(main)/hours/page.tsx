@@ -2,15 +2,16 @@
 
 import { useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
-import { Download } from 'lucide-react'
+import { Download, Plus } from 'lucide-react'
 import { PageHeader } from '@/components/layout/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { hoursApi, HoursRow } from '@/lib/api/hours'
+import { hoursApi, HoursPerson, HoursRow } from '@/lib/api/hours'
 import { activitiesApi } from '@/lib/api/activities'
 import { hasStaffBreaks, usePlaceConfig } from '@/lib/place-types'
+import { AddDayDialog } from './add-day'
 import { ByPerson } from './by-person'
 import { CorrectionDialog, EditSpec, HistoryDialog } from './corrections'
 import { DayRow } from './day'
@@ -79,6 +80,8 @@ function Hours({
   const [expanded, setExpanded] = useState<Set<string>>(new Set())
   /** Open correction form (web-only edits) and the day whose history is shown. */
   const [edit, setEdit] = useState<{ row: HoursRow; spec: EditSpec } | null>(null)
+  /** Adding a day without taps, for this person and day when known. */
+  const [addDay, setAddDay] = useState<{ memberId: string; date: string } | null>(null)
   const [historyRow, setHistoryRow] = useState<HoursRow | null>(null)
 
   const { data, isLoading, isError, error } = useQuery({
@@ -106,13 +109,14 @@ function Hours({
     enabled: staffBreaks,
     refetchOnWindowFocus: false,
   })
+  const worksShifts = (p: { isStaff?: boolean }) => !!p.isStaff || timeClock
   /** The same choices they have on the tablet. */
-  const addable = (row: HoursRow) => {
+  const addable = (row: { isStaff?: boolean; worksShifts?: boolean }) => {
     const normal = row.isStaff && !timeClock ? [] : (activityList ?? []).filter((a) => a.kind === 'CUSTOM' && !a.archived)
     const breaks = row.worksShifts ? (breakList ?? []).filter((b) => !b.archived) : []
     const kind = normal.length ? ('activity' as const) : breaks.length ? ('break' as const) : null
     // Both lists can have a Lunch.
-    return { kind, options: [...normal, ...breaks.map((b) => ({ id: b.id, name: b.paid ? b.name : `${b.name} (not paid)` }))] }
+    return { kind, options: [...normal.map((a) => ({ id: a.id, name: a.name, paid: true })), ...breaks.map((b) => ({ id: b.id, name: b.name, paid: b.paid }))] }
   }
 
   const timeZone = data?.timezone || DEFAULT_TIMEZONE
@@ -233,10 +237,24 @@ function Hours({
         title="Hours"
         about={`From card taps. Open ${view === 'person' ? 'a person, then a day,' : 'a day'} to see the taps or fix one.`}
         action={
-          <Button variant="outline" onClick={handleExport} disabled={rows.length === 0}>
-            <Download />
-            Download CSV
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button
+              disabled={people.length === 0}
+              onClick={() =>
+                setAddDay({
+                  memberId: personFilter === 'all' ? '' : personFilter,
+                  date: range.from === range.to && range.to <= today ? range.to : '',
+                })
+              }
+            >
+              <Plus />
+              Add time
+            </Button>
+            <Button variant="outline" onClick={handleExport} disabled={rows.length === 0}>
+              <Download />
+              Download CSV
+            </Button>
+          </div>
         }
       />
 
@@ -359,7 +377,7 @@ function Hours({
       ) : rows.length === 0 ? (
         <p className="text-muted-foreground">
           {hasStaff && wantStaff && people.length === 0
-            ? 'No staff yet. Add them on the people page, under Staff.'
+            ? 'No staff yet. Add them on the Staff page.'
             : 'No taps on these days.'}
         </p>
       ) : (
@@ -376,10 +394,21 @@ function Hours({
               ? ' Unpaid breaks are taken out of the hours.'
               : activities.length > 0 && ' Activity time is part of the total, not extra.'}
           </p>
-          {view === 'person' && <ByPerson rows={rows} dayProps={dayProps} />}
+          {view === 'person' && <ByPerson rows={rows} dayProps={dayProps} onAddDay={(memberId) => setAddDay({ memberId, date: '' })} />}
           {view === 'day' && days.map((day) => (
             <section key={day.date} aria-label={formatDate(day.date)}>
-              <h2 className="mb-2 text-sm font-semibold text-muted-foreground">{formatDate(day.date)}</h2>
+              <div className="mb-1 flex items-center justify-between gap-3">
+                <h2 className="text-sm font-semibold text-muted-foreground">{formatDate(day.date)}</h2>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  aria-label={`Add time on ${formatDate(day.date)}`}
+                  onClick={() => setAddDay({ memberId: '', date: day.date })}
+                >
+                  <Plus />
+                  Add time
+                </Button>
+              </div>
               <ul className="divide-y rounded-xl border bg-card">
                 {day.rows.map((row) => (
                   <DayRow key={rowKey(row)} title={displayName(row)} {...dayProps(row)} />
@@ -390,6 +419,20 @@ function Hours({
         </>
       )}
 
+      {addDay && (
+        <AddDayDialog
+          people={people}
+          start={{ ...addDay, memberId: people.some((p) => p.id === addDay.memberId) ? addDay.memberId : '' }}
+          today={today}
+          utcOffset={utcOffset}
+          branches={branches}
+          rows={rows}
+          worksShifts={worksShifts}
+          breaksOf={(p: HoursPerson) => addable({ isStaff: p.isStaff, worksShifts: worksShifts(p) }).options}
+          onClose={() => setAddDay(null)}
+          onAdded={(date) => (date < range.from || date > range.to) && setRange({ from: date, to: date })}
+        />
+      )}
       {edit && (
         <CorrectionDialog
           key={`${rowKey(edit.row)}|${edit.spec.type}|${edit.spec.title}`}
@@ -398,7 +441,7 @@ function Hours({
           timeZone={timeZone}
           utcOffset={utcOffset}
           branchId={edit.row.taps.at(-1)?.branchId ?? edit.row.cancelled?.at(-1)?.branchId ?? branches[0]?.id ?? ''}
-          activities={addable(edit.row).options}
+          activities={addable(edit.row).options.map((a) => ({ id: a.id, name: a.paid ? a.name : `${a.name} (not paid)` }))}
           onClose={() => setEdit(null)}
         />
       )}

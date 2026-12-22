@@ -21,6 +21,7 @@ import { usePersonAction } from '@/lib/hooks/use-people'
 import { apiError } from '@/lib/hooks/use-staff'
 import { useTenantSettings } from '@/lib/hooks/use-tenant-settings'
 import { usePlaceConfig } from '@/lib/place-types'
+import { manilaDay } from '@/lib/utils/manila-day'
 
 /** Adds someone. Days and payment are asked only where people pay, never of staff. Mount it only while open. */
 export function AddPersonDialog(props: {
@@ -33,7 +34,7 @@ export function AddPersonDialog(props: {
   const { data: settings } = useTenantSettings()
   const welcome = useSendWelcomeEmail()
   const action = usePersonAction<{ id: string; missed: string[] }>()
-  const { fields, set } = usePersonFields(EMPTY_PERSON)
+  const { fields, set } = usePersonFields({ ...EMPTY_PERSON, joinedDate: manilaDay() })
   const [days, setDays] = useState('30')
   const [amount, setAmount] = useState('')
   const [branchId, setBranchId] = useState(
@@ -42,6 +43,8 @@ export function AddPersonDialog(props: {
   const [photo, setPhoto] = useState<{ file: File; url: string | null } | null>(null)
 
   const pays = config.memberBilling === 'PASSES' && !props.staff
+  // They get an employee code and a start date
+  const works = props.staff || config.group === 'time-clock'
   const word = props.staff ? 'staff' : config.words.person.toLowerCase()
   const ready =
     !!fields.firstName.trim() && goodEmail(fields.email) && (!pays || (goodDays(days) && Number(amount) > 0))
@@ -56,6 +59,10 @@ export function AddPersonDialog(props: {
       phoneNumber: fields.phoneNumber.trim() || undefined,
       branchId: branchId || undefined,
       ...(props.staff ? { isStaff: true } : {}),
+      ...(works && {
+        externalMemberId: fields.externalMemberId.trim() || undefined,
+        joinedDate: fields.joinedDate || undefined,
+      }),
       ...(pays ? { days: Number(days), paymentAmount: Number(amount) } : {}),
     })
     const id = data.userId as string
@@ -63,7 +70,7 @@ export function AddPersonDialog(props: {
     // They exist now, so a problem from here on is told, not treated as a failure.
     const missed: string[] = []
     const extra = changesOf(EMPTY_PERSON, fields)
-    for (const key of ['firstName', 'lastName', 'email', 'phoneNumber']) delete extra[key]
+    for (const key of ['firstName', 'lastName', 'email', 'phoneNumber', 'externalMemberId', 'joinedDate']) delete extra[key]
     if (Object.keys(extra).length > 0) {
       await membersApi.updateMember(id, extra).catch(() => missed.push('the extra details'))
     }
@@ -113,6 +120,19 @@ export function AddPersonDialog(props: {
             <Field name="firstName" label="First name" autoFocus fields={fields} set={set} />
             <Field name="lastName" label="Last name" fields={fields} set={set} />
           </div>
+          {works && (
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Field name="joinedDate" label="Start date" type="date" fields={fields} set={set} />
+              <Field
+                name="externalMemberId"
+                label="Employee code (optional)"
+                placeholder="Made for you"
+                maxLength={30}
+                fields={fields}
+                set={set}
+              />
+            </div>
+          )}
           {pays && (
             <>
               <DaysField value={days} onChange={setDays} />
