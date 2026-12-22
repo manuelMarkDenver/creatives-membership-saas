@@ -69,8 +69,17 @@ export function DayRow({ row, title, open, onToggle, activities, ...details }: D
             {row.edited && <Badge variant="secondary">Edited</Badge>}
           </span>
           <span className="block text-sm text-muted-foreground">
-            {tapLabel('IN')} {formatTime(row.firstIn, timeZone)} · {tapLabel('OUT')} {formatTime(row.lastOut, timeZone)}
-            {row.lastOut && dateIn(timeZone, new Date(row.lastOut)) !== row.date && ' (next day)'}
+            {tapLabel('IN')} {formatTime(row.firstIn, timeZone)}
+            {row.atWork ? (
+              // They came back: their last OUT would read as if they had left.
+              row.taps.length > 1 && ` · in again since ${formatTime(row.taps[row.taps.length - 1].at, timeZone)}`
+            ) : (
+              <>
+                {' '}
+                · {tapLabel('OUT')} {formatTime(row.lastOut, timeZone)}
+                {row.lastOut && dateIn(timeZone, new Date(row.lastOut)) !== row.date && ' (next day)'}
+              </>
+            )}
           </span>
           {done.length > 0 && (
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
