@@ -86,9 +86,10 @@ export class SyncPullService {
         dailyWalkInAmountCents: b.dailyWalkInAmount * 100,
       }));
 
-    const [members, cards, payments, staff, activities, plans, frozenMemberIds, billing] = await Promise.all([
+    const [members, ownCards, testCards, payments, staff, activities, plans, frozenMemberIds, billing] = await Promise.all([
       this.members(tenantId, since, fallbackBranchId, crossBranchEnabled),
       this.cards(tenantId, branchIds, since),
+      this.testCards(tenantId, fallbackBranchId),
       this.payments(tenantId, since, fallbackBranchId),
       this.staff(tenantId, since),
       this.activities(tenantId, placeType),
@@ -105,7 +106,7 @@ export class SyncPullService {
         branches,
         staff,
         members,
-        cards,
+        cards: [...ownCards.filter((c) => !testCards.some((t) => t.uid === c.uid)), ...testCards],
         payments,
         // Switched off: no buttons, on tablets of any version. They come back when it is switched on.
         activities: placeType.features.activities ? activities.custom : [],
@@ -229,6 +230,20 @@ export class SyncPullService {
       });
     }
     return [...byUid.values()];
+  }
+
+  /** Our own test cards at this place (see TestCard): the whole list on every pull. Customers have none. */
+  private async testCards(tenantId: string, branchId: string): Promise<SyncCard[]> {
+    const rows = await this.prisma.testCard.findMany({ where: { tenantId } });
+    return rows.map((c) => ({
+      uid: c.uid,
+      tenantId,
+      branchId,
+      memberId: c.memberId,
+      status: c.type === 'MONTHLY' && !c.memberId ? 'AVAILABLE' : 'ASSIGNED',
+      type: c.type as CardType,
+      updatedAt: ms(c.updatedAt),
+    }));
   }
 
   /**

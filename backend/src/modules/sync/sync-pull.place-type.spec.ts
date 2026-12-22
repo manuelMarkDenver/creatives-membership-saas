@@ -11,6 +11,7 @@ function pullPrisma(tenant: Record<string, unknown> | null) {
     gymMemberProfile: none,
     card: none,
     inventoryCard: none,
+    testCard: { findMany: async () => [] },
     memberPayment: none,
     gymMembershipPlan: { findMany: async () => [] },
     gymMemberSubscription: none,

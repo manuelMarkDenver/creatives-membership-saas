@@ -84,6 +84,7 @@ model Tenant {
   placeHolidays                   PlaceHoliday[]
   leaveKinds                      LeaveKind[]
   leaves                          Leave[]
+  testCards                       TestCard[]
 }
 
 model Branch {
@@ -258,6 +259,7 @@ model User {
   workScheduleUses          WorkScheduleUse[]
   correctionsMade           EventCorrection[]         @relation("EventCorrectionCreatedBy")
   viewAsSessions            ViewAsSession[]
+  testCards                 TestCard[]
 }
 
 model GymUserBranch {
@@ -645,6 +647,23 @@ model Card {
   member           User?    @relation(fields: [memberId], references: [id])
 
   @@index([gymId, uid])
+}
+
+/// Our own test cards: the same real card works at each of our demo places, for a person of that place.
+/// Only prisma/set-test-cards.js adds rows. A customer's card is a Card, which has one place.
+model TestCard {
+  tenantId  String
+  uid       String
+  type      CardType @default(MONTHLY)
+  /// Who has it at this place. null on a MONTHLY card = spare.
+  memberId  String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member    User?    @relation(fields: [memberId], references: [id], onDelete: SetNull)
+
+  @@id([tenantId, uid])
+  @@index([memberId])
 }
 
 model PendingMemberAssignment {

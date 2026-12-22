@@ -574,6 +574,7 @@ export class SyncPushService {
     if (!isStr(p.cardUid)) throw new Rejection('INVALID_EVENT', 'Missing cardUid');
     const branchId = await this.assertBranch(tx, ctx, p.branchId);
     const profile = await this.memberProfile(tx, ctx, p.memberId);
+    if (await this.changeTestCard(tx, ctx, p.cardUid, profile.userId)) return;
 
     const inventory = await tx.inventoryCard.findUnique({ where: { uid: p.cardUid } });
     if (!inventory) throw new Rejection('CARD_NOT_AVAILABLE', 'Card is not in inventory');
@@ -598,8 +599,24 @@ export class SyncPushService {
     });
   }
 
+  /**
+   * One of our own test cards at this place: only this place's row changes, never the Card another
+   * place may have. Turned off (null) it is a spare again. false = not a test card here.
+   */
+  private async changeTestCard(tx: Tx, ctx: Ctx, uid: string, memberId: string | null): Promise<boolean> {
+    const key = { tenantId_uid: { tenantId: ctx.tenantId, uid } };
+    const card = await tx.testCard.findUnique({ where: key });
+    if (!card) return false;
+    if (card.type !== 'MONTHLY' || (memberId && card.memberId && card.memberId !== memberId)) {
+      throw new Rejection('CARD_NOT_AVAILABLE', 'Card is already assigned or disabled');
+    }
+    await tx.testCard.update({ where: key, data: { memberId } });
+    return true;
+  }
+
   private async cardDisabled(tx: Tx, ctx: Ctx, p: Record<string, any>) {
     if (!isStr(p.cardUid)) throw new Rejection('INVALID_EVENT', 'Missing cardUid');
+    if (await this.changeTestCard(tx, ctx, p.cardUid, null)) return;
     const branchIds = (await tx.branch.findMany({ where: { tenantId: ctx.tenantId }, select: { id: true } })).map((b) => b.id);
 
     const card = await tx.card.findUnique({ where: { uid: p.cardUid } });
