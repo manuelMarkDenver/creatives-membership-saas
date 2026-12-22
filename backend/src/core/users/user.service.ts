@@ -1,4 +1,10 @@
 import { worksShifts } from '../../modules/access/shift-days';
+import {
+  giveMissingCodes,
+  WORK_FIELDS,
+  type WorkDetails,
+  workDetailsData,
+} from '../../modules/access/employee-codes';
 import { NotificationsService } from '../notifications/notifications.service';
 import type { StorageProvider } from '../storage/storage-provider.interface';
 import {
@@ -252,6 +258,13 @@ export class UsersService {
         updateData.phoneNumber = updateData.phoneNumber.trim();
       if (updateData.notes) updateData.notes = updateData.notes.trim();
 
+      const workDetails: WorkDetails = {};
+      for (const field of WORK_FIELDS) {
+        if (updateData[field] !== undefined)
+          workDetails[field] = updateData[field];
+        delete updateData[field];
+      }
+
       // Separate gym member profile fields
       const gymProfileFields = [
         'emergencyContactName',
@@ -291,49 +304,48 @@ export class UsersService {
         }
       });
 
-      // Update user
-      const updatedUser = await this.prisma.user.update({
-        where: { id },
-        data: {
-          ...userUpdateData,
-          updatedAt: new Date(),
-        },
-        include: {
-          tenant: {
-            select: {
-              id: true,
-              name: true,
-              category: true,
-            },
-          },
-          gymMemberProfile: true,
-        },
-      });
-
-      // Update or create gym member profile if profile fields are provided
-      if (Object.keys(gymProfileUpdateData).length > 0) {
-        const existingProfile = await this.prisma.gymMemberProfile.findUnique({
-          where: { userId: id },
-        });
-
-        if (existingProfile) {
-          await this.prisma.gymMemberProfile.update({
-            where: { userId: id },
+      // Update user, and the gym member profile if profile fields are provided. All or nothing.
+      const { updatedUser, profileChanged } = await this.prisma.$transaction(
+        async (tx) => {
+          if (Object.keys(workDetails).length > 0)
+            Object.assign(
+              gymProfileUpdateData,
+              await workDetailsData(tx, id, workDetails),
+            );
+          const updatedUser = await tx.user.update({
+            where: { id },
             data: {
-              ...gymProfileUpdateData,
+              ...userUpdateData,
               updatedAt: new Date(),
             },
-          });
-        } else {
-          await this.prisma.gymMemberProfile.create({
-            data: {
-              userId: id,
-              tenantId: existingUser.tenantId || updatedUser.tenantId,
-              ...gymProfileUpdateData,
+            include: {
+              tenant: {
+                select: {
+                  id: true,
+                  name: true,
+                  category: true,
+                },
+              },
+              gymMemberProfile: true,
             },
           });
-        }
+          const profileChanged = Object.keys(gymProfileUpdateData).length > 0;
+          if (profileChanged) {
+            await tx.gymMemberProfile.upsert({
+              where: { userId: id },
+              update: { ...gymProfileUpdateData, updatedAt: new Date() },
+              create: {
+                userId: id,
+                tenantId: existingUser.tenantId || updatedUser.tenantId,
+                ...gymProfileUpdateData,
+              },
+            });
+          }
+          return { updatedUser, profileChanged };
+        },
+      );
 
+      if (profileChanged) {
         // Refetch user with updated profile to return fresh data
         const userWithUpdatedProfile = await this.prisma.user.findUnique({
           where: { id },
@@ -687,6 +699,8 @@ export class UsersService {
     tenantId: string,
     filters?: {
       role?: Role;
+      /** Only people who work here apart from the place's own (isStaff). */
+      isStaff?: boolean;
       search?: string;
       page?: number;
       limit?: number;
@@ -732,6 +746,9 @@ export class UsersService {
         }
       }
 
+      if (filters?.isStaff)
+        whereClause.gymMemberProfile = { is: { isStaff: true } };
+
       // Add search filter if provided
       if (filters?.search) {
         whereClause.OR = [
@@ -739,6 +756,18 @@ export class UsersService {
           { lastName: { contains: filters.search, mode: 'insensitive' } },
           { email: { contains: filters.search, mode: 'insensitive' } },
           { phoneNumber: { contains: filters.search, mode: 'insensitive' } },
+          // Of people who work here. A member's own number comes from an import and isn't shown.
+          {
+            gymMemberProfile: {
+              is: {
+                externalMemberId: {
+                  contains: filters.search,
+                  mode: 'insensitive',
+                },
+                ...(!worksShifts(tenant.placeType, false) && { isStaff: true }),
+              },
+            },
+          },
         ];
       }
 
@@ -884,6 +913,8 @@ export class UsersService {
         take: limit,
       });
 
+      await this.fillMissingCodes(tenantId, tenant.placeType, users);
+
       // Transform gymMemberSubscriptions to gymSubscriptions for frontend compatibility
       const fresh = await Promise.all(
         users.map((user) => this.withFreshPhoto(user)),
@@ -912,6 +943,43 @@ export class UsersService {
       );
       throw new InternalServerErrorException(
         'Failed to retrieve users. Please try again.',
+      );
+    }
+  }
+
+  /** Gives a code to whoever works here and has none yet. Never a reason to fail the list. */
+  private async fillMissingCodes(
+    tenantId: string,
+    placeType: string,
+    users: {
+      id: string;
+      role: Role | null;
+      gymMemberProfile: {
+        isStaff: boolean;
+        externalMemberId: string | null;
+      } | null;
+    }[],
+  ) {
+    const waiting = users.filter(
+      (u) =>
+        u.role === Role.CLIENT &&
+        u.gymMemberProfile &&
+        !u.gymMemberProfile.externalMemberId &&
+        worksShifts(placeType, u.gymMemberProfile.isStaff),
+    );
+    if (waiting.length === 0) return;
+    try {
+      await giveMissingCodes(this.prisma, tenantId);
+      const given = await this.prisma.gymMemberProfile.findMany({
+        where: { userId: { in: waiting.map((u) => u.id) } },
+        select: { userId: true, externalMemberId: true },
+      });
+      const codes = new Map(given.map((p) => [p.userId, p.externalMemberId]));
+      for (const u of waiting)
+        u.gymMemberProfile!.externalMemberId = codes.get(u.id) ?? null;
+    } catch (error) {
+      this.logger.error(
+        `No employee codes given at tenant ${tenantId}: ${(error as Error).message}`,
       );
     }
   }

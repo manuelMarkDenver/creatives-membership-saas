@@ -181,6 +181,7 @@ export class SyncPullService {
         avatar: p.avatar,
         photoVersion: p.photoVersion,
         isStaff: p.isStaff,
+        ...(p.flexibleHours && { flexibleHours: true as const }),
       };
     });
   }

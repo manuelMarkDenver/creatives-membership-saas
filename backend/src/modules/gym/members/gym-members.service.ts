@@ -11,6 +11,8 @@ import { NotificationsService } from '../../../core/notifications/notifications.
 import { EmailService } from '../../../core/email/email.service';
 import { EventsService } from '../../access/events.service';
 import { BillingService } from '../../billing/billing.service';
+import { holdCodes, nextCode, startDateOf, typedCode } from '../../access/employee-codes';
+import { worksShifts } from '../../access/shift-days';
 import { resolvePlaceConfig } from '../../place-types/place-types';
 import {
   NOTHING_TO_REOPEN,
@@ -107,6 +109,7 @@ export class GymMembersService {
 
       try {
         const outcome = await this.prisma.$transaction(async (tx) => {
+          await holdCodes(tx, tenantId);
           const existingProfile = await tx.gymMemberProfile.findUnique({
             where: {
               tenantId_externalMemberId: {
@@ -317,6 +320,10 @@ export class GymMembersService {
         throw new BadRequestException('Staff hours are off for this place');
       }
       const sellsPasses = config.memberBilling === 'PASSES' && !isStaff;
+      const worksHere = worksShifts(place?.placeType, isStaff);
+      const startDate = worksHere
+        ? startDateOf(data.joinedDate || undefined)
+        : new Date();
 
       // Create user, gym member profile, branch assignment, and subscription in a transaction
       const result = await this.prisma.$transaction(async (tx) => {
@@ -346,12 +353,18 @@ export class GymMembersService {
         });
 
         // 2. Create the gym member profile
+        const employeeCode = !worksHere
+          ? null
+          : data.externalMemberId?.trim?.()
+            ? await typedCode(tx, tenantId, data.externalMemberId)
+            : await nextCode(tx, tenantId);
         const gymProfile = await tx.gymMemberProfile.create({
           data: {
             userId: user.id,
             tenantId: tenantId,
             role: 'GYM_MEMBER',
             isStaff,
+            externalMemberId: employeeCode,
             status: 'ACTIVE',
             primaryBranchId: branch.id, // Set the primary branch
             accessLevel: 'SINGLE_BRANCH', // Cross-branch is opt-in (tenant add-on + per-member setting)
@@ -360,7 +373,7 @@ export class GymMembersService {
             emergencyContactPhone: data.emergencyContactPhone,
             emergencyContactRelation: data.emergencyContactRelation,
             dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
-            joinedDate: new Date(),
+            joinedDate: startDate,
           },
         });
 

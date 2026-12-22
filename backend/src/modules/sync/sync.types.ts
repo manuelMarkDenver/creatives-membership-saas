@@ -34,6 +34,8 @@ export type SyncMember = {
   photoVersion: string | null;
   /** Works here: never needs a pass. New: tablets before 0.1.33 ignore it. */
   isStaff: boolean;
+  /** No fixed hours. Only sent when true; tablets that don't know it ignore it. */
+  flexibleHours?: true;
 };
 
 /** GET /sync/photos. `data` is base64; null = nothing to show for this version. */

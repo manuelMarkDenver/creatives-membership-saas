@@ -41,6 +41,9 @@ interface CreateGymMemberDto {
   paymentAmount?: number; // Required payment amount
   branchId?: string; // Optional: specific branch assignment
   isStaff?: boolean; // Works here: taps for hours, no days or payment
+  /** People who work here: their code (the next free one without it) and start date, YYYY-MM-DD (today without it). */
+  externalMemberId?: string;
+  joinedDate?: string;
   // Legacy fields for backward compatibility
   membershipPlanId?: string;
   gymMembershipPlanId?: string;

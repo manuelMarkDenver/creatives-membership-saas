@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   Injectable,
   NotFoundException,
@@ -18,7 +19,8 @@ import {
   parseRef,
 } from './hours-corrections';
 import { HOURS_TIMEZONE, localDateOf, localDayStart } from './hours-report';
-import { Caller, visibleBranches } from './hours.service';
+import { Caller, HoursService, visibleBranches } from './hours.service';
+import { Role } from '@prisma/client';
 import { addDays } from './presence-dashboard';
 import { worksShifts } from './shift-days';
 import { assertHoursOpen } from '../pay/pay-lock';
@@ -99,6 +101,7 @@ export class HoursCorrectionsService {
     const now = new Date();
     return this.prisma.$transaction(async (tx) => {
       const assertStillOpen = await assertHoursOpen(tx, tenantId, dto.memberId, dto.date);
+      if (dto.newDay) await this.assertNoTaps(tx, tenantId, dto);
       const created: CreatedCorrection[] = [];
       for (const [i, item] of dto.items.entries()) {
         // Explicit, increasing times: corrections apply in this order (one transaction has one now()).
@@ -161,9 +164,41 @@ export class HoursCorrectionsService {
         });
         created.push(view(row, target.ref));
       }
+      if (dto.newDay) await this.assertDayStandsAlone(tx, tenantId, dto);
       await assertStillOpen();
       return created;
     });
+  }
+
+  /** The day as it is now, in every branch: also those the caller doesn't see. */
+  private async dayNow(tx: Tx, tenantId: string, dto: CreateHoursCorrectionsDto) {
+    // It only reads, so a transaction does as well.
+    const report = await new HoursService(tx as PrismaService).getHours(
+      { id: '', role: Role.OWNER, tenantId },
+      { from: dto.date, to: dto.date, memberId: dto.memberId },
+    );
+    return report.rows[0]?.taps ?? [];
+  }
+
+  private async assertNoTaps(tx: Tx, tenantId: string, dto: CreateHoursCorrectionsDto) {
+    // Two people adding the same day at once: the second waits here and then sees the first one's.
+    await tx.$queryRaw`SELECT 1 FROM "GymMemberProfile" WHERE "userId" = ${dto.memberId} FOR UPDATE`;
+    if ((await this.dayNow(tx, tenantId, dto)).length > 0)
+      throw new ConflictException(
+        'They already have hours on that day. Open the day to change them.',
+      );
+  }
+
+  /** The added taps are the whole day, in order. Else they closed or continued another shift. */
+  private async assertDayStandsAlone(tx: Tx, tenantId: string, dto: CreateHoursCorrectionsDto) {
+    const added = dto.items
+      .filter((i) => i.action === 'ADD' && i.kind === 'TAP' && i.at)
+      .map((i) => new Date(i.at as string).toISOString());
+    const now = (await this.dayNow(tx, tenantId, dto)).map((t) => t.at);
+    if (added.length === 0 || added.join() !== now.join())
+      throw new BadRequestException(
+        'These times run into the shift of the day before or after. Look at that day first: a tap out may be missing there.',
+      );
   }
 
   /** A new time: valid, on the row's day (a shift may end the next morning), and not in the future. */

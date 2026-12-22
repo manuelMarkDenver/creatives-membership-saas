@@ -95,10 +95,12 @@ export class UsersController {
     @Query('search') search?: string,
     @Query('page') page?: string,
     @Query('limit') limit?: string,
+    @Query('isStaff') isStaff?: string,
   ) {
     assertSameTenant(req.user, tenantId, 'Tenant not found');
     const filters = {
       role: role as Role,
+      isStaff: isStaff === 'true',
       search,
       page: page ? parseInt(page, 10) : undefined,
       limit: limit ? parseInt(limit, 10) : undefined,

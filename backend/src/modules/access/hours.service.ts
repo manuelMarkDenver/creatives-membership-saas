@@ -36,6 +36,8 @@ export interface HoursPerson {
   nickname: string | null;
   /** Works here, where staff hours are kept apart from the place's own people. */
   isStaff: boolean;
+  /** Their home branch: where time added for a day without taps goes. */
+  branchId: string | null;
 }
 
 /** One correction in a day's history (newest last). */
@@ -74,6 +76,11 @@ export interface HoursRow extends HoursDay {
   atWork: boolean;
   /** Their day can end the next morning (shift-days.ts). */
   worksShifts: boolean;
+  /**
+   * No fixed hours: their time counts and shows, but nothing is missing, too short or too long, whatever
+   * they tapped. An IN without an OUT is only `atWork` until it is too old, then nothing.
+   */
+  flexible: boolean;
   /** The day has corrections (made on the web). Times above already include them. */
   edited: boolean;
   corrections: HoursCorrectionView[];
@@ -174,6 +181,8 @@ export class HoursService {
       select: {
         userId: true,
         isStaff: true,
+        flexibleHours: true,
+        primaryBranchId: true,
         deletedAt: true,
         profileMetadata: true,
         user: { select: { firstName: true, lastName: true } },
@@ -182,6 +191,8 @@ export class HoursService {
     const profiles = everyone.filter((p) => !p.deletedAt);
     const staffIds = new Set(everyone.filter((p) => p.isStaff).map((p) => p.userId));
     const shifts = (id: string) => worksShifts(place?.placeType, staffIds.has(id));
+    // Kept when a place stops being a time-clock place, but only counts where people work.
+    const flexibleIds = new Set(everyone.filter((p) => p.flexibleHours && shifts(p.userId)).map((p) => p.userId));
     // Shifts past midnight need the taps around these days as well.
     const loaded =
       worksShifts(place?.placeType, false) || staffIds.size > 0
@@ -198,6 +209,7 @@ export class HoursService {
           name: `${p.user.firstName ?? ''} ${p.user.lastName ?? ''}`.trim(),
           nickname: nicknameOf(p.profileMetadata),
           isStaff: p.isStaff,
+          branchId: p.primaryBranchId ?? null,
         },
       ]),
     );
@@ -422,6 +434,7 @@ export class HoursService {
           name: `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim(),
           nickname: null,
           isStaff: staffIds.has(u.id),
+          branchId: null,
         });
       }
     }
@@ -432,13 +445,17 @@ export class HoursService {
         const person = people.get(d.memberId);
         const key = `${d.memberId}|${d.date}`;
         const history = historyByDay.get(key) ?? [];
+        const atWork = d.missingTapOut && maybeStillIn(new Date(d.taps[d.taps.length - 1].at), now, shifts(d.memberId));
+        const flexible = flexibleIds.has(d.memberId);
         return {
           ...d,
+          ...(flexible && nothingToFix(d, atWork)),
+          flexible,
           name: person?.name || 'Unknown',
           nickname: person?.nickname ?? null,
           isStaff: staffIds.has(d.memberId),
           worksShifts: shifts(d.memberId),
-          atWork: d.missingTapOut && maybeStillIn(new Date(d.taps[d.taps.length - 1].at), now, shifts(d.memberId)),
+          atWork,
           edited: history.length > 0,
           corrections: history,
           cancelled: (cancelledByDay.get(key) ?? []).sort((a, b) => a.at.localeCompare(b.at)),
@@ -466,6 +483,13 @@ export class HoursService {
     };
   }
 }
+
+/** The day of someone with flexible hours: the same time, without what would need fixing. */
+const nothingToFix = (d: HoursDay, atWork: boolean): Partial<HoursDay> => ({
+  missingTapOut: false,
+  openActivity: d.openActivity && atWork,
+  activityPeriods: d.activityPeriods.map((p) => ({ ...p, mark: null })),
+});
 
 function nicknameOf(metadata: unknown): string | null {
   if (metadata && typeof metadata === 'object' && !Array.isArray(metadata)) {

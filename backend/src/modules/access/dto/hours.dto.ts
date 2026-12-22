@@ -2,6 +2,7 @@ import {
   ArrayMaxSize,
   ArrayMinSize,
   IsArray,
+  IsBoolean,
   IsIn,
   IsISO8601,
   IsOptional,
@@ -81,6 +82,14 @@ export class CreateHoursCorrectionsDto {
   @IsString()
   @Length(1, 200, { message: 'A reason is required (at most 200 characters)' })
   reason!: string;
+
+  /**
+   * Hours for a day without any taps. Refused when the day has some by now, or when these times would
+   * become part of the shift before or after.
+   */
+  @IsOptional()
+  @IsBoolean()
+  newDay?: boolean;
 
   @IsArray()
   @ArrayMinSize(1)

@@ -5,6 +5,7 @@ import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { leaveReasonOf, localDateOf, localDayStart } from '../access/hours-report';
+import { nextCode } from '../access/employee-codes';
 import { isAtWork, worksShifts } from '../access/shift-days';
 import { createActivity, updateActivity } from '../activities/activities.service';
 import { finishPendingCard } from '../access/pending-card-tap';
@@ -388,7 +389,7 @@ export class SyncPushService {
       throw new Rejection('INVALID_EVENT', 'Malformed member');
     }
     const homeBranchId = await this.assertBranch(tx, ctx, m.homeBranchId);
-    const tenant = await tx.tenant.findUnique({ where: { id: ctx.tenantId }, select: { crossBranchAccessEnabled: true } });
+    const tenant = await tx.tenant.findUnique({ where: { id: ctx.tenantId }, select: { crossBranchAccessEnabled: true, placeType: true } });
     // Without the cross-branch add-on, members are always stored as home-branch only.
     const crossBranch = !!tenant?.crossBranchAccessEnabled;
     const scope = !crossBranch
@@ -421,6 +422,8 @@ export class SyncPushService {
           tenantId: ctx.tenantId,
           role: 'GYM_MEMBER',
           isStaff: m.isStaff === true,
+          // Made here, not on the tablet: two tablets without internet would pick the same one.
+          externalMemberId: worksShifts(tenant?.placeType, m.isStaff === true) ? await nextCode(tx, ctx.tenantId) : null,
           status: m.disabled ? 'SUSPENDED' : 'ACTIVE',
           primaryBranchId: homeBranchId,
           accessLevel: scope,
