@@ -35,10 +35,10 @@ the check runs, and never before 8 in the morning. A notice whose day has passed
 
 ## In GoHighLevel
 
-This account is shared with Zentral, and the same person can be a contact for both.
+This account is shared with our other product, and the same person can be a contact for both.
 
 - Only use tags that start with `tap1k:` and contact fields that start with `Tap1k `.
-- Never change Zentral's fields, tags or workflows.
+- Never change the other product's fields, tags or workflows.
 - Never overwrite a contact's first or last name. Use `contact.ownerName` from the event in the email.
 
 Steps:

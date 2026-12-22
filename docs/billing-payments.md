@@ -18,18 +18,18 @@ Nothing is ever charged automatically.
 
 ## Turning on PayMongo
 
-**The account is shared with Zentral.** Look, but don't change anything there that isn't Tap1k's.
+**The account is shared with our other product.** Look, but don't change anything there that isn't Tap1k's.
 
 In the PayMongo dashboard:
 
 1. **Settings, Payment Methods:** check that GCash, Maya, QR Ph and cards are on. If one is off, leave it out
    with `PAYMONGO_PAYMENT_METHODS`, or PayMongo may refuse the checkout.
 2. **Developers, API keys:** copy the secret key. **Never press Regenerate:** the old key stops at once, and
-   Zentral stops taking payments.
+   the other product stops taking payments.
 3. **Developers, Webhooks, Add endpoint:**
    - Address: `https://<the server>/api/v1/webhooks/payments/paymongo`
    - Event: only `checkout_session.payment.paid`
-   - Save, and copy the secret key of this new webhook. It is not the same as Zentral's.
+   - Save, and copy the secret key of this new webhook. It is not the same as the other product's.
    - Leave the other webhooks in the list alone.
 
 On the server:
@@ -53,7 +53,7 @@ invoice that was cancelled or already paid. It shows on top of the Places page f
 (refund it in PayMongo, or mark the invoice as paid by hand), then press Done.
 
 Payments of other products in the same account are ignored. Tap1k's checkouts carry `app: tap1k` in their
-metadata, and never a `tenantId`, which Zentral takes as its own.
+metadata, and never a `tenantId`, which the other product takes as its own.
 
 ## Another provider
 
