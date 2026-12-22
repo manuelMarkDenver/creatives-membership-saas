@@ -61,7 +61,7 @@ describe('Staff hours (e2e)', () => {
   }, 60000);
   afterAll(() => app.close());
 
-  it('staff are added without days or payment, reach the tablet marked, and count as people but not as members', async () => {
+  it('staff are added without days or payment, reach the tablet marked, and are free: neither people nor members', async () => {
     const p = await makePlace();
     await p.add({ firstName: 'Member' }).expect(400); // members still pay
     const member = (await p.add({ firstName: 'Mia', days: 30, paymentAmount: 500 }).expect(201)).body.userId;
@@ -69,10 +69,23 @@ describe('Staff hours (e2e)', () => {
     const { members } = (await p.pull()).changes;
     expect(members.find((m: any) => m.id === coach)).toMatchObject({ isStaff: true });
     expect(members.find((m: any) => m.id === member)).toMatchObject({ isStaff: false });
-    expect(await countBillablePeople(prisma, p.id)).toBe(2);
+    expect(await countBillablePeople(prisma, p.id)).toBe(1);
     expect((await memberStandings(prisma, p.id)).map((m) => m.memberId)).toEqual([member]);
     const branches = (await http().get('/api/v1/branches').set(p.web).expect(200)).body;
     expect(branches[0]._count.activeMembers).toBe(1);
+  });
+
+  it('a full place can still add and bring back staff, but not a member', async () => {
+    const p = await makePlace();
+    const { blockSize } = await prisma.tenantBilling.findUniqueOrThrow({ where: { tenantId: p.id } });
+    await prisma.tenantBilling.update({ where: { tenantId: p.id }, data: { blockSize: 1 } });
+    expect(blockSize).toBeGreaterThan(1);
+    const blocks = (await prisma.tenantBilling.findUniqueOrThrow({ where: { tenantId: p.id } })).blocks;
+    for (let i = 0; i < blocks; i++) await p.add({ firstName: `M${i}`, days: 30, paymentAmount: 1 }).expect(201);
+    await p.add({ firstName: 'Extra', days: 30, paymentAmount: 1 }).expect(409);
+    const guard = (await p.add({ firstName: 'Gus', isStaff: true }).expect(201)).body.userId;
+    await prisma.gymMemberProfile.update({ where: { userId: guard }, data: { deletedAt: new Date() } });
+    await http().post(`/api/v1/gym/members/${guard}/restore`).set(p.web).send({ reason: 'OTHER' }).expect(201);
   });
 
   it('staff are never sold a pass, on the web or on a tablet', async () => {

@@ -120,7 +120,7 @@ function PeopleCard({ billing }: { billing: BillingOverview }) {
         <p>
           {limit === null
             ? 'No limit.'
-            : `${count(billing.blocks, 'block')} of ${billing.blockSize}. Staff who tap count too. Website logins don't.`}
+            : `${count(billing.blocks, 'block')} of ${billing.blockSize}. Staff and website logins are free.`}
         </p>
         {limit !== null && billing.nextBlocks !== null && <p>Next period: {count(billing.nextBlocks, 'block')}.</p>}
       </CardContent>

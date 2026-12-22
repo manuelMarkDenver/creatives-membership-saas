@@ -298,7 +298,10 @@ export class GymMembersService {
         }
       }
 
-      await this.billingService.assertCanAddPerson(tenantId);
+      // Staff are free, so a full place can still add them.
+      if (data.isStaff !== true) {
+        await this.billingService.assertCanAddPerson(tenantId);
+      }
 
       // Places where nobody pays (home, office) have no passes, so no days or payment either.
       const place = await this.prisma.tenant.findUnique({
@@ -1563,9 +1566,11 @@ export class GymMembersService {
         throw new BadRequestException('Member is not deleted from gym');
       }
 
-      await this.billingService.assertCanAddPerson(
-        existingMember.gymMemberProfile.tenantId,
-      );
+      if (!existingMember.gymMemberProfile.isStaff) {
+        await this.billingService.assertCanAddPerson(
+          existingMember.gymMemberProfile.tenantId,
+        );
+      }
 
       // Restore the member at gym level
       const restoredGymProfile = await this.prisma.gymMemberProfile.update({

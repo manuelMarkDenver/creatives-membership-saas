@@ -400,7 +400,12 @@ export class UsersService {
 
   /** Refuses an edit that turns someone into one more counted member (restored, or made a member). */
   private async assertRoomFor(
-    user: { role: Role | null; tenantId: string | null; deletedAt: Date | null },
+    user: {
+      id: string;
+      role: Role | null;
+      tenantId: string | null;
+      deletedAt: Date | null;
+    },
     change: {
       role?: Role | null;
       tenantId?: string | null;
@@ -414,6 +419,11 @@ export class UsersService {
     const countedHere =
       user.role === Role.CLIENT && !user.deletedAt && user.tenantId === tenantId;
     if (tenantId && counts && !countedHere) {
+      const staff = await this.prisma.gymMemberProfile.findFirst({
+        where: { userId: user.id, tenantId, isStaff: true },
+        select: { id: true },
+      });
+      if (staff) return; // free
       await this.billingService.assertCanAddPerson(tenantId);
     }
   }
