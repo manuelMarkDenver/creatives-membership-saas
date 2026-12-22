@@ -40,7 +40,7 @@ const PERSON = {
   endedOn: true,
   deletedAt: true,
   primaryBranchId: true,
-  user: { select: { firstName: true, lastName: true } },
+  user: { select: { firstName: true, lastName: true, deletedAt: true } },
   tenant: { select: { placeType: true } },
 } satisfies Prisma.GymMemberProfileSelect;
 export type WorkPerson = Prisma.GymMemberProfileGetPayload<{ select: typeof PERSON }>;
@@ -66,6 +66,9 @@ export async function personFor(db: Db, tenantId: string, reach: Reach, memberId
 /** First and last day here, null = open. The same as for pay (pay-hours.ts). */
 export const employedFrom = (p: WorkPerson) => (p.joinedDate ? localDateOf(p.joinedDate) : null);
 export const employedTo = (p: WorkPerson) => p.endedOn ?? (p.deletedAt ? localDateOf(p.deletedAt) : null);
+
+/** Not deleted, and their last day isn't over. */
+export const isStillHere = (p: WorkPerson, today: string) => !p.deletedAt && !p.user.deletedAt && (!p.endedOn || p.endedOn >= today);
 
 export const personName = (p: WorkPerson) => `${p.user.firstName ?? ''} ${p.user.lastName ?? ''}`.trim() || 'Unknown';
 

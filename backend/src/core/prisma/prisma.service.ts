@@ -13,6 +13,7 @@ const HIDDEN = {
     emailVerificationToken: true,
     googleId: true,
   },
+  leaveAccess: { pinHash: true, codeHash: true },
 } as const;
 
 @Injectable()

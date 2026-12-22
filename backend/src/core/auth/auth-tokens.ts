@@ -4,6 +4,7 @@ import { getJwtSecret } from './jwt-secret';
 const ALGORITHM = 'HS256';
 const LOGIN_TYPE = 'login';
 const VIEW_AS_TYPE = 'view_as';
+const LEAVE_PAGE_TYPE = 'leave_page';
 const EMAIL_VERIFICATION_TYPE = 'email_verification';
 
 export const LOGIN_TOKEN_LIFETIME = '7d';
@@ -79,6 +80,42 @@ export function readViewAsToken(token: string): ViewAsTokenClaims | null {
     email: claims.email,
     sessionId: claims.sessionId,
   };
+}
+
+export const LEAVE_PAGE_MINUTES = 15;
+
+/** Whoever signed in on a place's leave page. Not a login: AuthGuard refuses it (another type). */
+export interface LeavePageClaims {
+  /** LeaveAccess.id, and its session at that moment. */
+  accessId: string;
+  session: string;
+  /** LeavePage.round at that moment. */
+  round: number;
+}
+
+export function signLeavePageToken(claims: LeavePageClaims): string {
+  return jwt.sign({ type: LEAVE_PAGE_TYPE, ...claims }, getJwtSecret(), {
+    algorithm: ALGORITHM,
+    expiresIn: LEAVE_PAGE_MINUTES * 60,
+  });
+}
+
+/** Throws unless the token is ours, unexpired and from the leave page. Its claims still have to be compared. */
+export function verifyLeavePageToken(token: string): LeavePageClaims {
+  const claims = jwt.verify(token, getJwtSecret(), {
+    algorithms: [ALGORITHM],
+    maxAge: LEAVE_PAGE_MINUTES * 60,
+  });
+  if (
+    typeof claims === 'string' ||
+    claims.type !== LEAVE_PAGE_TYPE ||
+    typeof claims.accessId !== 'string' ||
+    typeof claims.session !== 'string' ||
+    typeof claims.round !== 'number'
+  ) {
+    throw new jwt.JsonWebTokenError('Not a leave page token');
+  }
+  return { accessId: claims.accessId, session: claims.session, round: claims.round };
 }
 
 export function signEmailVerificationToken(email: string): string {

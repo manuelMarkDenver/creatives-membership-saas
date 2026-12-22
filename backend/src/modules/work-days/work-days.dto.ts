@@ -122,6 +122,11 @@ export class LeaveKindDto {
   @Min(0.5)
   @Max(366)
   daysPerYear: number | null;
+
+  /** On the leave page: also for up to a week afterwards. */
+  @Optional()
+  @IsBoolean()
+  askAfterwards?: boolean;
 }
 
 export class ChangeLeaveKindDto {
@@ -140,6 +145,11 @@ export class ChangeLeaveKindDto {
   @Min(0.5)
   @Max(366)
   daysPerYear?: number | null;
+
+  /** On the leave page: also for up to a week afterwards. */
+  @Optional()
+  @IsBoolean()
+  askAfterwards?: boolean;
 
   @Optional()
   @IsBoolean()

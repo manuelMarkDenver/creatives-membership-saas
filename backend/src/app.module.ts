@@ -29,6 +29,7 @@ import { PayModule } from './modules/pay/pay.module';
 import { OfficialRatesModule } from './modules/official-rates/official-rates.module';
 import { OfficialUpdatesModule } from './modules/official-updates/official-updates.module';
 import { WorkDaysModule } from './modules/work-days/work-days.module';
+import { LeaveRequestsModule } from './modules/leave-requests/leave-requests.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { PlanEndedInterceptor } from './modules/billing/plan-ended.interceptor';
 
@@ -61,6 +62,7 @@ import { PlanEndedInterceptor } from './modules/billing/plan-ended.interceptor';
     PayModule,
     OfficialRatesModule,
     WorkDaysModule,
+    LeaveRequestsModule,
     OfficialUpdatesModule,
     ViewAsModule,
   ],

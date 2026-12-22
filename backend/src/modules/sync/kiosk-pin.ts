@@ -31,6 +31,13 @@ const pbkdf2Async = (pin: string, salt: Buffer, iterations: number, length: numb
     pbkdf2(pin, salt, iterations, length, 'sha256', (err, key) => (err ? reject(err) : resolve(key))),
   );
 
+/** Non-blocking hash, for pages anyone can call. */
+export async function hashKioskPinAsync(pin: string): Promise<string> {
+  const salt = randomBytes(SALT_BYTES);
+  const hash = await pbkdf2Async(pin, salt, KIOSK_PIN_ITERATIONS, KEY_LENGTH);
+  return `pbkdf2-sha256$${KIOSK_PIN_ITERATIONS}$${salt.toString('base64')}$${hash.toString('base64')}`;
+}
+
 /** Non-blocking verify, for checking a candidate PIN against several stored hashes. */
 export async function verifyKioskPinAsync(pin: string, stored: string): Promise<boolean> {
   const [scheme, iterations, saltB64, hashB64] = stored.split('$');

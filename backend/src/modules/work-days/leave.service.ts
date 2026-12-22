@@ -8,7 +8,7 @@ import { assertHoursOpen } from '../pay/pay-lock';
 import { dayNumber } from '../pay/pay-periods';
 import { countingLists } from './holidays';
 import { datesBetween, isWorkingDay, loadPlan } from './plan';
-import { assertWholePlace, personFor, personName, reachOf } from './reach';
+import { assertWholePlace, personFor, personName, reachOf, type WorkPerson } from './reach';
 import { readDay } from './schedule-rules';
 import type { ChangeLeaveKindDto, LeaveDto, LeaveKindDto } from './work-days.dto';
 
@@ -38,8 +38,8 @@ export class LeaveService {
       if ((await tx.leaveKind.count({ where: { tenantId } })) >= MAX_KINDS)
         throw new BadRequestException(`At most ${MAX_KINDS} kinds of leave`);
       await assertNameFree(tx, tenantId, body.name);
-      const { name, paid, daysPerYear } = body;
-      return shapeKind(await tx.leaveKind.create({ data: { tenantId, name, paid, daysPerYear } }));
+      const { name, paid, daysPerYear, askAfterwards } = body;
+      return shapeKind(await tx.leaveKind.create({ data: { tenantId, name, paid, daysPerYear, askAfterwards } }));
     });
   }
 
@@ -53,11 +53,11 @@ export class LeaveService {
       if (!kind) throw new NotFoundException('Leave not found');
       const stays = body.archived === undefined ? !kind.archivedAt : !body.archived;
       if (stays) await assertNameFree(tx, tenantId, body.name ?? kind.name, id);
-      const { archived, name, paid, daysPerYear } = body;
+      const { archived, name, paid, daysPerYear, askAfterwards } = body;
       return shapeKind(
         await tx.leaveKind.update({
           where: { id },
-          data: { name, paid, daysPerYear, ...(archived !== undefined && { archivedAt: archived ? (kind.archivedAt ?? new Date()) : null }) },
+          data: { name, paid, daysPerYear, askAfterwards, ...(archived !== undefined && { archivedAt: archived ? (kind.archivedAt ?? new Date()) : null }) },
         }),
       );
     });
@@ -84,13 +84,18 @@ export class LeaveService {
 
   /** What adding it would do, before anything is saved. */
   async preview(caller: Caller, tenantId: string, body: LeaveDto) {
-    const { person, kind, share, ...asked } = await this.asked(this.prisma, caller, tenantId, body);
-    const { dates } = asked;
+    const person = await personFor(this.prisma, tenantId, await reachOf(this.prisma, caller, tenantId), body.memberId);
+    return this.previewFor(tenantId, person, body);
+  }
+
+  /** The same without a login: whoever calls this has made sure that they may see this person's leave. */
+  async previewFor(tenantId: string, person: WorkPerson, body: LeaveDto, isSelf = false) {
+    const { kind, share, dates } = await this.check(this.prisma, tenantId, person, body, isSelf);
     const years = [...new Set(dates.map((d) => Number(d.slice(0, 4))))];
     const confirmed = countingLists(await this.prisma.holidayList.findMany({ where: { status: 'CONFIRMED', year: { in: years } } }));
     const balances = await Promise.all(
       years.map(async (year) => {
-        const { used, left } = (await this.balances(this.prisma, tenantId, body.memberId, year, kind.id))[0];
+        const { used, left } = (await this.balances(this.prisma, tenantId, person.userId, year, kind.id))[0];
         const days = dates.filter((d) => d.startsWith(`${year}-`)).length * share;
         return { year, days, used: used + days, left: left === null ? null : left - days };
       }),
@@ -111,27 +116,36 @@ export class LeaveService {
 
   async add(caller: Caller, tenantId: string, body: LeaveDto) {
     const preview = await this.preview(caller, tenantId, body);
-    const { id } = await this.prisma.$transaction(async (tx) => {
-      // First the lock, then the days: a period can be locked, or a schedule changed, at the same moment
-      await assertDaysOpen(tx, tenantId, body.memberId, preview.dates);
-      const { dates, kind, share } = await this.asked(tx, caller, tenantId, body);
-      if (dates.join() !== preview.dates.join()) throw new ConflictException('Their working days just changed. Try again.');
-      try {
-        return await tx.leave.create({
-          data: {
-            tenantId, memberId: body.memberId, kindId: kind.id, paid: kind.paid, from: body.from, to: body.to, half: body.half,
-            dayCount: dates.length * share, note: body.note || null, createdById: caller.id, createdByName: await nameOf(tx, caller.id),
-            days: { create: dates.map((date) => ({ date, memberId: body.memberId, share })) },
-          },
-          select: { id: true },
-        });
-      } catch (e) {
-        if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')
-          throw new ConflictException('They are on leave on one of these days already');
-        throw e;
-      }
-    }, SLOW);
+    const { id } = await this.prisma.$transaction((tx) => this.addIn(tx, caller, tenantId, body, preview.dates), SLOW);
     return { id, days: preview.days, balances: preview.balances, warnings: preview.warnings };
+  }
+
+  /** Adds it inside a transaction, also when a request is approved. `seen`: the days it was said to take. */
+  async addIn(tx: Tx, caller: Caller, tenantId: string, body: LeaveDto, seen: string[]) {
+    // First the lock, then the days: a period can be locked, or a schedule changed, at the same moment
+    await assertDaysOpen(tx, tenantId, body.memberId, seen);
+    const person = await personFor(tx, tenantId, await reachOf(tx, caller, tenantId), body.memberId);
+    const { dates, kind, share } = await this.check(tx, tenantId, person, body);
+    if (dates.join() !== seen.join()) throw new ConflictException('Their working days just changed. Try again.');
+    try {
+      return await tx.leave.create({
+        data: {
+          tenantId, memberId: body.memberId, kindId: kind.id, paid: kind.paid, from: body.from, to: body.to, half: body.half,
+          dayCount: dates.length * share, note: body.note || null, createdById: caller.id, createdByName: await nameOf(tx, caller.id),
+          days: { create: dates.map((date) => ({ date, memberId: body.memberId, share })) },
+        },
+        select: { id: true },
+      });
+    } catch (e) {
+      if (e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002')
+        throw new ConflictException('They are on leave on one of these days already');
+      throw e;
+    }
+  }
+
+  /** Refuses when pay for one of these days is locked. */
+  assertOpen(tenantId: string, memberId: string, dates: string[]) {
+    return this.prisma.$transaction((tx) => assertDaysOpen(tx, tenantId, memberId, dates), SLOW);
   }
 
   async remove(caller: Caller, tenantId: string, id: string) {
@@ -150,29 +164,31 @@ export class LeaveService {
     return { removed: true };
   }
 
-  /** Checks what was asked and finds the working days in it. */
-  private async asked(db: Db, caller: Caller, tenantId: string, body: LeaveDto) {
-    const person = await personFor(db, tenantId, await reachOf(db, caller, tenantId), body.memberId);
+  /** Checks what was asked and finds the working days in it. `isSelf`: the answer is for the person, not about them. */
+  async check(db: Db, tenantId: string, person: WorkPerson, body: LeaveDto, isSelf = false) {
     const today = todayInManila();
     const [from, to] = [readDay(body.from, today), readDay(body.to, today, 366 + MAX_LEAVE_DAYS)];
     if (to < from) throw new BadRequestException('The last day is before the first');
     if (dayNumber(to) - dayNumber(from) >= MAX_LEAVE_DAYS) throw new BadRequestException(`At most ${MAX_LEAVE_DAYS} days at once`);
     const kind = await db.leaveKind.findFirst({ where: { id: body.kindId, tenantId, archivedAt: null } });
     if (!kind) throw new BadRequestException('Pick a kind of leave');
-    const name = personName(person);
-    if (person.flexibleHours) throw new BadRequestException(`${name} has flexible hours, so no day counts as leave`);
-    const plan = await loadPlan(db, tenantId, [body.memberId], from, to);
-    const days = datesBetween(from, to).map((date) => ({ date, day: plan.dayOf(body.memberId, date) }));
+    const { userId: memberId } = person;
+    const name = isSelf ? 'You' : personName(person);
+    const is = (one: string, you: string) => `${name} ${isSelf ? you : one}`;
+    if (person.flexibleHours) throw new BadRequestException(`${is('has', 'have')} flexible hours, so no day counts as leave`);
+    const plan = await loadPlan(db, tenantId, [memberId], from, to);
+    const days = datesBetween(from, to).map((date) => ({ date, day: plan.dayOf(memberId, date) }));
     if (!days.some(({ day }) => day.times || day.restDay))
-      throw new BadRequestException(`${name} has no work schedule on these days. Give them one first.`);
+      throw new BadRequestException(`${is('has', 'have')} no work schedule on these days. ${isSelf ? 'Ask your manager.' : 'Give them one first.'}`);
     const dates = days.filter(({ day }) => isWorkingDay(day)).map(({ date }) => date);
-    if (!dates.length) throw new BadRequestException(`${name} does not work on these days`);
-    const taken = await db.leaveDay.findFirst({ where: { memberId: body.memberId, date: { in: dates } }, orderBy: { date: 'asc' } });
-    if (taken) throw new ConflictException(`${name} is on leave on ${taken.date} already`);
-    return { person, kind, dates, share: body.half ? 0.5 : 1 };
+    if (!dates.length) throw new BadRequestException(`${is('does', 'do')} not work on these days`);
+    const taken = await db.leaveDay.findFirst({ where: { memberId, date: { in: dates } }, orderBy: { date: 'asc' } });
+    if (taken) throw new ConflictException(`${is('is', 'are')} on leave on ${taken.date} already`);
+    return { kind, dates, share: body.half ? 0.5 : 1 };
   }
 
-  private async balances(db: Db, tenantId: string, memberId: string, year: number, onlyKind?: string) {
+  /** What is used and left of each kind. */
+  async balances(db: Db, tenantId: string, memberId: string, year: number, onlyKind?: string) {
     const [kinds, days] = await Promise.all([
       db.leaveKind.findMany({ where: { tenantId, ...(onlyKind && { id: onlyKind }) }, orderBy: { createdAt: 'asc' } }),
       db.leaveDay.findMany({
@@ -225,5 +241,5 @@ async function assertNameFree(tx: Tx, tenantId: string, name: string, butId?: st
 }
 
 const shapeKind = (k: LeaveKind) => ({
-  id: k.id, name: k.name, paid: k.paid, daysPerYear: k.daysPerYear, archived: !!k.archivedAt,
+  id: k.id, name: k.name, paid: k.paid, daysPerYear: k.daysPerYear, askAfterwards: k.askAfterwards, archived: !!k.archivedAt,
 });

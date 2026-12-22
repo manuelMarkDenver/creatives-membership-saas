@@ -7,6 +7,10 @@ import { defaultFromEmail } from './email-defaults';
 
 type EmailProvider = 'sendgrid' | 'resend' | 'mailgun' | 'brevo' | 'smtp';
 
+/** For names and other text people typed. */
+export const escapeHtml = (text: string) =>
+  text.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
 @Injectable()
 export class EmailService {
   private readonly logger = new Logger(EmailService.name);
@@ -1100,6 +1104,63 @@ export class EmailService {
         error.stack,
       );
       throw error;
+    }
+  }
+
+  /**
+   * Someone asked for leave: to the place's usual recipients. Says who and which days, nothing else. Never throws and
+   * is never waited for, so the request can't fail or be late because of it. The place's own switch for these emails
+   * is checked by the caller.
+   */
+  async sendLeaveRequestAlert(
+    tenantId: string,
+    asked: { person: string; from: string; to: string },
+  ): Promise<void> {
+    try {
+      const tenant = await this.prisma.tenant.findUnique({
+        where: { id: tenantId },
+        select: {
+          name: true,
+          isDemo: true,
+          emailNotificationsEnabled: true,
+          adminEmailRecipients: true,
+          users: {
+            where: { role: 'OWNER', deletedAt: null, email: { not: null }, emailNotificationsEnabled: true },
+            orderBy: { createdAt: 'asc' },
+            select: { email: true },
+            take: 1,
+          },
+        },
+      });
+      if (!tenant?.emailNotificationsEnabled) return;
+      // The logins of demo places have made-up addresses: only write to ones somebody filled in
+      const owner = tenant.isDemo ? [] : tenant.users.map((u) => u.email!);
+      const recipients = tenant.adminEmailRecipients.length ? tenant.adminEmailRecipients : owner;
+      if (!recipients.length) return;
+
+      await this.ensureSettingsLoaded();
+      const day = (date: string) =>
+        new Intl.DateTimeFormat('en-US', {
+          timeZone: 'UTC', weekday: 'short', month: 'short', day: 'numeric', year: 'numeric',
+        }).format(new Date(`${date}T12:00:00Z`));
+      const days = asked.from === asked.to ? day(asked.from) : `${day(asked.from)} to ${day(asked.to)}`;
+      const link = `${(process.env.FRONTEND_URL ?? '').replace(/\/$/, '')}/leave-requests`;
+      const place = tenant.name.replace(/\s+/g, ' ');
+      const html = `
+      <div style="font-family: Arial, sans-serif; max-width: 480px; margin: 0 auto; color: #1f2937; line-height: 1.5;">
+        <p><strong>${escapeHtml(asked.person)}</strong> asked for leave at ${escapeHtml(place)}.</p>
+        <p>${escapeHtml(days)}</p>
+        <p style="margin: 24px 0;"><a href="${escapeHtml(link)}" style="background: #0B7D4E; color: #ffffff; padding: 12px 24px; text-decoration: none; border-radius: 8px; font-weight: 600; display: inline-block;">Open leave requests</a></p>
+        <p style="color: #6b7280; font-size: 13px;">You can switch off these emails in Schedules and leave.</p>
+      </div>`;
+      const text = `${asked.person} asked for leave at ${place}.\n${days}\n\n${link}`;
+      const fromEmail = this.settings?.fromEmail || defaultFromEmail();
+      const fromName = this.settings?.fromName || process.env.EMAIL_FROM_NAME || 'Tap1k';
+      for (const to of recipients)
+        await this.sendEmail(this.getRecipient(to), `New leave request at ${place}`, html, text, fromEmail, fromName, 'leave_request', tenantId)
+          .catch((e: Error) => this.logger.error(`Could not send a leave request email: ${e.message}`));
+    } catch (error) {
+      this.logger.error(`Could not send a leave request email: ${(error as Error).message}`);
     }
   }
 

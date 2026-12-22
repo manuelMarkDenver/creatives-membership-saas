@@ -84,6 +84,9 @@ model Tenant {
   placeHolidays                   PlaceHoliday[]
   leaveKinds                      LeaveKind[]
   leaves                          Leave[]
+  leavePage                       LeavePage?
+  leaveAccesses                   LeaveAccess[]
+  leaveRequests                   LeaveRequest[]
   testCards                       TestCard[]
 }
 
@@ -256,6 +259,8 @@ model User {
   createdActivities         Activity[]                @relation("ActivityCreatedBy")
   correctionsAbout          EventCorrection[]         @relation("EventCorrectionMember")
   leaves                    Leave[]
+  leaveAccess               LeaveAccess?
+  leaveRequests             LeaveRequest[]
   workScheduleUses          WorkScheduleUse[]
   correctionsMade           EventCorrection[]         @relation("EventCorrectionCreatedBy")
   viewAsSessions            ViewAsSession[]
@@ -1743,24 +1748,27 @@ model PlaceHoliday {
 
 /// A kind of leave a place gives, under its own name.
 model LeaveKind {
-  id          String    @id @default(uuid())
-  tenantId    String
-  name        String
-  paid        Boolean
+  id            String         @id @default(uuid())
+  tenantId      String
+  name          String
+  paid          Boolean
   /// Per calendar year, whole or half days. Null = no limit. Going over is allowed.
-  daysPerYear Float?
-  archivedAt  DateTime?
-  createdAt   DateTime  @default(now())
-  updatedAt   DateTime  @updatedAt
-  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  leaves      Leave[]
+  daysPerYear   Float?
+  /// On the leave page this kind can still be asked for some days afterwards (sick days). Names are free, so nothing else says so.
+  askAfterwards Boolean        @default(false)
+  archivedAt    DateTime?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+  tenant        Tenant         @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  leaves        Leave[]
+  requests      LeaveRequest[]
 
   @@index([tenantId])
 }
 
 /// Someone's leave. Removed ones stay, without their days, to show who took it back and when.
 model Leave {
-  id            String     @id @default(uuid())
+  id            String        @id @default(uuid())
   tenantId      String
   memberId      String
   kindId        String
@@ -1770,20 +1778,21 @@ model Leave {
   from          String
   to            String
   /// Half of each day.
-  half          Boolean    @default(false)
+  half          Boolean       @default(false)
   /// Days it took off, in whole and half days.
   dayCount      Float
   note          String?
   createdById   String?
   createdByName String?
-  createdAt     DateTime   @default(now())
+  createdAt     DateTime      @default(now())
   removedAt     DateTime?
   removedById   String?
   removedByName String?
-  tenant        Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  member        User       @relation(fields: [memberId], references: [id], onDelete: Cascade)
-  kind          LeaveKind  @relation(fields: [kindId], references: [id], onDelete: NoAction)
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member        User          @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  kind          LeaveKind     @relation(fields: [kindId], references: [id], onDelete: NoAction)
   days          LeaveDay[]
+  request       LeaveRequest?
 
   @@index([tenantId, memberId, from])
 }
@@ -1799,4 +1808,90 @@ model LeaveDay {
 
   @@id([memberId, date])
   @@index([leaveId])
+}
+
+/// A place's page where people ask for leave without a login (/leave/<token>).
+model LeavePage {
+  tenantId  String   @id
+  isOn      Boolean  @default(false)
+  /// Random and unguessable. Renewing it makes the old link and its printed QR useless.
+  token     String   @unique
+  /// Goes up when the link is renewed or the page goes off: ends every signed-in page at once.
+  round     Int      @default(0)
+  /// Email the place's usual recipients about a new request.
+  sendEmail Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+/// Someone who may use their place's leave page. No row = no access. Both hashes: modules/sync/kiosk-pin.ts.
+model LeaveAccess {
+  id            String    @id @default(uuid())
+  memberId      String    @unique
+  tenantId      String
+  /// Their own 6-digit PIN. Null until they pick one with the one-time code.
+  pinHash       String?
+  codeHash      String?
+  codeExpiresAt DateTime?
+  /// Changes with every new code or PIN: ends their signed-in pages at once.
+  session       String    @default(uuid())
+  givenById     String?
+  givenByName   String?
+  givenAt       DateTime  @default(now())
+  member        User      @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  tenant        Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+}
+
+/// Tries with an employee code on the leave page, also codes nobody has, so a stop says nothing about who works here.
+model LeaveSignInTry {
+  tenantId     String
+  /// A keyed hash of the code as typed: people type a PIN in the wrong box.
+  codeKey      String
+  tries        Int
+  /// Set with the last allowed try.
+  blockedUntil DateTime?
+  lastTryAt    DateTime
+
+  @@id([tenantId, codeKey])
+  @@index([lastTryAt])
+}
+
+enum LeaveRequestStatus {
+  WAITING
+  APPROVED
+  DECLINED
+  CANCELLED
+}
+
+/// Leave someone asked for on the leave page. Counts for nothing until it is approved and becomes a Leave.
+model LeaveRequest {
+  id            String             @id @default(uuid())
+  tenantId      String
+  memberId      String
+  kindId        String
+  /// YYYY-MM-DD
+  from          String
+  to            String
+  half          Boolean            @default(false)
+  /// Days it took when asked. What counts is found again when it is approved.
+  dayCount      Float
+  note          String?
+  status        LeaveRequestStatus @default(WAITING)
+  createdAt     DateTime           @default(now())
+  decidedAt     DateTime?
+  decidedById   String?
+  decidedByName String?
+  declineReason String?
+  /// The leave it became. If that is removed later, so says the person's page.
+  leaveId       String?            @unique
+  tenant        Tenant             @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member        User               @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  kind          LeaveKind          @relation(fields: [kindId], references: [id], onDelete: NoAction)
+  leave         Leave?             @relation(fields: [leaveId], references: [id], onDelete: SetNull)
+
+  @@index([tenantId, status, createdAt])
+  @@index([memberId, createdAt])
 }

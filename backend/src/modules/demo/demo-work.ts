@@ -11,6 +11,7 @@ import { localDateOf } from '../access/hours-report';
 import { addDays, DEFAULT_SETTING, periodOf } from '../pay/pay-periods';
 import { holidaysBetween, isDayOff as isFree, type HolidayDay } from '../work-days/holidays';
 import { DEFAULT_GRACE, FIRST_DAY, timesOn, weekdayOf, type Week, type WorkHours } from '../work-days/schedule-rules';
+import { clearDemoRequests, resetDemoRequests } from './demo-leave';
 import type { SamplePlace } from './demo-people';
 import type { WorkerPerson } from './demo-shifts';
 
@@ -62,9 +63,9 @@ const GYM: PlaceKind = {
 };
 
 const LEAVE_KINDS = [
-  { key: 'incentive', name: 'Service incentive leave', paid: true, daysPerYear: 5 },
-  { key: 'sick', name: 'Sick leave', paid: true, daysPerYear: 5 },
-  { key: 'unpaid', name: 'Unpaid leave', paid: false, daysPerYear: null },
+  { key: 'incentive', name: 'Service incentive leave', paid: true, daysPerYear: 5, askAfterwards: false },
+  { key: 'sick', name: 'Sick leave', paid: true, daysPerYear: 5, askAfterwards: true },
+  { key: 'unpaid', name: 'Unpaid leave', paid: false, daysPerYear: null, askAfterwards: false },
 ] as const;
 type LeaveKey = (typeof LEAVE_KINDS)[number]['key'];
 export interface PlannedLeave {
@@ -212,6 +213,7 @@ export async function resetDemoWork(
   const today = localDateOf(now);
   const by = { createdById: place.owner?.id ?? null, createdByName: place.owner?.name ?? 'Sample' };
 
+  await clearDemoRequests(tx, tenantId);
   await tx.leave.deleteMany({ where: { tenantId } });
   await tx.leaveKind.deleteMany({ where: { tenantId } });
   await tx.placeHoliday.deleteMany({ where: { tenantId } });
@@ -264,16 +266,29 @@ export async function resetDemoWork(
     const { id } = await tx.leaveKind.create({ data: { tenantId, ...data, createdAt: new Date(now.getTime() + i) }, select: { id: true } });
     kinds.set(key, { id, paid: data.paid });
   }
+  const upcoming: { id: string; memberId: string; kindId: string; from: string; to: string; days: number; note: string }[] = [];
   for (const l of plan.leaves) {
     const share = l.half ? 0.5 : 1;
     const asked = new Date(Math.min(now.getTime(), Date.parse(`${addDays(l.dates[0], -2)}T02:15:00Z`)));
-    await tx.leave.create({
+    const { id } = await tx.leave.create({
       data: {
         tenantId, memberId: l.memberId, kindId: kinds.get(l.kind)!.id, paid: kinds.get(l.kind)!.paid, from: l.dates[0], to: l.dates.at(-1)!,
         half: l.half, dayCount: l.dates.length * share, note: l.note, createdAt: asked, ...by,
         days: { create: l.dates.map((date) => ({ date, memberId: l.memberId, share })) },
       },
+      select: { id: true },
     });
+    if (l.dates[0] > today)
+      upcoming.push({ id, memberId: l.memberId, kindId: kinds.get(l.kind)!.id, from: l.dates[0], to: l.dates.at(-1)!, days: l.dates.length * share, note: l.note });
   }
-  return { days: plan.days, isFreeDay: (date: string) => (holidays.get(date) ?? []).some(isFree) };
+  const isFreeDay = (date: string) => (holidays.get(date) ?? []).some(isFree);
+  await resetDemoRequests(tx, {
+    tenantId, now, by, upcoming,
+    kinds: { incentive: kinds.get('incentive')!.id, sick: kinds.get('sick')!.id },
+    people: fixed.map((p, n) => {
+      const { week } = kind.schedules.find((s) => s.key === keyOf(n))!;
+      return { memberId: p.memberId, isWorkingDay: (date: string) => !!week[weekdayOf(date)] && !isFreeDay(date) };
+    }),
+  });
+  return { days: plan.days, isFreeDay };
 }

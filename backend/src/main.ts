@@ -25,6 +25,7 @@ async function bootstrap() {
       'x-tenant-id',
       'x-terminal-id-encoded',
       'x-terminal-secret-encoded',
+      'x-leave-link',
       // Auth-bypass headers are only accepted in local development.
       ...(isAuthBypassAllowed()
         ? ['x-bypass-auth', 'x-bypass-user', 'x-user-email']
