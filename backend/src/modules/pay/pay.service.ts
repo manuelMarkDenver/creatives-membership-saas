@@ -884,7 +884,15 @@ export class PayService {
       throw new ConflictException('This period is locked. Reopen it to change an amount.');
   }
 
-  // ── Rates ──
+  // ── People and rates ──
+
+  /** Who works here today. */
+  async people(tenantId: string) {
+    await this.assertOn(tenantId);
+    const today = todayInManila();
+    const { people } = await readHours(this.prisma, tenantId, { from: today, to: today });
+    return people.map(({ memberId, name, employeeCode }) => ({ memberId, name, employeeCode }));
+  }
 
   async rates(tenantId: string, memberId: string) {
     await this.assertOn(tenantId);

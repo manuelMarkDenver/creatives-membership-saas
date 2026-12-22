@@ -108,6 +108,7 @@ describe('Staff pay (e2e)', () => {
     ['post', '/lock', { from: FROM, to: TO, fingerprint: 'x' }],
     ['get', `/records/${recordId}`],
     ['post', `/records/${recordId}/reopen`, { reason: 'x' }],
+    ['get', '/people'],
     ['get', `/people/${memberId}/rates`],
     ['post', '/rates', { memberId, unit: 'HOUR', centavos: 100, startsOn: FROM }],
     ['delete', `/rates/${rateId}`],
@@ -176,7 +177,7 @@ describe('Staff pay (e2e)', () => {
         'get ': 200, 'put /settings': 200, 'get /period': 200, 'get /csv': 200, 'get /xlsx': 200, // their own place, which is empty
         'post /accept': 409, 'post /lock': 409,
         'get /records/:id': 404, 'post /records/:id/reopen': 404,
-        'get /people/:id/rates': 200, 'post /rates': 404, 'delete /rates/:id': 404,
+        'get /people': 200, 'get /people/:id/rates': 200, 'post /rates': 404, 'delete /rates/:id': 404,
         'put /amounts': 404, 'put /last-of-month': 400, // they pay monthly now
         'get /benefits': 200, 'post /benefits': 201, 'put /benefits/official': 200, // their own list
         'put /benefits/:id': 404, 'delete /benefits/:id': 404, 'put /benefits/:id/rules': 404,

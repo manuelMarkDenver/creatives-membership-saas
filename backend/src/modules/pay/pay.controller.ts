@@ -106,6 +106,12 @@ export class PayController {
     return this.pay.reopen(user.id, placeOf(user, picked), id, body.reason);
   }
 
+  /** Who can be picked for a benefit. */
+  @Get('people')
+  people(@GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.pay.people(placeOf(user, picked));
+  }
+
   @Get('people/:memberId/rates')
   rates(@Param('memberId') memberId: string, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
     return this.pay.rates(placeOf(user, picked), memberId);

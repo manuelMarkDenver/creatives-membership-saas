@@ -19,9 +19,26 @@ export function periodText({ from, to }: Period): string {
 
 /** Always with cents, so a column lines up. */
 export const money = (centavos: number) =>
-  `₱${(centavos / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
+  `${centavos < 0 ? '-' : ''}₱${(Math.abs(centavos) / 100).toLocaleString('en-PH', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
 
-export const rateText = (r: PayRate) => `${money(r.centavos)} per ${r.unit === 'HOUR' ? 'hour' : 'day'}`
+export const rateText = (r: PayRate) =>
+  `${money(r.centavos)} per ${{ HOUR: 'hour', DAY: 'day', MONTH: 'month' }[r.unit]}`
+
+/** "1,000.50" → 100050. null = not an amount of up to a million with at most 2 decimals. */
+export function toCentavos(text: string): number | null {
+  const plain = text.trim().replace(/,(?=\d{3})/g, '')
+  if (!/^\d{1,7}(\.\d{1,2})?$/.test(plain)) return null
+  const centavos = Math.round(Number(plain) * 100)
+  return centavos <= 1_000_000_00 ? centavos : null
+}
+
+/** For an input: 1000.5 → "1000.50" */
+export const toInput = (centavos: number | null) => (centavos === null ? '' : (centavos / 100).toFixed(2))
+
+/** "2026-12" → "December 2026" */
+export const monthText = (month: string) => new Intl.DateTimeFormat('en-US', { timeZone: 'UTC', month: 'long', year: 'numeric' }).format(
+  new Date(`${month}-15T12:00:00Z`),
+)
 
 export function duration(seconds: number): string {
   const minutes = Math.round(seconds / 60)

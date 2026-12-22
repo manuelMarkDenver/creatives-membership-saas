@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
-import { AlertTriangle, CalendarCog, Check, Download, Lock, LockOpen } from 'lucide-react'
+import { AlertTriangle, Check, Download, Lock, LockOpen, Printer, Settings2 } from 'lucide-react'
 import { PageHeader } from '@/components/layout/page-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -18,6 +18,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { Switch } from '@/components/ui/switch'
 import { hoursApi, HoursRow } from '@/lib/api/hours'
 import { PayLine, PayOverview, PayPeriodItem, PayPeriodView, PayRecord, Period, staffPayApi } from '@/lib/api/staff-pay'
 import { useProfile } from '@/lib/hooks/use-gym-users'
@@ -26,10 +27,11 @@ import { usePlaceConfig } from '@/lib/place-types'
 import { manilaDate } from '@/lib/utils/manila-day'
 import { cn } from '@/lib/utils'
 import { CorrectionDialog } from '../hours/corrections'
-import { LockDialog, RateDialog, ReopenDialog, ScheduleDialog, SCHEDULES } from './dialogs'
+import { LockDialog, RateDialog, ReopenDialog, SCHEDULES } from './dialogs'
 import { canUsePay } from './access'
-import { count, duration, money, periodText, shortDay, tapsText } from './format'
+import { count, duration, money, monthText, periodText, shortDay, tapsText } from './format'
 import { People } from './people'
+import { PrintView, type ToPrint } from './print'
 
 const WARN = 'rounded-xl border border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100'
 const STATUS: Record<PayPeriodItem['status'], string> = { OPEN: '', APPROVED: ' · Locked', REOPENED: ' · Reopened' }
@@ -66,9 +68,11 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
   const router = useRouter()
   const params = useSearchParams()
   const queryClient = useQueryClient()
-  const [open, setOpen] = useState<'schedule' | 'lock' | 'reopen' | null>(null)
+  const { config } = usePlaceConfig()
+  const [open, setOpen] = useState<'lock' | 'reopen' | null>(null)
+  const [printing, setPrinting] = useState<ToPrint | null>(null)
   /** Where the page opened. Kept, so locking doesn't jump to the next period. */
-  const [start, setStart] = useState(overview.suggested)
+  const [start] = useState(overview.suggested)
   const [ratePerson, setRatePerson] = useState<PayLine | null>(null)
 
   // The picked period is in the address, so it is still there after a visit to Hours. One that isn't this
@@ -90,12 +94,15 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
   })
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['staff-pay', tenantId] })
 
-  const download = async (kind: 'people' | 'days') => {
+  const download = async (kind: 'people' | 'days' | 'excel') => {
     try {
-      const url = URL.createObjectURL(await staffPayApi.csv(kind, period, recordId ?? undefined))
+      const version = recordId ?? undefined
+      const file = kind === 'excel' ? staffPayApi.xlsx(period, version) : staffPayApi.csv(kind, period, version)
+      const url = URL.createObjectURL(await file)
       const a = document.createElement('a')
       a.href = url
-      a.download = `staff-pay-${kind}-${period.from}-to-${period.to}.csv`
+      const dates = `${period.from}-to-${period.to}`
+      a.download = kind === 'excel' ? `staff-pay-${dates}.xlsx` : `staff-pay-${kind}-${dates}.csv`
       a.click()
       URL.revokeObjectURL(url)
     } catch {
@@ -111,18 +118,33 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
         title="Staff pay"
         about="Prepared from tapped hours. Please check before paying."
         action={
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild>
-              <Button variant="outline" disabled={!view?.people.length}>
-                <Download />
-                Download CSV
-              </Button>
-            </DropdownMenuTrigger>
-            <DropdownMenuContent align="end">
-              <DropdownMenuItem onClick={() => download('people')}>One row per person</DropdownMenuItem>
-              <DropdownMenuItem onClick={() => download('days')}>One row per day</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
+          <div className="flex flex-wrap gap-2">
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" disabled={!view?.people.length}>
+                  <Printer />
+                  Print
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => setPrinting('summary')}>Summary of everyone</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => setPrinting('payslips')}>All payslips, one per page</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <Button variant="outline" disabled={!view?.people.length}>
+                  <Download />
+                  Download
+                </Button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => download('excel')}>Excel file</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => download('people')}>CSV, one row per person</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => download('days')}>CSV, one row per day</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
         }
       />
 
@@ -155,9 +177,11 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
               </SelectContent>
             </Select>
           )}
-          <Button variant="outline" onClick={() => setOpen('schedule')}>
-            <CalendarCog />
-            Pay period
+          <Button variant="outline" asChild>
+            <Link href="/staff-pay/settings">
+              <Settings2 />
+              Settings
+            </Link>
           </Button>
         </div>
         <p className="text-sm text-muted-foreground">{SCHEDULES[overview.schedule]}</p>
@@ -176,15 +200,29 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
           ) : (
             <NotLocked view={view} onLock={() => setOpen('lock')} />
           )}
+          {view.notices.length > 0 && (
+            <section aria-label="To know" className={cn(WARN, 'space-y-1 p-4 text-sm')}>
+              {view.notices.map((n) => (
+                <p key={n}>{n}</p>
+              ))}
+            </section>
+          )}
+          {isOpen && view.month?.canChange && <LastOfMonth view={view} onSaved={refresh} />}
           {isOpen && <MissingTapOuts tenantId={tenantId} people={view.people} onChanged={refresh} />}
           {view.people.length === 0 ? (
-            <p className="text-muted-foreground">Nobody here yet. Add the people who work here on the people page.</p>
+            <p className="text-muted-foreground">Nobody here yet. Add the people who work here on the {config.features.staffHours ? 'Staff' : config.words.people} page.</p>
           ) : (
             <section aria-label="Pay per person" className="space-y-2">
-              <People view={view} onRate={isOpen ? setRatePerson : undefined} />
+              <People
+                view={view}
+                onRate={isOpen ? setRatePerson : undefined}
+                onSaved={isOpen ? refresh : undefined}
+                onPrint={setPrinting}
+              />
+              {view.hasFinalPay && <p className="text-sm text-muted-foreground">Net pay. {view.notIncluded}</p>}
               {view.totals.peopleWithoutRate > 0 && (
                 <p className="text-sm text-muted-foreground">
-                  Days without a rate count in the hours, not in the estimate.
+                  Days without a rate count in the hours, not in the pay.
                 </p>
               )}
               {isOpen && (
@@ -202,19 +240,9 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
         </>
       )}
 
-      {open === 'schedule' && (
-        <ScheduleDialog
-          overview={overview}
-          onSaved={(saved) => {
-            setStart(saved.suggested)
-            router.replace('/staff-pay', { scroll: false })
-            refresh()
-          }}
-          onClose={() => setOpen(null)}
-        />
-      )}
       {open === 'lock' && view && <LockDialog view={view} onDone={refresh} onClose={() => setOpen(null)} />}
       {open === 'reopen' && view && <ReopenDialog view={view} onDone={refresh} onClose={() => setOpen(null)} />}
+      {printing && view && <PrintView view={view} what={printing} onClose={() => setPrinting(null)} />}
       {ratePerson && (
         <RateDialog
           tenantId={tenantId}
@@ -225,6 +253,25 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
           onClose={() => setRatePerson(null)}
         />
       )}
+    </div>
+  )
+}
+
+/** Own dates only: the place says which period ends the month, because most benefits are taken then. */
+function LastOfMonth({ view, onSaved }: { view: PayPeriodView; onSaved: () => void }) {
+  const month = view.month!
+  const save = useMutation({
+    mutationFn: (isLastOfMonth: boolean) => staffPayApi.saveLastOfMonth({ from: view.from, to: view.to, isLastOfMonth }),
+    onError: (e) => toast.error(apiError(e, 'Could not save')),
+    onSettled: onSaved,
+  })
+  return (
+    <div className="flex items-center justify-between gap-4 rounded-xl border bg-card p-4">
+      <Label htmlFor="last-of-month" className="block min-w-0 font-normal">
+        <span className="block font-semibold">Last pay period of {monthText(month.month)}</span>
+        <span className="text-sm text-muted-foreground">Benefits that go by the month are taken in the last one.</span>
+      </Label>
+      <Switch id="last-of-month" checked={month.isLast} disabled={save.isPending} onCheckedChange={(on) => save.mutate(on)} />
     </div>
   )
 }
