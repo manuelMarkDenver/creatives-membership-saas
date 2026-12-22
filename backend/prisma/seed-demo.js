@@ -9,6 +9,9 @@
  * the last 30 days, door taps today, owner/manager/front-desk staff with tablet PINs, a terminal with a
  * pairing code, and spare cards in stock. All names are fake.
  *
+ * Then run `node prisma/seed-samples.js gym-staff`, or press "Reset demo data" on the website: that adds the
+ * second branch, staff, schedules, payroll and months of payments (src/modules/demo).
+ *
  * The owner login is kept in .secrets/demo-login.json (git-ignored) and reused on every reset, so the
  * password doesn't change between demos. Set DEMO_OWNER_PASSWORD to choose your own.
  */
@@ -207,7 +210,7 @@ async function main() {
 
   // Terminal with a 7-day pairing code.
   const terminal = await prisma.terminal.create({
-    data: { gymId: branch.id, tenantId: tenant.id, name: 'Front desk tablet', secretHash: await bcrypt.hash(crypto.randomBytes(24).toString('base64url'), 10) },
+    data: { gymId: branch.id, tenantId: tenant.id, name: 'Front desk', secretHash: await bcrypt.hash(crypto.randomBytes(24).toString('base64url'), 10) },
   });
   let code = '';
   for (let i = 0; i < 8; i += 1) code += PAIR_ALPHABET[crypto.randomInt(PAIR_ALPHABET.length)];
@@ -249,9 +252,9 @@ async function main() {
   console.log(`   Members: ${counts.active} active, ${counts.expiring} expiring this week, ${counts.expired} expired`);
   console.log(`   Walk-ins (30 days): ${walkIns}   Door taps today: ${taps}   Spare cards: 10`);
   console.log(`\n🔑 Web login: ${ownerEmail}  (password in ${loginFile})`);
-  console.log(`   Tablet PINs: owner 1111, manager 2222, front desk 3331`);
-  console.log(`📟 Tablet pairing code (7 days, one use): ${code.slice(0, 4)}-${code.slice(4)}  server: ${API_URL}`);
-  console.log(`   Walk-in card ${dailyUid}, admin card ${adminUid} (made-up numbers; assign real cards on the tablet)`);
+  console.log(`   Device PINs: owner 1111, manager 2222, front desk 3331`);
+  console.log(`📟 Device pairing code (7 days, one use): ${code.slice(0, 4)}-${code.slice(4)}  server: ${API_URL}`);
+  console.log(`   Walk-in card ${dailyUid}, admin card ${adminUid} (made-up numbers; assign real cards on the device)`);
 }
 
 main()

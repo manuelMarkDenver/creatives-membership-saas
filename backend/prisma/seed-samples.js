@@ -4,7 +4,7 @@
  *   node prisma/seed-samples.js office [--production]           "<office> (sample)": the people of .secrets/office.json
  *                                                               with made-up cards (78xxxxxxxx) and made-up pay. No logins.
  *   node prisma/seed-samples.js office --remove [--production]  takes it away again
- *   node prisma/seed-samples.js gym-staff [--production]        three people who work at the demo gym, if it has none
+ *   node prisma/seed-samples.js gym-staff [--production]        fills the demo gym: staff, second branch, payments, payroll
  *
  * Only ever touches places flagged isDemo. The real office is another place and is never read or written.
  * Names come from the private file, never from this public repo.
@@ -19,7 +19,9 @@ require('ts-node').register({
 const { PrismaService } = require('../src/core/prisma/prisma.service');
 const { OfficialRatesService } = require('../src/modules/official-rates/official-rates.service');
 const { PayBenefitsService } = require('../src/modules/pay/pay-benefits.service');
+const { PayPremiumsService } = require('../src/modules/pay/pay-premiums.service');
 const { PayService } = require('../src/modules/pay/pay.service');
+const { WorkDaysService } = require('../src/modules/work-days/work-days.service');
 const { DemoService } = require('../src/modules/demo/demo.service');
 const { ensureDefaultActivities, DEFAULT_STAFF_BREAKS } = require('../src/modules/activities/activity-defaults');
 const { ensureBilling } = require('../src/modules/billing/billing-records');
@@ -46,15 +48,18 @@ if (isLocal && PRODUCTION) stop('--production given but DIRECT_URL is local.');
 if (!['office', 'gym-staff'].includes(what) || (REMOVE && what !== 'office')) stop('Say "office" or "gym-staff".');
 
 const prisma = new PrismaService();
-const demo = new DemoService(prisma, new PayService(prisma, new PayBenefitsService(prisma, new OfficialRatesService(prisma))));
+const premiums = new PayPremiumsService(prisma, new WorkDaysService(prisma));
+const pay = new PayService(prisma, new PayBenefitsService(prisma, new OfficialRatesService(prisma)), premiums);
+const demo = new DemoService(prisma, pay, premiums);
 
 const started = new Date(Date.now() - 400 * 24 * 60 * 60 * 1000);
 const month = (pesos, more = {}) => ({ unit: 'MONTH', centavos: pesos * 100, ...more });
 const day = (pesos, more = {}) => ({ unit: 'DAY', centavos: pesos * 100, ...more });
+const hour = (pesos, more = {}) => ({ unit: 'HOUR', centavos: pesos * 100, ...more });
 // Made-up pay, by place in the file: the first two are the bosses.
 const OFFICE_PAY = [
   month(60_000, { locks: true }), month(80_000), month(28_000), month(24_000, { cashAdvanceCentavos: 500_00 }),
-  month(21_000), month(19_500), day(750, { philhealthCentavos: 206_25 }),
+  month(21_000), hour(115, { philhealthCentavos: 253_00 }), day(750, { philhealthCentavos: 206_25 }),
 ];
 
 async function addWorker(tx, tenantId, branchId, i, p) {
@@ -76,6 +81,7 @@ async function addWorker(tx, tenantId, branchId, i, p) {
 const report = async (name, tenantId) => {
   const r = await demo.reset(tenantId);
   console.log(`${name} ${PRODUCTION ? '(LIVE)' : '(local)'}: ${r.people} people, ${r.created.taps} taps and ${r.created.activityEvents} break times from ${r.from} to ${r.to}, ${r.lockedPeriods} pay periods locked.`);
+  if (r.holidaysToConfirm.length) console.log(`The holidays of ${r.holidaysToConfirm.join(' and ')} are not confirmed (super admin, Holidays), so they pay nothing here. Confirm them and reset again.`);
 };
 
 async function office() {

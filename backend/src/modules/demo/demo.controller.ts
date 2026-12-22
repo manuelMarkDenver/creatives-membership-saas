@@ -18,10 +18,9 @@ export class DemoController {
   constructor(private demo: DemoService) {}
 
   /**
-   * Wipes the place's taps, activity events, Hours corrections and pay records and makes fresh ones for
-   * its existing people and activities. Sample rates and benefits go back to how they were seeded.
-   * People, cards, staff and other settings stay as they are.
-   * 403 unless the place is a demo place.
+   * Fills the place with fresh made-up data up to now: taps, schedules, leave and payroll, and at a gym its
+   * sample members' passes, payments and walk-ins. Changes to those are lost; people added by hand, cards given
+   * out and logins stay. 403 unless the place is a demo place.
    */
   @Post(':tenantId/reset')
   @HttpCode(200)

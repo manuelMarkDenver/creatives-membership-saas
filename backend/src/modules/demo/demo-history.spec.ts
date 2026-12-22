@@ -3,8 +3,8 @@ import {
   DemoEvent,
   generateDemoHistory,
   isWeekend,
-  seededRandom,
 } from './demo-history';
+import { seededRandom } from './demo-random';
 
 // Mon 21 Dec 2026, 15:30 in Manila (07:30 UTC).
 const NOW = new Date('2026-12-21T07:30:00.000Z');
