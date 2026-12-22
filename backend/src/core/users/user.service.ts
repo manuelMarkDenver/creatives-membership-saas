@@ -950,6 +950,8 @@ export class UsersService {
               createdAt: 'desc',
             },
           },
+          // Our own test cards, only at our demo places
+          testCards: { where: { tenantId }, select: { uid: true }, take: 1 },
         },
         // id breaks ties, so no one is skipped or repeated between pages
         orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
@@ -967,6 +969,8 @@ export class UsersService {
         ...user,
         gymSubscriptions: user.gymMemberSubscriptions,
         gymMemberSubscriptions: undefined, // Remove the original field
+        testCards: undefined,
+        ...(user.testCards.length > 0 && { hasTestCard: true }),
       }));
 
       this.logger.log(

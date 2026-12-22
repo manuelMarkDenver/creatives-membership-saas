@@ -35,6 +35,7 @@ import {
   LIST_PATH,
   listHref,
   nameOf,
+  onlyTestCard,
   passOf,
   Person,
   soldName,
@@ -131,7 +132,8 @@ function OnePerson({ person }: { person: Person }) {
   const sellsPasses = config.memberBilling === 'PASSES' && !staff
   const serve = canServe(person) && !standing.deleted
   // Also from someone deleted, so their card can go to the next person
-  const canTakeBack = canServe(person) && standing.card !== 'none'
+  const testCard = onlyTestCard(person)
+  const canTakeBack = canServe(person) && standing.card !== 'none' && !testCard
   const passOver = !pass || manilaDaysUntil(pass.endDate) < 0
 
   const word = staff ? 'Staff' : config.words.person
@@ -295,12 +297,12 @@ function OnePerson({ person }: { person: Person }) {
             {standing.deleted
               ? standing.card === 'active'
                 ? "They still have a card. Take it back, or turn it off if you can't get it."
-                : 'Their card is turned off. Take it back if you get it.' : standing.card === 'active' ? 'Has a working card.' : standing.card === 'off' ? 'Card is turned off.' : 'No card yet.'}
+                : 'Their card is turned off. Take it back if you get it.' : testCard ? 'Has a working card. Change it on the device.' : standing.card === 'active' ? 'Has a working card.' : standing.card === 'off' ? 'Card is turned off.' : 'No card yet.'}
             {standing.card === 'active' && profile?.cardAssignedAt && (
               <span className="block text-sm text-muted-foreground">Given {manilaDate(profile.cardAssignedAt)}</span>
             )}
           </p>
-          {(serve || canTakeBack) && (
+          {(serve || canTakeBack) && !testCard && (
             <div className="flex flex-wrap gap-2">
               {standing.card === 'none' && main?.label !== 'Give a card' && (
                 <Button variant="outline" onClick={() => setOpen('ONBOARD')}>

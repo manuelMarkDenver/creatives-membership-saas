@@ -40,6 +40,10 @@ export function paidUntil(p: Person): string {
   return pass?.status === 'ACTIVE' && manilaDaysUntil(pass.endDate) >= 0 ? manilaDay(pass.endDate) : manilaDay()
 }
 
+/** Only a test card of ours, no card from the place's own stock: the website can't replace it or turn it off. */
+export const onlyTestCard = (p: Person) =>
+  !!p.hasTestCard && !['ACTIVE', 'DISABLED'].includes(p.gymMemberProfile?.cardStatus ?? '')
+
 export interface Standing {
   deleted: boolean
   pass: PassState
@@ -53,7 +57,7 @@ export interface Standing {
 export function standingOf(p: Person, expires: boolean): Standing {
   const profile = p.gymMemberProfile
   const card: CardState =
-    profile?.cardStatus === 'ACTIVE' ? 'active' : profile?.cardStatus === 'DISABLED' ? 'off' : 'none'
+    profile?.cardStatus === 'ACTIVE' || onlyTestCard(p) ? 'active' : profile?.cardStatus === 'DISABLED' ? 'off' : 'none'
   if (profile?.deletedAt) return { deleted: true, pass: 'none', card, text: 'Deleted', tone: 'plain' }
 
   const newest = passOf(p)
