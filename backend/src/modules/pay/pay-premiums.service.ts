@@ -94,7 +94,7 @@ export class PayPremiumsService {
     const today = todayInManila();
     for (const [key, value] of Object.entries(dto.percentages ?? {}) as [keyof Percentages, unknown][]) {
       const official = officialPercentages(today);
-      if (!official || !(key in official)) throw new BadRequestException(`There is no percentage called ${String(key).slice(0, 40)}`);
+      if (!official || !Object.hasOwn(official, key)) throw new BadRequestException(`There is no percentage called ${String(key).slice(0, 40)}`);
       if (value === null) {
         delete percentages[key];
         continue;

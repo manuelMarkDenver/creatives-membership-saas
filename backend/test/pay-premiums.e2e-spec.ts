@@ -465,7 +465,7 @@ describe('Overtime, holidays, leave and lateness in Staff pay (e2e)', () => {
         covers: { restDays: false, specialDays: null, regularHolidays: true }, changed: { by: 'Test OWNER' },
       });
       expect((await p.set({ percentages: { night: 5_00 } })).body.message).toBe('The least by law is 10%');
-      for (const body of [{ percentages: { nope: 1 } }, { percentages: { night: 'x' } }, { daysPerYear: 20 }, { rules: { night: 'yes' } }, { rules: { other: true } }])
+      for (const body of [{ percentages: { nope: 1 } }, { percentages: { toString: 1 } }, { percentages: { night: 'x' } }, { daysPerYear: 20 }, { rules: { night: 'yes' } }, { rules: { other: true } }])
         expect([body, (await p.set(body)).status]).toEqual([body, 400]);
       // One of ours says itself what the salary covers
       expect((await p.set({ daysPerYear: 313, percentages: { night: null } }).expect(200)).body).toMatchObject({ covers: null, percentages: {}, rules: { night: true } });
