@@ -67,6 +67,8 @@ export interface BillingOverview {
   periodEnd: string
   /** Last day of the current one. */
   lastDay: string
+  /** Last day everything still works when nobody pays. */
+  lastWorkingDay: string
   daysLeft: number
   invoices: BillingInvoice[]
   /** Super admins only. */
@@ -78,6 +80,15 @@ export interface BillingOverview {
     groups: { key: PriceGroupKey; label: string; prices: UnitPrices; maxBlocks: number | null }[]
     pricesAreCurrent: boolean
   }
+}
+
+/** What managers and staff may know: state and dates, no amounts. */
+export interface BillingStatus {
+  state: PeriodState
+  onTrial: boolean
+  /** null = free of charge, no end. */
+  lastDay: string | null
+  lastWorkingDay: string | null
 }
 
 export interface AddBlocksQuote {
@@ -127,6 +138,7 @@ const place = (tenantId?: string) => ({ params: tenantId ? { tenantId } : undefi
 export const billingApi = {
   get: (tenantId?: string): Promise<BillingOverview> =>
     apiClient.get('/billing', place(tenantId)).then((r) => r.data),
+  status: (): Promise<BillingStatus> => apiClient.get('/billing/status').then((r) => r.data),
   quoteAddBlocks: (add: number, tenantId?: string): Promise<AddBlocksQuote> =>
     apiClient.post('/billing/add-blocks/quote', { add }, place(tenantId)).then((r) => r.data),
   addBlocks: (add: number, tenantId?: string): Promise<InvoiceResult> =>

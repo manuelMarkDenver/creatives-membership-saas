@@ -88,7 +88,8 @@ function OverLimit({ billing }: { billing: BillingOverview }) {
     <Alert className="border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100">
       <AlertTriangle className="h-4 w-4" />
       <AlertDescription className="text-inherit">
-        You have {billing.people} {people} and your limit is {billing.limit}. Everyone can still tap.
+        You have {billing.people} {people} and your limit is {billing.limit}.
+        {billing.state !== 'ended' && ' Everyone can still tap.'}
         {billing.canAddBlocks ? ' Add a block to add new people.' : ' Contact Tap1k to add new people.'}
       </AlertDescription>
     </Alert>

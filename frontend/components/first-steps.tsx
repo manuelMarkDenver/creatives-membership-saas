@@ -13,6 +13,7 @@ import { authApi } from '@/lib/api/client'
 import { onboardingApi } from '@/lib/api/onboarding'
 import { tenantsApi } from '@/lib/api/tenants'
 import { authManager } from '@/lib/auth/auth-utils'
+import { useBillingStatus } from '@/lib/hooks/use-billing'
 import { useChangePassword } from '@/lib/hooks/use-gym-users'
 import { useTenantContext } from '@/lib/providers/tenant-context'
 import type { Branch, Tenant } from '@/types'
@@ -43,6 +44,7 @@ export function FirstSteps({ tenantId, children }: { tenantId: string; children:
     queryFn: (): Promise<Branch[]> => branchesApi.getByTenant(tenantId),
     enabled: unfinished,
   })
+  const billing = useBillingStatus(unfinished)
   const [placeDone, setPlaceDone] = useState(false)
 
   if (status.isError) {
@@ -58,7 +60,9 @@ export function FirstSteps({ tenantId, children }: { tenantId: string; children:
   }
   if (!status.data) return <p className="p-6 text-muted-foreground">Loading...</p>
   if (!unfinished) return <>{children}</>
-  if (!me || !branches) return <p className="p-6 text-muted-foreground">Loading...</p>
+  // These steps can't be saved once the plan has ended, and must not stand between the owner and Billing.
+  if (billing.data?.state === 'ended') return <>{children}</>
+  if (!me || !branches || billing.isLoading) return <p className="p-6 text-muted-foreground">Loading...</p>
 
   // Google sign-ups never saw our form, so the place still has a made-up name and no kind
   const google = me.authProvider === 'GOOGLE'

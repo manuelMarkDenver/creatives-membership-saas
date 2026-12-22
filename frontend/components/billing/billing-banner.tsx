@@ -2,19 +2,20 @@
 
 import Link from 'next/link'
 import { Clock } from 'lucide-react'
-import { useBilling } from '@/lib/hooks/use-billing'
-import type { BillingOverview } from '@/lib/api/billing'
-import { addDaysTo, formatDay } from '@/lib/utils/billing-format'
+import { useBilling, useBillingStatus } from '@/lib/hooks/use-billing'
+import { useProfile } from '@/lib/hooks/use-gym-users'
+import type { BillingOverview, BillingStatus } from '@/lib/api/billing'
+import { formatDay } from '@/lib/utils/billing-format'
 
-const GRACE_DAYS = 7
+const STOPPED = 'Taps have stopped and you can only look until it is renewed.'
 
-function messageFor(b: BillingOverview): string | null {
+function ownerMessage(b: BillingOverview): string | null {
   if (b.complimentary) return null
   const plan = b.onTrial ? 'free trial' : 'plan'
   const lastDay = formatDay(b.lastDay)
-  if (b.state === 'ended') return `Your ${plan} ended on ${lastDay}. Please renew.`
+  if (b.state === 'ended') return `Your ${plan} ended on ${lastDay}. ${STOPPED}`
   if (b.state === 'grace') {
-    return `Your ${plan} ended on ${lastDay}. Please renew by ${formatDay(addDaysTo(b.lastDay, GRACE_DAYS))}.`
+    return `Your ${plan} ended on ${lastDay}. Everything works until ${formatDay(b.lastWorkingDay)}. Please renew by then.`
   }
   if (b.state === 'warning') return `Your ${plan} ends on ${lastDay}. Renew to keep it going.`
   if (b.overLimit) {
@@ -23,12 +24,31 @@ function messageFor(b: BillingOverview): string | null {
   return null
 }
 
-/** For the owner, on every page: the plan is about to end, has ended, or is over its limit. Blocks nothing. */
+function staffMessage(b: BillingStatus): string | null {
+  if (!b.lastDay || !b.lastWorkingDay) return null
+  const ended = `This place's ${b.onTrial ? 'free trial' : 'plan'} ended on ${formatDay(b.lastDay)}.`
+  if (b.state === 'ended') return `${ended} ${STOPPED} Please tell the owner.`
+  if (b.state === 'grace') {
+    return `${ended} Everything works until ${formatDay(b.lastWorkingDay)}. Please tell the owner.`
+  }
+  return null
+}
+
+/**
+ * On every page: the plan is about to end, has ended, or is over its limit. Managers and staff only
+ * hear that it ended, and can't open Billing. The server does the stopping, not this.
+ */
 export function BillingBanner({ enabled }: { enabled: boolean }) {
-  const { data } = useBilling(undefined, enabled)
-  const message = enabled && data ? messageFor(data) : null
+  const role = useProfile().data?.role
+  const isOwner = role === 'OWNER'
+  const isStaff = role === 'MANAGER' || role === 'STAFF'
+  const { data: overview } = useBilling(undefined, enabled && isOwner)
+  const { data: status } = useBillingStatus(enabled && isStaff)
+  if (!enabled) return null
+  const message = isOwner ? overview && ownerMessage(overview) : isStaff ? status && staffMessage(status) : null
   if (!message) return null
-  const urgent = data?.state === 'grace' || data?.state === 'ended'
+  const state = isOwner ? overview?.state : status?.state
+  const urgent = state === 'grace' || state === 'ended'
   return (
     <div
       role="status"
@@ -40,10 +60,15 @@ export function BillingBanner({ enabled }: { enabled: boolean }) {
     >
       <Clock className="h-4 w-4 shrink-0" />
       <p>
-        {message}{' '}
-        <Link href="/billing" className="font-medium underline">
-          Open Billing
-        </Link>
+        {message}
+        {isOwner && (
+          <>
+            {' '}
+            <Link href="/billing" className="font-medium underline">
+              Open Billing
+            </Link>
+          </>
+        )}
       </p>
     </div>
   )
