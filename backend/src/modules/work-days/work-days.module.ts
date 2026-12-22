@@ -12,6 +12,6 @@ import { WorkDaysService } from './work-days.service';
   imports: [PrismaModule],
   controllers: [SchedulesController, HolidaysController, PlaceHolidaysController, WorkDaysController],
   providers: [SchedulesService, HolidaysService, LeaveService, WorkDaysService],
-  exports: [WorkDaysService],
+  exports: [WorkDaysService, HolidaysService],
 })
 export class WorkDaysModule {}

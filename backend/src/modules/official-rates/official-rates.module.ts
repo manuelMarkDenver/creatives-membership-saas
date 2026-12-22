@@ -10,6 +10,6 @@ import { RatePagesService } from './rate-pages.service';
   imports: [PrismaModule],
   controllers: [OfficialRatesController],
   providers: [OfficialRatesService, RatePagesService, PageReader, OfficialRatesUpkeep],
-  exports: [OfficialRatesService],
+  exports: [OfficialRatesService, RatePagesService, PageReader],
 })
 export class OfficialRatesModule {}

@@ -1622,6 +1622,36 @@ model HolidayList {
   @@index([year, status])
 }
 
+/// The weekly look at the public list of proclamations (src/modules/official-updates). One row, "lawphil".
+model HolidayWatch {
+  id           String           @id
+  triedAt      DateTime?
+  readAt       DateTime?
+  problem      RatePageProblem?
+  problemText  String?
+  /// The day the newest proclamation on the list was signed, YYYY-MM-DD: the list can run behind.
+  newestOn     String?
+  /// Special days for one city, province or region in the last reading: not for every place, so not shown.
+  localCount   Int              @default(0)
+  /// Someone looked at the list themselves.
+  lookedAt     DateTime?
+  lookedByName String?
+}
+
+/// A proclamation about nationwide holidays that was found there. News until someone looked at it.
+/// The text comes from outside: only ever shown, never used for a date or a rate.
+model HolidayProclamation {
+  /// Year and number: "2026-1427".
+  id           String    @id
+  title        String
+  /// YYYY-MM-DD
+  signedOn     String
+  link         String
+  foundAt      DateTime  @default(now())
+  lookedAt     DateTime?
+  lookedByName String?
+}
+
 /// A place's own change to the list: a day it adds, or one it leaves out.
 model PlaceHoliday {
   id            String       @id @default(uuid())

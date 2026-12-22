@@ -5,6 +5,7 @@ import * as https from 'https';
 import { BlockList, isIP, type LookupFunction } from 'net';
 import { createGunzip } from 'zlib';
 import { isRobotCheck, linesOf } from './page-text';
+import { PROGRAM, robotsAllow } from './robots';
 
 /** Why a page could not be read, in words for the super admin. Refused: only a person can look. */
 export class PageProblem extends Error {
@@ -13,6 +14,13 @@ export class PageProblem extends Error {
     readonly refused = false,
   ) {
     super(message);
+  }
+}
+
+/** There is no page at that address (404). */
+export class PageGone extends PageProblem {
+  constructor() {
+    super('The page is gone (404)');
   }
 }
 
@@ -77,7 +85,7 @@ interface Answer {
  * address the name leads to must be public, the connection goes to exactly the address that was checked
  * (a second lookup could answer something else), and every redirect is checked again from the start.
  */
-export async function readPage(text: string, reach: Reach = {}): Promise<string[]> {
+async function fetchPage(text: string, reach: Reach): Promise<Answer> {
   const limits = { ...LIMITS, ...reach.limits };
   const until = Date.now() + limits.ms;
   let url: URL;
@@ -90,7 +98,7 @@ export async function readPage(text: string, reach: Reach = {}): Promise<string[
         url = pageAddress(new URL(answer.location, url).href);
         continue;
       }
-      return understand(answer);
+      return answer;
     }
   } catch (error) {
     if (error instanceof PageProblem) throw error;
@@ -99,11 +107,50 @@ export async function readPage(text: string, reach: Reach = {}): Promise<string[
   }
 }
 
-function understand({ status, type, body }: Answer): string[] {
+/** The text of a page as lines, to compare from week to week. */
+export async function readPage(text: string, reach: Reach = {}): Promise<string[]> {
+  return understand(await fetchPage(text, reach));
+}
+
+/** The page as it is, for a reader that needs its table. Asks the site's robots.txt first. */
+export async function readHtml(text: string, reach: Reach = {}): Promise<string> {
+  const url = pageAddress(text);
+  const robots = await fetchPage(new URL('/robots.txt', url).href, reach);
+  // No such file: nothing is forbidden
+  if (![404, 410].includes(robots.status)) {
+    assertAnswered(robots.status);
+    if (!robotsAllow(robots.body.toString('utf8'), url.pathname)) throw new PageProblem('It asks programs to stay away', true);
+  }
+  const { status, type, body } = await fetchPage(text, reach);
+  assertAnswered(status);
+  if (!/text\/html|xhtml/i.test(type)) throw new PageProblem('It is not a page');
+  const html = textFrom(body);
+  if (isRobotCheck(html, linesOf(html))) throw new PageProblem('It only shows a robot check', true);
+  return html;
+}
+
+/** Of Windows-1252, the marks a text is likely to have. Node's own decoder leaves them as control codes. */
+const MARKS: Record<string, string> = { '\x85': '...', '\x91': "'", '\x92': "'", '\x93': '"', '\x94': '"', '\x96': '-', '\x97': '-' };
+
+/** Older sites still write in Windows-1252, which is almost never right UTF-8 once it has an accent. */
+export function textFrom(body: Buffer): string {
+  try {
+    return new TextDecoder('utf-8', { fatal: true }).decode(body);
+  } catch {
+    return body.toString('latin1').replace(/[\x85\x91-\x94\x96\x97]/g, (c) => MARKS[c]);
+  }
+}
+
+function assertAnswered(status: number) {
+  if (status === 200) return;
   if ([401, 403, 405, 406, 429, 451, 503].includes(status)) {
     throw new PageProblem(`It turns programs away (${status})`, true);
   }
-  if (status !== 200) throw new PageProblem(status === 404 ? 'The page is gone (404)' : `The site has a problem (${status})`);
+  throw status === 404 ? new PageGone() : new PageProblem(`The site has a problem (${status})`);
+}
+
+function understand({ status, type, body }: Answer): string[] {
+  assertAnswered(status);
   if (/application\/pdf/i.test(type)) return [`File: ${createHash('sha256').update(body).digest('hex')}`];
   if (!/text\/(html|plain)|xhtml/i.test(type)) throw new PageProblem('It is not a page or a PDF');
   const html = body.toString('utf8');
@@ -132,7 +179,7 @@ async function open(url: URL, reach: Reach, maxBytes: number, until: number): Pr
       {
         host: url.hostname, port: reach.port ?? 443, path: url.pathname + url.search, method: 'GET',
         lookup: pinned, agent: false, ca: reach.ca, rejectUnauthorized: true,
-        headers: { 'user-agent': 'OfficialRatesCheck/1.0 (automated weekly check)', accept: 'text/html,application/pdf', 'accept-encoding': 'gzip, identity' },
+        headers: { 'user-agent': `${PROGRAM}/1.0 (automated weekly check)`, accept: 'text/html,application/pdf', 'accept-encoding': 'gzip, identity' },
       },
       (response) => {
         const status = response.statusCode ?? 0;
@@ -194,5 +241,9 @@ function withTimeout<T>(work: Promise<T>, ms: number): Promise<T> {
 export class PageReader {
   read(url: string): Promise<string[]> {
     return readPage(url);
+  }
+
+  html(url: string): Promise<string> {
+    return readHtml(url);
   }
 }

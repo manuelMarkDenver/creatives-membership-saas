@@ -61,6 +61,16 @@ export function counting(confirmed: OfficialRate[]): Counting[] {
   });
 }
 
+/**
+ * What is missing, from the last covered month (null = not even this one): this month, next year (asked in
+ * December, for the whole year), or next month. Null: nothing yet.
+ */
+export function missingFrom(through: string | null, month: string): 'NOW' | 'NEXT_YEAR' | 'NEXT_MONTH' | null {
+  if (!through) return 'NOW';
+  if (month.endsWith('-12')) return through < addMonths(month, 1) ? 'NEXT_YEAR' : null;
+  return through === month ? 'NEXT_MONTH' : null;
+}
+
 /** The official rates every place uses. Only super admins change them, and only a person confirms them. */
 @Injectable()
 export class OfficialRatesService implements OnApplicationBootstrap {
@@ -176,7 +186,7 @@ export class OfficialRatesService implements OnApplicationBootstrap {
    * From here on every place uses it. `seen` is the code of the comparison that was on the screen, so nobody
    * confirms numbers that changed after they looked.
    */
-  async confirm(admin: Admin, id: string, seen: string, now = new Date()) {
+  async confirm(admin: Admin, id: string, seen: string, now = new Date(), how: Prisma.InputJsonObject = {}) {
     return this.prisma.$transaction(async (tx) => {
       const draft = await this.draft(id, tx);
       await lockBenefit(tx, draft.benefit);
@@ -199,14 +209,17 @@ export class OfficialRatesService implements OnApplicationBootstrap {
       });
       if (!count) throw NO_DRAFT();
       await record(tx, admin.id, 'OFFICIAL_RATE_CONFIRMED', {
-        rateId: id, benefit: draft.benefit, from: draft.fromMonth, through: draft.throughMonth,
+        rateId: id, benefit: draft.benefit, from: draft.fromMonth, through: draft.throughMonth, ...how,
       });
       return { confirmed: true };
     });
   }
 
-  /** Someone opened the source and nothing changed: the same numbers count for longer. */
-  async stillValid(admin: Admin, key: OfficialKey, rateId: string, through: string, now = new Date()) {
+  /**
+   * Someone opened the source and nothing changed: the same numbers count for longer. Without opening it
+   * (`onChecks`: our own look at the page found nothing new) an open question about them stays.
+   */
+  async stillValid(admin: Admin, key: OfficialKey, rateId: string, through: string, now = new Date(), onChecks = false) {
     this.assertThrough(through, now);
     return this.prisma.$transaction(async (tx) => {
       await lockBenefit(tx, BENEFIT[key]);
@@ -219,10 +232,10 @@ export class OfficialRatesService implements OnApplicationBootstrap {
       }
       await tx.officialRate.update({
         where: { id: rateId },
-        data: { throughMonth: through, checkedOn: today(now), checkedByName: await nameOf(tx, admin.id), note: null },
+        data: { throughMonth: through, checkedOn: today(now), checkedByName: await nameOf(tx, admin.id), ...(!onChecks && { note: null }) },
       });
       await record(tx, admin.id, 'OFFICIAL_RATE_STILL_VALID', {
-        rateId, benefit: BENEFIT[key], before: latest.throughMonth, through,
+        rateId, benefit: BENEFIT[key], before: latest.throughMonth, through, ...(onChecks && { onChecks }),
       });
       return { through };
     });

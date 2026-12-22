@@ -88,6 +88,10 @@ export function linesOf(html: string): string[] {
   return [...new Set(lines)].sort().slice(0, MAX_LINES);
 }
 
+/** What a piece of a page says, on one line. */
+export const wordsOf = (html: string) =>
+  decode(take(html).text).replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim();
+
 /** Lines in both, for leaving out what differs between two readings. */
 export const inBoth = (a: string[], b: string[]) => {
   const other = new Set(b);

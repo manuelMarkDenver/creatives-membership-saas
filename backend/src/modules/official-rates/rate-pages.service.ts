@@ -16,11 +16,11 @@ const FIRST_PAGES: Record<OfficialKey, string> = {
 };
 
 const DAY = 24 * 60 * 60 * 1000;
-const EVERY = 7 * DAY;
+export const EVERY = 7 * DAY;
 /** After a failure that may pass by itself. A site that turns us away is not asked more often. */
-const RETRY = DAY;
+export const RETRY = DAY;
 /** Someone looked by hand: that is good for this long when we can't read the page. */
-const BY_HAND = 30 * DAY;
+export const BY_HAND = 30 * DAY;
 const SHOWN = 12;
 
 const lines = (value: Prisma.JsonValue | null) => value as string[] | null;

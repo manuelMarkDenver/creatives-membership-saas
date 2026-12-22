@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, NotFoundException, OnApplicationBootstrap } from '@nestjs/common';
 import { Prisma, type HolidayList } from '@prisma/client';
 import { createHash } from 'crypto';
 import { PrismaService } from '../../core/prisma/prisma.service';
@@ -13,6 +13,12 @@ import type { HolidayDraftDto, PlaceHolidayDto } from './work-days.dto';
 
 const NO_DRAFT = () => new NotFoundException('This draft is no longer here');
 const json = (days: HolidayDay[]) => days as unknown as Prisma.InputJsonArray;
+
+/** One change per year at a time. */
+const lockYear = (tx: Prisma.TransactionClient, year: number) =>
+  tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`holidays-${year}`}))`;
+const isSame = (a: HolidayDay[], b: HolidayDay[]) =>
+  a.length === b.length && a.every((x) => b.some((y) => sameDay(x, y) && x.kind === y.kind));
 
 /** What a new draft starts from, when there is no confirmed list for that year yet. */
 function suggestedDays(year: number) {
@@ -32,10 +38,38 @@ function suggestedDays(year: number) {
 
 /** The holidays every place uses (super admins only), and what a place changes for itself. */
 @Injectable()
-export class HolidaysService {
+export class HolidaysService implements OnApplicationBootstrap {
   constructor(private prisma: PrismaService) {}
 
   // ---- For every place
+
+  onApplicationBootstrap() {
+    return this.draftKnownYears();
+  }
+
+  /**
+   * A year without a confirmed list gets a draft of the days we know, ready to approve. A draft someone made
+   * or changed is left alone; one that nobody touched follows the days we know.
+   */
+  async draftKnownYears(today = todayInManila()) {
+    const thisYear = Number(today.slice(0, 4));
+    for (const year of [thisYear, thisYear + 1]) {
+      const known = suggestedDays(year);
+      if (!known) continue;
+      await this.prisma.$transaction(async (tx) => {
+        await lockYear(tx, year);
+        const lists = await tx.holidayList.findMany({ where: { year } });
+        const isOurs = (l: HolidayList) => !l.createdById && Number(l.updatedAt) === Number(l.createdAt);
+        if (lists.some((l) => l.status === 'CONFIRMED' || !isOurs(l))) return;
+        if (lists.length === 1 && lists[0].issuance === known.issuance && isSame(daysOf(lists[0]), known.days)) return;
+        await tx.holidayList.deleteMany({ where: { id: { in: lists.map((l) => l.id) } } });
+        const at = new Date();
+        await tx.holidayList.create({
+          data: { year, days: json(known.days), issuance: known.issuance, source: known.source, createdAt: at, updatedAt: at },
+        });
+      });
+    }
+  }
 
   async overview(today = todayInManila()) {
     const year = Number(today.slice(0, 4));
@@ -92,10 +126,10 @@ export class HolidaysService {
   }
 
   /** `seen` is the code of the comparison that was on the screen, so nobody confirms days they didn't see. */
-  async confirm(admin: { id: string }, id: string, seen: string, now = new Date()) {
+  async confirm(admin: { id: string }, id: string, seen: string, now = new Date(), how: Prisma.InputJsonObject = {}) {
     return this.prisma.$transaction(async (tx) => {
       const { year } = await this.draft(tx, id);
-      await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`holidays-${year}`}))`;
+      await lockYear(tx, year);
       const comparison = await this.comparison(tx, await this.draft(tx, id));
       if (comparison.seen !== seen) throw new ConflictException('Something changed since you opened this. Look at the days again.');
       if (comparison.blocked) throw new BadRequestException(comparison.blocked);
@@ -103,7 +137,7 @@ export class HolidaysService {
         where: { id },
         data: { status: 'CONFIRMED', confirmedById: admin.id, confirmedByName: await nameOf(tx, admin.id), confirmedAt: now },
       });
-      await record(tx, admin.id, 'HOLIDAYS_CONFIRMED', { listId: id, year });
+      await record(tx, admin.id, 'HOLIDAYS_CONFIRMED', { listId: id, year, ...how });
       return { confirmed: true };
     });
   }
