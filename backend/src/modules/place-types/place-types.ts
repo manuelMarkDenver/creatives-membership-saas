@@ -49,6 +49,8 @@ export interface PlaceFeatures {
   activities: boolean;
   /** Staff tap in and out for their hours, apart from the place's own people. Needs `hours`. */
   staffHours: boolean;
+  /** Paid add-on: pay periods and estimated pay from the hours. Off everywhere until a super admin turns it on. */
+  staffPay: boolean;
 }
 
 /**
@@ -114,6 +116,7 @@ const PASSES: PlaceFeatures = {
   // People who pay to get in just tap in and out. A super admin can switch activities on for a place.
   activities: false,
   staffHours: true,
+  staffPay: false,
 };
 const PASSES_WALK_INS: PlaceFeatures = { ...PASSES, walkIns: true };
 const NO_MONEY: PlaceFeatures = {
@@ -125,6 +128,7 @@ const NO_MONEY: PlaceFeatures = {
   activities: true,
   // An office's own people are the staff already.
   staffHours: false,
+  staffPay: false,
 };
 /** Places with staff besides the people they are for. */
 const NO_MONEY_STAFF: PlaceFeatures = { ...NO_MONEY, staffHours: true };
@@ -424,6 +428,7 @@ export const FEATURE_KEYS = [
   'hours',
   'activities',
   'staffHours',
+  'staffPay',
 ] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
@@ -481,10 +486,10 @@ export function resolvePlaceConfig(
   const features: PlaceFeatures = { ...type.features, ...overrides };
   if (type.memberBilling === 'NONE')
     for (const k of MONEY_FEATURES) features[k] = false;
-  if (!features.hours) features.staffHours = false;
+  if (!features.hours) features.staffHours = features.staffPay = false;
   const effective: FeatureOverrides = {};
   for (const k of FEATURE_KEYS) {
-    if (k === 'staffHours' && !features.hours) continue; // off because hours are, not by its own switch
+    if ((k === 'staffHours' || k === 'staffPay') && !features.hours) continue; // off because hours are, not by its own switch
     if (features[k] !== type.features[k]) effective[k] = features[k];
   }
   return {

@@ -13,6 +13,7 @@ function row(
     firstIn: null,
     lastOut: null,
     totalSeconds: 0,
+    paidSeconds: 0,
     tapCount: 0,
     missingTapOut: false,
     taps: [],

@@ -92,6 +92,8 @@ export interface HoursDay {
   firstIn: string | null;
   lastOut: string | null;
   totalSeconds: number;
+  /** The part of totalSeconds that is paid: without the staff breaks that aren't. */
+  paidSeconds: number;
   tapCount: number;
   missingTapOut: boolean;
   taps: HoursTap[];
@@ -175,6 +177,7 @@ export function summariseDay(
     firstIn: sorted.length ? sorted[0].at.toISOString() : null,
     lastOut,
     totalSeconds: Math.round(totalMs / 1000),
+    paidSeconds: Math.round(totalMs / 1000),
     tapCount: sorted.length,
     missingTapOut: sorted.length % 2 === 1,
     taps: labelled,

@@ -72,6 +72,8 @@ export interface HoursRow {
   firstIn: string | null
   lastOut: string | null
   totalSeconds: number
+  /** Without unpaid breaks. Missing on older servers. */
+  paidSeconds?: number
   tapCount: number
   missingTapOut: boolean
   taps: HoursTap[]

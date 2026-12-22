@@ -21,6 +21,7 @@ export interface PlaceFeatures {
   hours: boolean
   activities: boolean
   staffHours: boolean
+  staffPay: boolean
 }
 export type FeatureKey = keyof PlaceFeatures
 
@@ -32,6 +33,7 @@ export const FEATURE_LABELS: Record<FeatureKey, string> = {
   hours: 'Hours page',
   activities: 'Activities on the tablet',
   staffHours: 'Staff tap for their hours',
+  staffPay: 'Staff pay (add-on)',
 }
 
 /** Turned off by the server for types with no member billing, whatever the switches say. */
@@ -78,10 +80,10 @@ export const FALLBACK_PLACE_CONFIG: PlaceConfig = {
   group: 'pay-for-access',
   words: { person: 'Member', people: 'Members', in: 'In', out: 'Out' },
   memberBilling: 'PASSES',
-  features: { plans: true, walkIns: true, revenue: true, expiry: true, hours: true, activities: true, staffHours: false },
+  features: { plans: true, walkIns: true, revenue: true, expiry: true, hours: true, activities: true, staffHours: false, staffPay: false },
   dashboard: ['business-overview', 'analytics', 'branch-overview'],
   notAvailable: [],
-  typeFeatures: { plans: true, walkIns: true, revenue: true, expiry: true, hours: true, activities: true, staffHours: false },
+  typeFeatures: { plans: true, walkIns: true, revenue: true, expiry: true, hours: true, activities: true, staffHours: false, staffPay: false },
   overrides: {},
 }
 

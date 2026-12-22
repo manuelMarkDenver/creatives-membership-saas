@@ -65,6 +65,7 @@ describe('place types registry', () => {
       hours: true,
       activities: false,
       staffHours: true,
+      staffPay: false,
     });
     expect(gym.dashboard).toEqual([
       'business-overview',
@@ -181,6 +182,7 @@ describe('resolvePlaceConfig (type + per-place feature switches)', () => {
       hours: false,
       activities: true,
       staffHours: false,
+      staffPay: false,
     });
     // The ignored money switches are not reported as overrides.
     expect(c.overrides).toEqual({ hours: false });
