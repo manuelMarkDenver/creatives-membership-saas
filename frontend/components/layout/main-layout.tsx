@@ -149,7 +149,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
       </header>
 
       <div className="lg:ml-64">
-        <BillingBanner enabled={profile.role === 'OWNER'} />
+        <BillingBanner enabled={profile.role !== 'SUPER_ADMIN'} />
       </div>
 
       {/* pb leaves room for the phone bar */}
