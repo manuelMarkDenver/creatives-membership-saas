@@ -303,7 +303,7 @@ function Activities({ tenantId }: { tenantId: string }) {
 
 /** The activity's stable code: small and grey. */
 function Code({ code }: { code: string }) {
-  return <span className="ml-1 font-mono text-xs text-muted-foreground">{code}</span>
+  return <span className="ml-1 font-mono text-xs font-normal text-muted-foreground max-sm:ml-0 max-sm:block">{code}</span>
 }
 
 function Section(props: { title: string; about: string; children: React.ReactNode }) {
