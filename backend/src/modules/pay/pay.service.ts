@@ -40,8 +40,7 @@ const PERIODS_SHOWN = 13;
 /** Keeps the highest possible pay of a period within its database column. */
 const HIGHEST_RATE: Record<PayUnit, number> = {
   HOUR: 10_000_00,
-  DAY: 100_000_00,
-};
+  DAY: 100_000_00, MONTH: 1_000_000_00 };
 
 export interface PayDayView {
   date: string;

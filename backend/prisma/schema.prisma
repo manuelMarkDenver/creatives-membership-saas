@@ -218,6 +218,8 @@ model User {
   emailVerifiedAt           DateTime?
   googleId                  String?                   @unique
   /// Front-desk PIN for the Android app's admin mode: "pbkdf2-sha256$<iterations>$<saltB64>$<hashB64>".
+  /// The owner lets this login into Staff pay. Owners always may (core/guard/pay-access.ts).
+  canManagePay              Boolean                   @default(false)
   kioskPinHash              String?
   authProvider              AuthProvider              @default(LOCAL)
   onboardingCompletedAt     DateTime?
@@ -304,6 +306,10 @@ model GymMemberProfile {
   cardAssignedAt           DateTime?
   /// Works here (cleaner, coach, guard...): taps for hours, needs no pass, isn't counted as a member.
   isStaff                  Boolean                     @default(false)
+  /// No fixed hours: taps when they like, nothing is missing or marked, pay doesn't come from hours.
+  flexibleHours            Boolean                     @default(false)
+  /// Last day they worked here, YYYY-MM-DD.
+  endedOn                  String?
   /// Shown when there is no photo: a name from src/modules/sync/avatars.ts. null = the plain one.
   avatar                   String?
   /// Changes with every new photo, null without one. Tablets keep a copy per version.
@@ -742,6 +748,8 @@ enum Role {
   MANAGER
   STAFF
   CLIENT
+  /// Hours and Staff pay, nothing else.
+  ACCOUNTANT
 }
 
 enum GymRole {
@@ -1254,6 +1262,8 @@ enum PaySchedule {
 enum PayUnit {
   HOUR
   DAY
+  /// A fixed salary for a calendar month.
+  MONTH
 }
 
 enum PayRecordStatus {
