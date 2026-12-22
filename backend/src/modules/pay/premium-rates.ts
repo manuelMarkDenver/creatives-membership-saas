@@ -10,7 +10,7 @@
  *   changed, close the old set and add a new one; never edit an old one, or days already paid change.
  *
  * How each source was read, on 2026-12-22:
- * - ORIGINAL: DOLE's own file, as the Internet Archive saved it from dole.gov.ph. DOLE's website refuses programs.
+ * - ORIGINAL: DOLE's own file, from its own website or as the Internet Archive saved it from there.
  * - LAW_TEXT: the full text of the law, rules or ruling on a law library's website, not on a government one.
  * - SECONDARY: news or a law or accounting firm telling what a document says. The document itself wasn't read.
  */
@@ -26,6 +26,13 @@ export interface Source {
 
 export const SOURCES = {
   handbook: {
+    name: "DOLE Handbook on Workers' Statutory Monetary Benefits, 2024 edition",
+    date: '2024-09-11',
+    url: 'https://nwpc.dole.gov.ph/wp-content/uploads/2024/11/Workers-Statutory-Monetary-Benefits-Handbook-2024-Edition.pdf',
+    read: 'ORIGINAL',
+  },
+  /** Only for its examples in pesos, which the 2024 edition no longer has. */
+  handbook2022: {
     name: "DOLE Handbook on Workers' Statutory Monetary Benefits, 2022 edition",
     date: '2022-02-22',
     url: 'https://web.archive.org/web/20220310070851/https://bwc.dole.gov.ph/images/Handbook/2022_02_22_Handbook_on_Workers_Statutory_Monetary_Benefits_2022_edition.pdf',
@@ -94,6 +101,10 @@ export interface Percentages {
   specialDay: number;
   /** A special day that is also the rest day: instead of the two above, not added to them. */
   specialRestDay: number;
+  /** Two special days on one day, such as a city's own on a national one. 5000 makes it 150%. */
+  twoSpecialDays: number;
+  /** The same on a rest day: 9500 makes it 195%. */
+  twoSpecialRestDay: number;
   /** A regular holiday, worked: on top of the day's pay. 10000 makes it 200%. */
   regularHoliday: number;
   /** Two regular holidays on one day, worked. 20000 makes it 300%. */
@@ -116,13 +127,14 @@ export interface PercentageRule {
  * - Overtime: Labor Code art. 87; rule I, sections 8 and 9; rule IV, section 5.
  * - Night: art. 86; rule II, sections 2 to 5: 10% of the rate of that hour, overtime and holiday extras included.
  * - Rest and special days: art. 93; rule III, section 7.
+ * - Two special days on one day: only in the handbook's table, pages 2 and 3, since the 2024 edition.
  * - Regular holidays: art. 94; rule IV, sections 3, 4 and 9. Two on one day: the handbook's table (300%, and 390%
- *   on a rest day) and its page 14 (200% without work); the Supreme Court agreed on the 200%.
+ *   on a rest day) and its page 18 (200% without work); the Supreme Court agreed on the 200%.
  * - The 2026 and 2027 advisories were only read through others. They give the same numbers as the originals.
  */
 export const PERCENTAGE_RULES: PercentageRule[] = [
   {
-    from: '2022-01-01',
+    from: '2025-01-01',
     through: '2027-12-31',
     checkedOn: '2026-12-22',
     percentages: {
@@ -132,6 +144,8 @@ export const PERCENTAGE_RULES: PercentageRule[] = [
       restDay: 30_00,
       specialDay: 30_00,
       specialRestDay: 50_00,
+      twoSpecialDays: 50_00,
+      twoSpecialRestDay: 95_00,
       regularHoliday: 100_00,
       twoRegularHolidays: 200_00,
       regularHolidayRestDay: 30_00,
@@ -144,6 +158,8 @@ export const PERCENTAGE_RULES: PercentageRule[] = [
       restDay: ['handbook', 'laborCode', 'omnibus'],
       specialDay: ['handbook', 'advisory2023', 'laborCode', 'omnibus', 'advisory2026', 'advisory2027'],
       specialRestDay: ['handbook', 'advisory2023', 'laborCode', 'omnibus', 'advisory2026', 'advisory2027'],
+      twoSpecialDays: ['handbook'],
+      twoSpecialRestDay: ['handbook'],
       regularHoliday: ['handbook', 'advisory2023', 'laborCode', 'omnibus', 'advisory2026', 'advisory2027'],
       twoRegularHolidays: ['handbook'],
       regularHolidayRestDay: ['handbook', 'advisory2023', 'omnibus', 'advisory2026', 'advisory2027'],
@@ -187,17 +203,17 @@ export interface SalaryCovers {
 }
 
 /**
- * Working days per year, to get a day's pay from a monthly salary: salary x 12 / days. From the handbook, pages 6
- * and 7. The law sets none for people paid above the minimum: it is what the place and its people agreed, and it
+ * Working days per year, to get a day's pay from a monthly salary: salary x 12 / days. From the handbook, pages 9
+ * to 11, which calls them suggestions. The law sets none for people paid above the minimum: it is what the place and its people agreed, and it
  * must be the same for everything (Trans-Asia v. NLRC, G.R. No. 118289,
  * December 13, 1999: https://lawphil.net/judjuris/juri1999/dec1999/gr_118289_1999.html).
  * - 365 = every day of the year is paid.
  * - 313 = 365 less 52 rest days. 261 = 365 less 104.
- * - 307 and 255 = the same, less 6 special days that aren't paid either.
- * - 394.4 = someone who works every single day, with the extras for that already in it. Older lists have 393.5 and
- *   other numbers near it: it moves with the number of holidays. Extras can't be worked out from it.
- * The 313 and 261 of the handbook count 12 regular holidays and 6 special days. 2026 and 2027 have 8 special days,
- * which takes 2 ordinary days away and leaves the total the same.
+ * - 305 and 253 = the same, less 8 special days that aren't paid either.
+ * - 395 = someone who works every single day, with the extras for that already in it. Extras can't be worked out
+ *   from it, so it isn't on the list.
+ * They count 12 regular holidays and 8 special days, as 2026 and 2027 have. With 6 special days, in the 2022 edition,
+ * the last three were 307, 255 and 394.4, and older lists have 393.5: 313, 261 and 365 don't change with that.
  */
 export const WORKING_DAYS_PER_YEAR: { days: number; meaning: string; covers: SalaryCovers }[] = [
   {
@@ -216,12 +232,12 @@ export const WORKING_DAYS_PER_YEAR: { days: number; meaning: string; covers: Sal
     covers: { restDays: true, specialDays: true, regularHolidays: true },
   },
   {
-    days: 255,
+    days: 253,
     meaning: 'As 261, but special days without work are not paid',
     covers: { restDays: false, specialDays: false, regularHolidays: true },
   },
   {
-    days: 307,
+    days: 305,
     meaning: 'As 313, but special days without work are not paid',
     covers: { restDays: false, specialDays: false, regularHolidays: true },
   },

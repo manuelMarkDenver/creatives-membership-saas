@@ -36,6 +36,9 @@ import {
  * - Late and left early never take more than the hours missing from the schedule. Overtime that is paid doesn't
  *   make up for them (Labor Code art. 88); time that isn't paid as overtime does.
  *
+ * - Someone who worked that day, but at no time during their schedule: only the time past 8 hours can be overtime,
+ *   and being late isn't taken off by itself. It asks, because the schedule or the hours are probably wrong.
+ *
  * Rounding: every line once, `rounded`, the same way as `roundedShare`. Before that everything is exact.
  *
  * What the law or the facts leave open is a line without an amount and with the reason: someone types it.
@@ -149,7 +152,7 @@ export interface PremiumLine {
 export interface Premiums {
   lines: PremiumLine[];
   /** Time that can be overtime, whether it is ticked or not. */
-  possibleOvertime: { date: string; minutes: number; counted: boolean }[];
+  possibleOvertime: { date: string; minutes: number; seconds: number; counted: boolean }[];
   /** What was decided without an amount, such as a holiday that isn't paid. */
   notes: string[];
 }
@@ -276,13 +279,16 @@ function dayRate(day: PremiumDay, rules: PremiumRules, p: Percentages): DayRate 
       name: `${namesOf(regulars)}, ${regulars.length > 1 ? 'regular holidays' : 'a regular holiday'}${onRest}`,
     };
   }
-  if (specials.length && rules.specialDay)
+  if (specials.length && rules.specialDay) {
+    // Never less than one of them alone, when a place raised only that one
+    const one = Math.max(p.specialDay, rest ? Math.max(p.specialRestDay, p.restDay) : 0);
+    const two = rest ? Math.max(p.twoSpecialRestDay, p.twoSpecialDays) : p.twoSpecialDays;
     return {
       kind: 'SPECIAL_DAY',
-      // Never less than either of the two alone, when a place raised only one of them
-      rate: plus(rest ? Math.max(p.specialRestDay, p.specialDay, p.restDay) : p.specialDay),
-      name: `${namesOf(specials)}, a special day${onRest}`,
+      rate: plus(specials.length > 1 ? Math.max(two, one) : one),
+      name: `${namesOf(specials)}, ${specials.length > 1 ? 'two special days' : 'a special day'}${onRest}`,
     };
+  }
   if (rest) return { kind: 'REST_DAY', rate: plus(p.restDay), name: 'a rest day' };
   const isOff = day.restDay || regulars.length || specials.length;
   return { kind: null, rate: ONE, name: isOff ? 'a day that counts as an ordinary one here' : 'an ordinary day' };
@@ -425,11 +431,19 @@ class Calculation {
   // ---- time worked ----
 
   private overtimeOf(shift: Shift): number {
-    const end = this.days.get(shift.date)?.schedule?.endsAt;
-    const endsAt = end ? secondOf(end) : Infinity;
+    const schedule = this.days.get(shift.date)?.schedule;
+    const endsAt = schedule && !this.isOutside(shift) ? secondOf(schedule.endsAt) : Infinity;
     const past = shift.parts.reduce((n, p) => n + Math.max(0, p.to - Math.max(p.from, endsAt)), 0);
     const seconds = Math.max(past, shift.seconds - EIGHT_HOURS);
     return seconds < MINUTE ? 0 : seconds;
+  }
+
+  /** They have a schedule that day and worked at no time during it. */
+  private isOutside(shift: Shift): boolean {
+    const schedule = this.days.get(shift.date)?.schedule;
+    if (!schedule) return false;
+    const [from, to] = [secondOf(schedule.startsAt), secondOf(schedule.endsAt)];
+    return shift.parts.every((p) => p.to <= from || p.from >= to);
   }
 
   private counts(shift: Shift) {
@@ -443,7 +457,7 @@ class Calculation {
     const possible = this.overtimeOf(shift);
     const counted = possible > 0 && this.counts(shift);
     if (rules.overtime && possible)
-      this.result.possibleOvertime.push({ date, minutes: Math.round(possible / MINUTE), counted });
+      this.result.possibleOvertime.push({ date, minutes: Math.round(possible / MINUTE), seconds: possible, counted });
     if (!counted && !rules.night && !rules.restDay && !rules.specialDay && !rules.regularHoliday) return;
 
     const pay = this.payOn(date);
@@ -483,6 +497,10 @@ class Calculation {
     if (day && regularsOn(day).length > 2 && rules.regularHoliday)
       return kinds({ kind: 'REGULAR_HOLIDAY', rate: ONE, name: '' }).forEach((k) =>
         ask(k, 'Three regular holidays on one day: no rule says what that pays'),
+      );
+    if (day && specialsOn(day).length > 2 && rules.specialDay && !(regularsOn(day).length && rules.regularHoliday))
+      return kinds({ kind: 'SPECIAL_DAY', rate: ONE, name: '' }).forEach((k) =>
+        ask(k, 'Three special days on one day: no rule says what that pays'),
       );
     if (!p) {
       const type = day ? dayRate(day, rules, PERCENTAGE_RULES[0].percentages) : null;
@@ -632,9 +650,9 @@ class Calculation {
   private leave(day: PremiumDay) {
     const { date, leave } = day;
     if (!this.input.rules.paidLeave || !leave?.paid || day.restDay || regularsOn(day).length) return;
+    if (rateOn(this.input.rates, date)?.unit === 'MONTH') return; // in the salary
     const pay = this.payOn(date);
     if (typeof pay === 'string') return this.ask('PAID_LEAVE', date, pay);
-    if (pay.unit === 'MONTH') return; // in the salary
     const shift = this.shifts.find((s) => s.date === date);
     if (pay.unit === 'DAY' && (shift || day.missingTapOut)) return; // the day worked is paid whole
     const length = this.dayOffLength(date, pay.unit);
@@ -685,6 +703,8 @@ class Calculation {
     if (day.missingTapOut)
       return this.ask('LATE', date, 'Late, but a tap out is missing, so whether the time was made up is not known');
     if (!shift) return;
+    if (this.isOutside(shift))
+      return this.ask('LATE', date, 'Worked that day, but not during their schedule. Check the hours and the schedule, and type what to take off, or 0');
     const overtime = this.counts(shift) ? this.overtimeOf(shift) : 0;
     const missing = length * (1 - (leave?.share ?? 0)) - (shift.seconds - overtime);
     const seconds = Math.min(marked, Math.max(0, missing));

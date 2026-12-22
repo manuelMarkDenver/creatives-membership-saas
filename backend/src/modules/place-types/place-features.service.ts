@@ -75,11 +75,12 @@ export class PlaceFeaturesService {
         /** What switching it now does to things the place already has; null: nothing to ask. */
         confirm: confirm[key] ?? null,
       })),
-      addOns: ADD_ONS.map(({ key, name, about, monthlyPrice, freeForNow }) => ({
+      addOns: ADD_ONS.map(({ key, name, about, monthlyPrice, priceFor, freeForNow }) => ({
         key,
         name,
         about,
         monthlyPrice,
+        priceFor,
         freeForNow,
         on: this.hasAddOn(place, config, key),
         blocked: this.blocked(config, key),

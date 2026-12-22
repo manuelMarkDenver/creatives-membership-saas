@@ -149,7 +149,7 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
       />
 
       <p className="flex flex-wrap items-center gap-2 text-sm text-muted-foreground">
-        <span>Add-on, {money(overview.price.centavosPerMonth).replace('.00', '')} a month per place</span>
+        <span>Add-on, {money(overview.price.centavosPerMonth).replace('.00', '')} a month {overview.price.for}</span>
         {overview.price.free && <Badge variant="secondary">Free for now</Badge>}
       </p>
 
