@@ -115,6 +115,9 @@ export class TenantsService {
             phoneNumber: data.ownerPhoneNumber,
             password: hashedPassword,
             role: Role.OWNER,
+            // No link is emailed: the super admin hands over the password, so it has to work.
+            emailVerified: true,
+            emailVerifiedAt: new Date(),
           },
         });
 
@@ -143,9 +146,6 @@ export class TenantsService {
 
         this.logger.log(
           `Created complete tenant setup: ${tenant.name} (${tenant.id}) with owner ${owner.email}`,
-        );
-        this.logger.log(
-          `Temporary password for ${owner.email}: ${tempPassword}`,
         );
 
         // Return tenant with all created relationships plus temporary password
@@ -660,14 +660,16 @@ export class TenantsService {
       // Update owner's password
       await this.prisma.user.update({
         where: { id: owner.id },
-        data: { password: hashedPassword },
+        // The super admin hands this over, so it works even if the emailed link was never opened.
+        data: {
+          password: hashedPassword,
+          emailVerified: true,
+          emailVerifiedAt: owner.emailVerifiedAt ?? new Date(),
+        },
       });
 
       this.logger.log(
         `Reset password for tenant owner: ${owner.email} (Tenant: ${existingTenant.name})`,
-      );
-      this.logger.log(
-        `New temporary password for ${owner.email}: ${tempPassword}`,
       );
 
       return {

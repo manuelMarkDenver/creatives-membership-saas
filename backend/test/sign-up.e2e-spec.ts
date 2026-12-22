@@ -3,8 +3,9 @@
  * to change only until those steps are done. Runs against a real Postgres: set DIRECT_URL to a
  * throwaway database with migrations applied.
  */
-import { INestApplication, ValidationPipe } from '@nestjs/common';
+import { INestApplication, Logger, ValidationPipe } from '@nestjs/common';
 import { Test } from '@nestjs/testing';
+import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
 import request from 'supertest';
 import { AppModule } from '../src/app.module';
@@ -121,5 +122,50 @@ describe('Sign-up (e2e)', () => {
     await change('gym');
     now = await place(tenantId);
     expect(now.placeType).toBe('home');
+  });
+
+  it('gives an owner added by a super admin a password that works, and never logs it', async () => {
+    const admin = await prisma.user.create({
+      data: {
+        firstName: 'Super',
+        lastName: 'Admin',
+        email: `admin-${randomUUID()}@example.test`,
+        role: 'SUPER_ADMIN',
+        password: await bcrypt.hash('Sample-pass-1', 4),
+      },
+    });
+    const signIn = (email: string, password: string) =>
+      http().post('/api/v1/auth/login').send({ email, password });
+    const token = (await signIn(admin.email!, 'Sample-pass-1').expect(201)).body.data.token;
+    const log = jest.spyOn(Logger.prototype, 'log');
+
+    const email = `owner-${randomUUID()}@example.test`;
+    const made = await http()
+      .post('/api/v1/tenants')
+      .set('Authorization', `Bearer ${token}`)
+      .send({
+        name: `Place ${randomUUID()}`,
+        category: 'GYM',
+        placeType: 'office',
+        ownerFirstName: 'Test',
+        ownerLastName: 'Owner',
+        ownerEmail: email,
+      })
+      .expect(201);
+    await signIn(email, made.body.tempPassword).expect(201);
+
+    // An owner who signed up but never opened the link gets in with a new password too
+    await prisma.user.update({ where: { email }, data: { emailVerified: false } });
+    const reset = await http()
+      .post(`/api/v1/tenants/${made.body.id}/owner/reset-password`)
+      .set('Authorization', `Bearer ${token}`)
+      .expect(201);
+    await signIn(email, made.body.tempPassword).expect(401);
+    await signIn(email, reset.body.tempPassword).expect(201);
+
+    const logged = JSON.stringify(log.mock.calls);
+    expect(logged).not.toContain(made.body.tempPassword);
+    expect(logged).not.toContain(reset.body.tempPassword);
+    log.mockRestore();
   });
 });
