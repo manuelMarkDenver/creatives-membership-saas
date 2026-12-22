@@ -6,7 +6,10 @@
  *
  * Who gets which card is in .secrets/test-cards.json (not in git: real names and card numbers):
  *   [{ "place": "Name", "cards": [{ "uid": "...", "person": "First Last" }, { "uid": "...", "type": "SUPER_ADMIN" }, { "uid": "..." }] }]
- * A card without a person is a spare. Run it again after the demo gym was rebuilt.
+ * "slug" instead of "place" finds it by its slug (the demo gym's name can change).
+ * A card without a person is a spare. Run it again after a demo or sample place was rebuilt.
+ *   --only <slug or name>  just that place
+ *   --missing-ok           a person who is not there: the card is a spare, with a warning
  * It stops when a place or person is not found exactly once, or when the place already owns the card itself.
  */
 const fs = require('fs');
@@ -21,6 +24,8 @@ const isLocal = /@(localhost|127\.0\.0\.1)[:/]/.test(url);
 if (!url || isLocal === live) throw new Error('DIRECT_URL is not the database you asked for (--live or not)');
 
 const file = process.env.TEST_CARDS || path.join(__dirname, '../../.secrets/test-cards.json');
+const only = process.argv.includes('--only') ? process.argv[process.argv.indexOf('--only') + 1] : null;
+const missingOk = process.argv.includes('--missing-ok');
 const TYPES = ['MONTHLY', 'DAILY', 'SUPER_ADMIN'];
 const nameOf = (u) => `${u.firstName} ${u.lastName}`.replace(/\s+/g, ' ').trim();
 const stop = (m) => {
@@ -28,11 +33,14 @@ const stop = (m) => {
 };
 
 async function main(prisma) {
-  const places = JSON.parse(fs.readFileSync(file, 'utf8'));
+  const places = JSON.parse(fs.readFileSync(file, 'utf8'))
+    .map((p) => ({ ...p, place: p.place ?? p.slug }))
+    .filter((p) => !only || only === p.slug || only === p.place);
+  if (places.length === 0) stop('no such place in the list');
   await prisma.$transaction(
     async (tx) => {
-      for (const { place, cards } of places) {
-        const tenants = await tx.tenant.findMany({ where: { name: place }, include: { branches: { select: { id: true } } } });
+      for (const { place, slug, cards } of places) {
+        const tenants = await tx.tenant.findMany({ where: slug ? { slug } : { name: place }, include: { branches: { select: { id: true } } } });
         if (tenants.length !== 1) stop(`${place}: found ${tenants.length} places`);
         const [tenant] = tenants;
         const branchIds = tenant.branches.map((b) => b.id);
@@ -46,7 +54,8 @@ async function main(prisma) {
           const type = c.type ?? 'MONTHLY';
           if (!/^\d{10}$/.test(c.uid) || !TYPES.includes(type) || (type !== 'MONTHLY' && c.person)) stop(`${place}: bad card ${c.uid}`);
           const found = c.person ? people.filter((p) => nameOf(p) === c.person) : [];
-          if (c.person && found.length !== 1) stop(`${place}: found ${found.length} people named ${c.person}`);
+          if (c.person && found.length === 0 && missingOk) console.warn(`${place}: ${c.person} is not there, card ${c.uid} is a spare`);
+          else if (c.person && found.length !== 1) stop(`${place}: found ${found.length} people named ${c.person}`);
           const own =
             (await tx.card.findFirst({ where: { uid: c.uid, gymId: { in: branchIds } } })) ??
             (await tx.inventoryCard.findFirst({ where: { uid: c.uid, allocatedGymId: { in: branchIds } } }));
