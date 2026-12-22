@@ -9,6 +9,7 @@ import { currentPass } from '../gym/passes/pass-sales';
 import { endOfPassDate, isPassCurrent } from '../gym/passes/pass-dates';
 import { localDateOf, localDayStart } from './hours-report';
 import { ignoresExpiry } from '../place-types/place-types';
+import { isPlaceStopped } from '../billing/place-stop';
 
 /** A walk-in card tapped again this soon after paying is a double tap, not the way out. */
 const WALK_OUT_AFTER_MS = 60_000;
@@ -80,6 +81,28 @@ export class AccessService {
       });
 
       return { result: 'IGNORED_DUPLICATE_TAP' };
+    }
+
+    // The place's plan ended: nothing works here, waiting card jobs included, except admin cards.
+    const tenantId = terminal.tenantId ?? terminal.gym.tenantId;
+    if (await isPlaceStopped(this.prisma, tenantId)) {
+      const card = await this.prisma.card.findUnique({
+        where: { uid: cardUid },
+        select: { type: true, memberId: true },
+      });
+      if (card?.type !== 'SUPER_ADMIN') {
+        await this.eventsService.logEvent({
+          gymId,
+          terminalId,
+          type: 'ACCESS_DENY_PLAN_ENDED',
+          cardUid,
+          memberId: card?.memberId || undefined,
+        });
+        return {
+          result: 'DENY_PLAN_ENDED',
+          message: "This place's plan has ended",
+        };
+      }
     }
 
     // If there's an active RECLAIM pending assignment, handle it first.

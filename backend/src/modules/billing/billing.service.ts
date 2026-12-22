@@ -25,7 +25,7 @@ import { countBillablePeople } from './billable-people';
 import {
   agreedPrices,
   blocksFor,
-  newBillingRecord,
+  ensureBilling,
   termsOf,
   trialPeriod,
 } from './billing-records';
@@ -47,6 +47,7 @@ import {
   toDbDate,
 } from './billing-rules';
 import { MAX_BLOCKS } from './dto/billing.dto';
+import { stopsOn } from './place-stop';
 
 type Tx = Prisma.TransactionClient;
 
@@ -124,6 +125,8 @@ export class BillingService {
       periodEnd: terms.periodEnd,
       /** The last day that is paid (or free) for. */
       lastDay: addDays(terms.periodEnd, -1),
+      /** The last day everything still works when nobody pays. */
+      lastWorkingDay: addDays(stopsOn(terms.periodEnd), -1),
       daysLeft: daysBetween(today, terms.periodEnd),
       invoices: invoices.map((i) => this.invoiceView(i, names)),
       ...(forSuperAdmin && {
@@ -138,6 +141,19 @@ export class BillingService {
           ),
         },
       }),
+    };
+  }
+
+  /** The state of the plan and its dates, nothing about money: managers and staff may read it. */
+  async status(tenantId: string, now = new Date()) {
+    const billing = await this.ensure(this.prisma, tenantId, now);
+    const terms = termsOf(billing);
+    const free = billing.complimentary;
+    return {
+      state: free ? 'active' : periodState(terms, manilaDay(now)),
+      onTrial: !free && isTrial(terms),
+      lastDay: free ? null : addDays(terms.periodEnd, -1),
+      lastWorkingDay: free ? null : addDays(stopsOn(terms.periodEnd), -1),
     };
   }
 
@@ -510,30 +526,8 @@ export class BillingService {
 
   // --------------------------------------------------------------- internals
 
-  /** The place's record. Made here only for a place created without one (seeders). */
-  private async ensure(db: Tx, tenantId: string, now: Date) {
-    const existing = await db.tenantBilling.findUnique({ where: { tenantId } });
-    if (existing) return existing;
-    const tenant = await db.tenant.findUnique({
-      where: { id: tenantId },
-      select: { placeType: true, trialDurationDays: true, isDemo: true },
-    });
-    if (!tenant) throw new NotFoundException('Place not found');
-    await db.tenantBilling.createMany({
-      data: [
-        {
-          ...newBillingRecord(tenant.placeType, {
-            trialDays: tenant.trialDurationDays,
-            people: await countBillablePeople(db, tenantId, now),
-            now,
-          }),
-          tenantId,
-          complimentary: tenant.isDemo,
-        },
-      ],
-      skipDuplicates: true,
-    });
-    return db.tenantBilling.findUniqueOrThrow({ where: { tenantId } });
+  private ensure(db: Tx, tenantId: string, now: Date) {
+    return ensureBilling(db, tenantId, now);
   }
 
   /** Runs a change with the place's billing row locked. */
