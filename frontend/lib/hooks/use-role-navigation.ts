@@ -14,6 +14,7 @@ import {
   Tag,
   Upload,
   Users,
+  Wallet,
 } from 'lucide-react'
 import { Role } from '@/types'
 import type { FeatureKey, PlaceConfig } from '@/lib/place-types'
@@ -24,6 +25,8 @@ export interface NavigationItem {
   icon: React.ComponentType<{ className?: string }>
   /** Shown only when the place has this feature (its type plus its own switches). */
   feature?: FeatureKey
+  /** Paid extra: also hidden until the place is known to have it. */
+  addOn?: boolean
   /** The name is the place's word for its people (Members, Employees, Family members...). */
   peopleWord?: boolean
   /** Other addresses that belong to this item, so it stays marked while they are open. */
@@ -40,6 +43,8 @@ const OVERVIEW: NavigationItem = { name: 'Overview', href: '/dashboard', icon: H
 const PEOPLE: NavigationItem = { name: 'People', href: '/members', icon: Users, peopleWord: true }
 const WALK_INS: NavigationItem = { name: 'Walk-ins', href: '/daily', icon: CalendarDays, feature: 'walkIns' }
 const HOURS: NavigationItem = { name: 'Hours', href: '/hours', icon: Clock, feature: 'hours' }
+/** An add-on, for owners only: managers never see pay. */
+const STAFF_PAY: NavigationItem = { name: 'Staff pay', href: '/staff-pay', icon: Wallet, feature: 'staffPay', addOn: true }
 const ACTIVITIES: NavigationItem = {
   name: 'Activities',
   href: '/settings/activities',
@@ -76,6 +81,7 @@ const FEATURE_PAGES: [string, FeatureKey][] = [
   ['/membership-plans', 'plans'],
   ['/daily', 'walkIns'],
   ['/hours', 'hours'],
+  ['/staff-pay', 'staffPay'],
   ['/settings/activities', 'activities'],
 ]
 
@@ -96,9 +102,10 @@ function groupsFor(role: Role, placeName?: string): NavigationGroup[] {
       return [
         { title: 'All places', items: ALL_PLACES },
         // The rest works on one place, so it needs one to be picked.
-        ...(placeName ? [{ title: placeName, items: [PEOPLE, HOURS, ACTIVITIES, BRANCHES, BILLING] }] : []),
+        ...(placeName ? [{ title: placeName, items: [PEOPLE, HOURS, STAFF_PAY, ACTIVITIES, BRANCHES, BILLING] }] : []),
       ]
     case 'OWNER':
+      return [{ items: [OVERVIEW, PEOPLE, WALK_INS, HOURS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
     case 'MANAGER':
       return [{ items: [OVERVIEW, PEOPLE, WALK_INS, HOURS] }, { items: [PLANS, CARDS, SETTINGS] }]
     case 'STAFF':
@@ -119,7 +126,7 @@ export function useRoleNavigation(userRole?: Role, place?: PlaceConfig, placeNam
       .map((group) => ({
         ...group,
         items: group.items
-          .filter((item) => !place || !item.feature || place.features[item.feature])
+          .filter((item) => !item.feature || (place ? place.features[item.feature] : !item.addOn))
           .map((item) => (place && item.peopleWord ? { ...item, name: place.words.people } : item)),
       }))
       .filter((group) => group.items.length > 0)

@@ -173,6 +173,15 @@ describe('Staff pay (e2e)', () => {
       expect(done.body.record.approvedBy).toBe('Test SUPER_ADMIN');
     });
 
+    it('viewing a place as its owner: looking works, changing needs full access', async () => {
+      const p = await makePlace();
+      const id = await p.person('Ana');
+      const { token } = (await http(admin, 'post', '/admin/view-as', { tenantId: p.id }).expect(201)).body;
+      await p.pay('get', '', undefined, token).expect(200);
+      const res = await p.pay('post', '/rates', { memberId: id, unit: 'HOUR', centavos: 100, startsOn: FROM }, token);
+      expect([res.status, res.body.code]).toEqual([403, 'VIEW_ONLY']);
+    });
+
     it('a place whose plan ended can look and download, not change', async () => {
       const p = await makePlace();
       const id = await p.person('Ana');
