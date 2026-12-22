@@ -20,7 +20,9 @@ const { PrismaService } = require('../src/core/prisma/prisma.service');
 const { OfficialRatesService } = require('../src/modules/official-rates/official-rates.service');
 const { PayBenefitsService } = require('../src/modules/pay/pay-benefits.service');
 const { PayPremiumsService } = require('../src/modules/pay/pay-premiums.service');
+const { PayTaxService } = require('../src/modules/pay/pay-tax.service');
 const { PayService } = require('../src/modules/pay/pay.service');
+const { PayThirteenthService } = require('../src/modules/pay/pay-thirteenth.service');
 const { WorkDaysService } = require('../src/modules/work-days/work-days.service');
 const { DemoService } = require('../src/modules/demo/demo.service');
 const { ensureDefaultActivities, DEFAULT_STAFF_BREAKS } = require('../src/modules/activities/activity-defaults');
@@ -49,8 +51,8 @@ if (!['office', 'gym-staff'].includes(what) || (REMOVE && what !== 'office')) st
 
 const prisma = new PrismaService();
 const premiums = new PayPremiumsService(prisma, new WorkDaysService(prisma));
-const pay = new PayService(prisma, new PayBenefitsService(prisma, new OfficialRatesService(prisma)), premiums);
-const demo = new DemoService(prisma, pay, premiums);
+const pay = new PayService(prisma, new PayBenefitsService(prisma, new OfficialRatesService(prisma)), premiums, new PayTaxService(prisma));
+const demo = new DemoService(prisma, pay, premiums, new PayThirteenthService(prisma, pay));
 
 const started = new Date(Date.now() - 400 * 24 * 60 * 60 * 1000);
 const month = (pesos, more = {}) => ({ unit: 'MONTH', centavos: pesos * 100, ...more });
@@ -109,6 +111,8 @@ async function office() {
         const branches = { in: (await tx.branch.findMany({ where, select: { id: true } })).map((b) => b.id) };
         await tx.payRecordLine.deleteMany({ where: { record: where } });
         await tx.payRecord.deleteMany({ where });
+        await tx.payThirteenthLine.deleteMany({ where: { payment: where } });
+        await tx.payThirteenthPayment.deleteMany({ where });
         await tx.eventCorrection.deleteMany({ where });
         await tx.syncEvent.deleteMany({ where });
         await tx.memberAuditLog.deleteMany({ where: { memberId: { in: users } } });

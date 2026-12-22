@@ -85,6 +85,8 @@ async function wipeDemoGym() {
   await prisma.terminalPairingCode.deleteMany({ where: { terminalId: { in: terminalIds } } });
   await prisma.payRecordLine.deleteMany({ where: { record: { tenantId } } });
   await prisma.payRecord.deleteMany({ where: { tenantId } });
+  await prisma.payThirteenthLine.deleteMany({ where: { payment: { tenantId } } });
+  await prisma.payThirteenthPayment.deleteMany({ where: { tenantId } });
   await prisma.memberPayment.deleteMany({ where: { tenantId } });
   await prisma.syncEvent.deleteMany({ where: { tenantId } });
   await prisma.customerTransaction.deleteMany({ where: { tenantId } });
