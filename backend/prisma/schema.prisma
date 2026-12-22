@@ -77,6 +77,8 @@ model Tenant {
   payBenefits                     PayBenefit[]
   payAmounts                      PayAmount[]
   payPeriodChoices                PayPeriodChoice[]
+  workSchedules                   WorkSchedule[]
+  workScheduleUses                WorkScheduleUse[]
 }
 
 model Branch {
@@ -247,6 +249,7 @@ model User {
   tenant                    Tenant?                   @relation(fields: [tenantId], references: [id])
   createdActivities         Activity[]                @relation("ActivityCreatedBy")
   correctionsAbout          EventCorrection[]         @relation("EventCorrectionMember")
+  workScheduleUses          WorkScheduleUse[]
   correctionsMade           EventCorrection[]         @relation("EventCorrectionCreatedBy")
   viewAsSessions            ViewAsSession[]
 }
@@ -1524,4 +1527,59 @@ model PayPeriodChoice {
   tenant        Tenant  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@id([tenantId, from, to])
+}
+
+/// Working days and times of a place (src/modules/work-days). They are in the versions.
+model WorkSchedule {
+  id         String                @id @default(uuid())
+  tenantId   String
+  name       String
+  archivedAt DateTime?
+  createdAt  DateTime              @default(now())
+  updatedAt  DateTime              @updatedAt
+  tenant     Tenant                @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  versions   WorkScheduleVersion[]
+  uses       WorkScheduleUse[]
+
+  @@index([tenantId])
+}
+
+/// What a schedule is from a day on, until the next version starts. Earlier days keep theirs: pay looks back.
+model WorkScheduleVersion {
+  id            String       @id @default(uuid())
+  scheduleId    String
+  /// YYYY-MM-DD. The first version has FIRST_DAY (schedule-rules.ts).
+  startsOn      String
+  /// Seven, Sunday first: null = rest day, else { start: "22:00", end: "06:00", breakMinutes: 60 }.
+  days          Json
+  /// Up to this many minutes after the start nobody is late.
+  graceMinutes  Int          @default(5)
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime     @default(now())
+  updatedAt     DateTime     @updatedAt
+  schedule      WorkSchedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+
+  @@unique([scheduleId, startsOn])
+}
+
+/// Who has which schedule from a day on, until their next one. Without a person: the place's usual one.
+model WorkScheduleUse {
+  id            String        @id @default(uuid())
+  tenantId      String
+  memberId      String?
+  /// Null = none, unless followsUsual.
+  scheduleId    String?
+  /// A person goes back to the place's usual one.
+  followsUsual  Boolean       @default(false)
+  startsOn      String
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  tenant        Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member        User?         @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  schedule      WorkSchedule? @relation(fields: [scheduleId], references: [id], onDelete: NoAction)
+
+  @@index([tenantId, memberId, startsOn])
 }

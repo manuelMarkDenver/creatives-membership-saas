@@ -27,6 +27,7 @@ import { PlaceTypesModule } from './modules/place-types/place-types.module';
 import { ViewAsModule } from './core/view-as/view-as.module';
 import { PayModule } from './modules/pay/pay.module';
 import { OfficialRatesModule } from './modules/official-rates/official-rates.module';
+import { WorkDaysModule } from './modules/work-days/work-days.module';
 import { BillingModule } from './modules/billing/billing.module';
 import { PlanEndedInterceptor } from './modules/billing/plan-ended.interceptor';
 
@@ -58,6 +59,7 @@ import { PlanEndedInterceptor } from './modules/billing/plan-ended.interceptor';
     BillingModule,
     PayModule,
     OfficialRatesModule,
+    WorkDaysModule,
     ViewAsModule,
   ],
   controllers: [AppController],
