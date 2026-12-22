@@ -5,6 +5,7 @@ import { toast } from 'react-toastify'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import {
   Dialog,
@@ -16,6 +17,7 @@ import {
 } from '@/components/ui/dialog'
 import { useBranchesByTenant } from '@/lib/hooks/use-branches'
 import { apiError, StaffForm, StaffMember, StaffRole, useAddStaff, useEditStaff } from '@/lib/hooks/use-staff'
+import { canBeGivenPay } from '@/lib/pay-access'
 import { usePlaceConfig } from '@/lib/place-types'
 import { branchList, BranchPicker } from './branch-picker'
 
@@ -30,8 +32,11 @@ export function StaffDialog(props: { tenantId: string; member?: StaffMember; onC
     lastName: member?.lastName ?? '',
     email: member?.email ?? '',
     phoneNumber: member?.phoneNumber ?? '',
-    role: member?.role === 'MANAGER' ? 'MANAGER' : 'STAFF',
+    role: member?.role === 'MANAGER' || member?.role === 'ACCOUNTANT' ? member.role : 'STAFF',
   })
+  const [pay, setPay] = useState(!!member?.canManagePay)
+  // Not in the list of every place: there it isn't known who has it, or whether the place has Staff pay
+  const showPay = !member?.placeName && place.features.staffPay && member?.role !== 'OWNER' && canBeGivenPay(form.role)
   const [picked, setPicked] = useState<string[]>([])
   const branches = useBranchesByTenant(member ? '' : props.tenantId)
   const options = branchList(branches.data)
@@ -50,7 +55,7 @@ export function StaffDialog(props: { tenantId: string; member?: StaffMember; onC
     !!form.firstName.trim() &&
     !!form.lastName.trim() &&
     EMAIL.test(form.email.trim()) &&
-    (!!member || branchIds.length > 0)
+    (!!member || form.role === 'ACCOUNTANT' || branchIds.length > 0)
 
   const submit = async (e: React.FormEvent) => {
     e.preventDefault()
@@ -64,12 +69,12 @@ export function StaffDialog(props: { tenantId: string; member?: StaffMember; onC
     }
     try {
       if (member) {
-        await edit.mutateAsync({ member, form: clean })
+        await edit.mutateAsync({ member, form: clean, pay: showPay ? pay : undefined })
         toast.success('Saved')
       } else {
-        const { branchesSaved } = await add.mutateAsync({ form: clean, branchIds })
-        if (branchesSaved) toast.success(`${clean.firstName} can now sign in with Google`)
-        else toast.warning(`${clean.firstName} was added, but not their branches. Set them from the list.`)
+        const { missed } = await add.mutateAsync({ form: clean, branchIds, pay: showPay && pay })
+        if (missed.length === 0) toast.success(`${clean.firstName} can now sign in with Google`)
+        else toast.warning(`${clean.firstName} was added, but not ${missed.join(' and ')}. Set it from the list.`)
       }
       onClose()
     } catch (error) {
@@ -129,6 +134,7 @@ export function StaffDialog(props: { tenantId: string; member?: StaffMember; onC
                   [
                     ['STAFF', 'Staff', `Works with ${place.words.people.toLowerCase()} at their branches`],
                     ['MANAGER', 'Manager', 'Runs their branches, with cards and settings'],
+                    ['ACCOUNTANT', 'Accountant', place.features.staffPay ? 'Only Hours and Staff pay, for all branches' : 'Only Hours, for all branches'],
                   ] as const
                 ).map(([value, name, about]) => (
                   <Label
@@ -147,13 +153,26 @@ export function StaffDialog(props: { tenantId: string; member?: StaffMember; onC
             </fieldset>
           )}
 
-          {!member && options.length > 1 && (
+          {showPay && (
+            <Label
+              htmlFor="staff-pay-access"
+              className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border p-3 font-normal"
+            >
+              <span>
+                <span className="block font-semibold">Can manage staff pay</span>
+                <span className="block text-sm text-muted-foreground">Sees and changes everyone&apos;s pay</span>
+              </span>
+              <Switch id="staff-pay-access" checked={pay} onCheckedChange={setPay} />
+            </Label>
+          )}
+
+          {!member && form.role !== 'ACCOUNTANT' && options.length > 1 && (
             <fieldset>
               <legend className="mb-2 text-sm font-medium">Branches they can open</legend>
               <BranchPicker branches={options} picked={picked} onChange={setPicked} />
             </fieldset>
           )}
-          {!member && branches.isSuccess && options.length === 0 && (
+          {!member && form.role !== 'ACCOUNTANT' && branches.isSuccess && options.length === 0 && (
             <p className="text-sm text-destructive">Add a branch first. Staff need one to work at.</p>
           )}
 

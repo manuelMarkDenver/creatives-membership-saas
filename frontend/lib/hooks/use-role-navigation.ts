@@ -43,7 +43,7 @@ const OVERVIEW: NavigationItem = { name: 'Overview', href: '/dashboard', icon: H
 const PEOPLE: NavigationItem = { name: 'People', href: '/members', icon: Users, peopleWord: true }
 const WALK_INS: NavigationItem = { name: 'Walk-ins', href: '/daily', icon: CalendarDays, feature: 'walkIns' }
 const HOURS: NavigationItem = { name: 'Hours', href: '/hours', icon: Clock, feature: 'hours' }
-/** An add-on, for owners only: managers never see pay. */
+/** An add-on, only for logins that may see pay (lib/pay-access.ts). */
 const STAFF_PAY: NavigationItem = { name: 'Staff pay', href: '/staff-pay', icon: Wallet, feature: 'staffPay', addOn: true }
 const ACTIVITIES: NavigationItem = {
   name: 'Activities',
@@ -107,7 +107,9 @@ function groupsFor(role: Role, placeName?: string): NavigationGroup[] {
     case 'OWNER':
       return [{ items: [OVERVIEW, PEOPLE, WALK_INS, HOURS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
     case 'MANAGER':
-      return [{ items: [OVERVIEW, PEOPLE, WALK_INS, HOURS] }, { items: [PLANS, CARDS, SETTINGS] }]
+      return [{ items: [OVERVIEW, PEOPLE, WALK_INS, HOURS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
+    case 'ACCOUNTANT':
+      return [{ items: [HOURS, STAFF_PAY] }]
     case 'STAFF':
       return [{ items: [OVERVIEW, PEOPLE, WALK_INS, BRANCHES] }]
     default:
@@ -120,12 +122,13 @@ function groupsFor(role: Role, placeName?: string): NavigationGroup[] {
  * the people page uses the place's word. `phoneItems` is what fits in the bar on a phone; the
  * rest goes under More.
  */
-export function useRoleNavigation(userRole?: Role, place?: PlaceConfig, placeName?: string) {
+export function useRoleNavigation(userRole?: Role, place?: PlaceConfig, placeName?: string, mayPay = false) {
   const { groups, phoneItems, moreItems } = useMemo(() => {
     const visible = (userRole ? groupsFor(userRole, placeName) : [])
       .map((group) => ({
         ...group,
         items: group.items
+          .filter((item) => item !== STAFF_PAY || mayPay)
           .filter((item) => !item.feature || (place ? hasPageFor(place, item.feature) : !item.addOn))
           .map((item) => {
             if (place && item.peopleWord) return { ...item, name: place.words.people }
@@ -141,7 +144,7 @@ export function useRoleNavigation(userRole?: Role, place?: PlaceConfig, placeNam
         ? all.filter((item) => ['/tenants', '/dashboard', '/members', '/locations'].includes(item.href))
         : (visible[0]?.items ?? []).slice(0, 4)
     return { groups: visible, phoneItems: phone, moreItems: all.filter((item) => !phone.includes(item)) }
-  }, [userRole, place, placeName])
+  }, [userRole, place, placeName, mayPay])
 
   return {
     groups,

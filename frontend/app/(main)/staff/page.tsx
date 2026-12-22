@@ -28,9 +28,10 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { useProfile } from '@/lib/hooks/use-gym-users'
 import { apiError, StaffMember, useStaff, useStaffAccess } from '@/lib/hooks/use-staff'
+import { usePlaceConfig } from '@/lib/place-types'
 import { useTenantContext } from '@/lib/providers/tenant-context'
 
-const ROLE_NAMES: Record<string, string> = { OWNER: 'Owner', MANAGER: 'Manager', STAFF: 'Staff' }
+const ROLE_NAMES: Record<string, string> = { OWNER: 'Owner', MANAGER: 'Manager', ACCOUNTANT: 'Accountant', STAFF: 'Staff' }
 /** Search and the role filter only help once the list is long. */
 const LONG_LIST = 8
 
@@ -45,6 +46,7 @@ export default function StaffPage() {
   const tenantId = (isSuperAdmin ? currentTenant?.id : profile?.tenantId) ?? ''
   const everyPlace = isSuperAdmin && !tenantId
 
+  const { config } = usePlaceConfig()
   const { people, isLoading, isError } = useStaff(tenantId, everyPlace)
   const access = useStaffAccess()
   const [search, setSearch] = useState('')
@@ -129,7 +131,8 @@ export default function StaffPage() {
           {active.map((member) => {
             const isMe = member.id === profile.id
             const isOwner = member.role === 'OWNER'
-            const branches = isOwner ? 'All branches' : member.branches.map((b) => b.name).join(', ') || 'No branch yet'
+            const isAccountant = member.role === 'ACCOUNTANT'
+            const branches = isOwner || isAccountant ? 'All branches' : member.branches.map((b) => b.name).join(', ') || 'No branch yet'
             return (
               <li key={member.id} className="flex items-center gap-3 px-4 py-3">
                 <Avatar className="h-10 w-10 max-sm:hidden">
@@ -140,6 +143,7 @@ export default function StaffPage() {
                     <span className="break-words">{member.name}</span>
                     {isMe && <span className="text-sm font-normal text-muted-foreground">You</span>}
                     <Badge variant="secondary">{ROLE_NAMES[member.role] ?? member.role}</Badge>
+                    {member.canManagePay && config.features.staffPay && <Badge variant="outline">Staff pay</Badge>}
                   </p>
                   <p className="break-all text-sm text-muted-foreground">{member.email || 'No email'}</p>
                   <p className="text-sm text-muted-foreground">
@@ -159,16 +163,18 @@ export default function StaffPage() {
                         <Pencil />
                         Edit
                       </DropdownMenuItem>
-                      {!isOwner && !everyPlace && (
+                      {!isOwner && !isAccountant && !everyPlace && (
                         <DropdownMenuItem onSelect={() => setPopup({ kind: 'branches', member })}>
                           <MapPin />
                           Branches
                         </DropdownMenuItem>
                       )}
-                      <DropdownMenuItem onSelect={() => setPopup({ kind: 'pin', member })}>
-                        <KeyRound />
-                        Tablet PIN
-                      </DropdownMenuItem>
+                      {!isAccountant && (
+                        <DropdownMenuItem onSelect={() => setPopup({ kind: 'pin', member })}>
+                          <KeyRound />
+                          Tablet PIN
+                        </DropdownMenuItem>
+                      )}
                       {!isOwner && !isMe && (
                         <DropdownMenuItem
                           variant="destructive"
@@ -226,8 +232,8 @@ export default function StaffPage() {
             <DialogHeader>
               <DialogTitle>Remove {popup.member.name}?</DialogTitle>
               <DialogDescription>
-                They can&apos;t sign in, and their tablet PIN stops working at the next sync. You can let them back in
-                later.
+                They can&apos;t sign in{popup.member.role !== 'ACCOUNTANT' && ', and their tablet PIN stops working at the next sync'}.
+                You can let them back in later.
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>

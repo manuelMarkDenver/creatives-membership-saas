@@ -170,7 +170,8 @@ describe('Staff pay access (e2e)', () => {
       const p = await makePlace();
       await p.give(p.staff, p.owner).expect(400);
       await p.give(p.owner, p.owner).expect(400);
-      for (const wrong of ['true', 1, null, undefined]) await p.give(p.manager, p.owner, wrong).expect(400);
+      for (const wrong of ['true', 1, null, {}]) await p.give(p.manager, p.owner, wrong).expect(400);
+      await call('put', `/admin/staff-logins/${p.manager.id}/pay-access`, p.owner.token, {}).expect(400);
       expect(await mayPay(p.manager.id)).toBe(false);
       // Taking it away works when the add-on was switched off meanwhile
       await p.give(p.manager, p.owner).expect(200);
@@ -283,7 +284,7 @@ describe('Staff pay access (e2e)', () => {
           const own = (Reflect.getMetadata(GUARDS_METADATA, metatype) ?? []) as unknown[];
           for (const key of Object.getOwnPropertyNames(proto)) {
             const handler = proto[key];
-            if (typeof handler !== 'function' || Reflect.getMetadata(PATH_METADATA, handler) === undefined) continue;
+            if (key === 'constructor' || typeof handler !== 'function' || Reflect.getMetadata(PATH_METADATA, handler) === undefined) continue;
             const guards = [...own, ...((Reflect.getMetadata(GUARDS_METADATA, handler) ?? []) as unknown[])];
             if (!guards.includes(AuthGuard)) continue;
             const path = [metatype, handler]

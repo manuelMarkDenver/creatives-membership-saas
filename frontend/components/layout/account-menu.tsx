@@ -26,6 +26,7 @@ export const ROLE_NAMES: Record<string, string> = {
   OWNER: 'Owner',
   MANAGER: 'Manager',
   STAFF: 'Staff',
+  ACCOUNTANT: 'Accountant',
 }
 
 /** Who is signed in: password, light or dark, log out. Full row in the sidebar, round button on a phone. */

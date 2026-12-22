@@ -2,7 +2,7 @@
 
 import { useState, useEffect } from 'react'
 import Link from 'next/link'
-import { usePathname } from 'next/navigation'
+import { usePathname, useRouter } from 'next/navigation'
 import { MoreHorizontal } from 'lucide-react'
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { useProfile } from '@/lib/hooks/use-gym-users'
@@ -18,6 +18,7 @@ import { authManager } from '@/lib/auth/auth-utils'
 import { BillingBanner } from '@/components/billing/billing-banner'
 import { FirstSteps } from '@/components/first-steps'
 import { useTenantValidation } from '@/lib/hooks/use-auth-validation'
+import { canUsePay } from '@/lib/pay-access'
 import { hasPageFor, usePlaceConfig } from '@/lib/place-types'
 import { APP_NAME, APP_WORDMARK_DARK, APP_WORDMARK_LIGHT } from '@/lib/branding'
 import { cn } from '@/lib/utils'
@@ -77,12 +78,20 @@ export default function MainLayout({ children }: MainLayoutProps) {
     profile?.role,
     placeLoaded ? place : undefined,
     currentTenant?.name,
+    canUsePay(profile),
   )
+  // An accountant only has Hours and Staff pay, so any other address goes to Hours. The server refuses the rest.
+  const router = useRouter()
+  const isAccountant = profile?.role === 'ACCOUNTANT'
+  const elsewhere = isAccountant && !['/hours', '/staff-pay'].some((p) => pathname === p || pathname.startsWith(`${p}/`))
+  useEffect(() => {
+    if (elsewhere) router.replace('/hours')
+  }, [elsewhere, router])
   // A page this place doesn't have (e.g. plans at a home), reached by typing its address.
   const pageFeature = featureForPath(pathname)
   const pageUnavailable = placeLoaded && pageFeature !== null && !hasPageFor(place, pageFeature)
 
-  if (!isReady || profileLoading || !profile) {
+  if (!isReady || profileLoading || !profile || elsewhere) {
     return (
       <div className="flex min-h-screen items-center justify-center" role="status">
         <div className="text-center">
@@ -109,7 +118,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
     <div className="min-h-screen">
       {/* Computer: menu on the left */}
       <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col gap-4 overflow-y-auto border-r bg-card px-3 py-5 lg:flex">
-        <Link href={isSuperAdmin ? '/tenants' : '/dashboard'} className="self-start px-2">
+        <Link href={isSuperAdmin ? '/tenants' : isAccountant ? '/hours' : '/dashboard'} className="self-start px-2">
           <img src={APP_WORDMARK_LIGHT} alt={APP_NAME} className="h-8 w-auto dark:hidden" />
           <img src={APP_WORDMARK_DARK} alt={APP_NAME} className="hidden h-8 w-auto dark:block" />
         </Link>
@@ -166,12 +175,15 @@ export default function MainLayout({ children }: MainLayoutProps) {
               <p className="mt-2 text-muted-foreground">
                 This page isn&apos;t part of a {place.label.toLowerCase()}.
               </p>
-              <Link
-                href="/dashboard"
-                className="mt-4 inline-flex min-h-11 items-center font-semibold text-accent-foreground underline"
-              >
-                Back to Overview
-              </Link>
+              {/* Without Hours there is nothing else for an accountant to go to */}
+              {!(isAccountant && pageFeature === 'hours') && (
+                <Link
+                  href={isAccountant ? '/hours' : '/dashboard'}
+                  className="mt-4 inline-flex min-h-11 items-center font-semibold text-accent-foreground underline"
+                >
+                  Back to {isAccountant ? 'Hours' : 'Overview'}
+                </Link>
+              )}
             </div>
           ) : (
             children
