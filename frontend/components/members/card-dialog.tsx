@@ -23,17 +23,17 @@ export type CardJob = 'ONBOARD' | 'REPLACE' | 'RECLAIM'
 const TEXT: Record<CardJob, { title: string; about: string; done: string }> = {
   ONBOARD: {
     title: 'Give a card',
-    about: 'Tap a new card on the tablet at their branch. You have 10 minutes once you start.',
+    about: 'Tap a new card on the device at their branch. You have 10 minutes once you start.',
     done: 'Card given',
   },
   REPLACE: {
     title: 'Replace the card',
-    about: 'Their old card stops working. Tap a new card on the tablet at their branch. You have 10 minutes once you start.',
+    about: 'Their old card stops working. Tap a new card on the device at their branch. You have 10 minutes once you start.',
     done: 'New card given',
   },
   RECLAIM: {
     title: 'Take back the card',
-    about: 'Tap their card on the tablet at their branch. It then stops working for them, and someone else can use it.',
+    about: 'Tap their card on the device at their branch. It then stops working for them, and someone else can use it.',
     done: 'Card is free to use again',
   },
 }
@@ -135,16 +135,16 @@ export function CardDialog({ person, job, onClose }: { person: Person; job: Card
           <DialogDescription>
             {text.about}
             {/* Someone who is in gets the activity menu first; without a choice the tablet sends nothing */}
-            {kind === 'RECLAIM' && config.features.activities && ` If the tablet shows a list, choose ${outName ? `“${outName}”` : 'the green button for leaving'}.`}
+            {kind === 'RECLAIM' && config.features.activities && ` If the device shows a list, choose ${outName ? `“${outName}”` : 'the green button for leaving'}.`}
           </DialogDescription>
         </DialogHeader>
 
         {!branchId ? (
-          <p className="text-destructive">They have no home branch, so no tablet can give them a card.</p>
+          <p className="text-destructive">They have no home branch, so no device can give them a card.</p>
         ) : isLoading ? (
           <p className="text-muted-foreground">Loading...</p>
         ) : isError ? (
-          <p className="text-destructive">Could not check the tablet. Trying again...</p>
+          <p className="text-destructive">Could not check the device. Trying again...</p>
         ) : other ? (
           <p>
             This branch is already waiting for <strong>{other.memberName}</strong> to tap a card. Finish or stop that first.
@@ -153,7 +153,7 @@ export function CardDialog({ person, job, onClose }: { person: Person; job: Card
           <p className="text-amber-700 dark:text-amber-400">Time ran out before a card was tapped.</p>
         ) : mine ? (
           <div className="space-y-2 rounded-xl border bg-muted/50 p-4 text-center" aria-live="polite">
-            <p className="font-semibold">Waiting for a tap on the tablet</p>
+            <p className="font-semibold">Waiting for a tap on the device</p>
             <p className="text-3xl font-bold tabular-nums">{clock(left)}</p>
             {mine.expectedUidMasked && <p className="text-sm text-muted-foreground">Card {mine.expectedUidMasked}</p>}
             {mine.mismatch && (

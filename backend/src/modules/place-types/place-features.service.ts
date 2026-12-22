@@ -194,7 +194,7 @@ export class PlaceFeaturesService {
       activities:
         features.activities &&
         activities > 0 &&
-        `The tablet no longer shows its ${count(activities, 'activity', 'activities')}. Nothing is deleted.`,
+        `The device no longer shows its ${count(activities, 'activity', 'activities')}. Nothing is deleted.`,
       staffHours:
         features.staffHours &&
         staff > 0 &&

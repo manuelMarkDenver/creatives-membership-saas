@@ -78,7 +78,7 @@ export function StaffBreaks({ tenantId, alone }: { tenantId: string; /** The pag
       ) : (
         <div className="space-y-3">
           {active.length === 0 ? (
-            <p className="text-muted-foreground">None on the tablet yet. Bring one back below, or add your own.</p>
+            <p className="text-muted-foreground">None on the device yet. Bring one back below, or add your own.</p>
           ) : (
             <ul className="divide-y rounded-xl border bg-card">
               {active.map((b) => (
@@ -199,7 +199,7 @@ function BreakDialog(props: {
               ? `Something else is already called "${item?.name}".`
               : item
                 ? 'Earlier days on Hours follow the change too.'
-                : 'Tablets get it at their next sync.'}
+                : 'Devices get it at their next sync.'}
           </DialogDescription>
         </DialogHeader>
         <form

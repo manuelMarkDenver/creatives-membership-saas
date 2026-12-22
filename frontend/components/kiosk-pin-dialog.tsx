@@ -49,7 +49,7 @@ export function KioskPinDialog({ user, open, onOpenChange }: Props) {
     setSaving(true)
     try {
       await apiClient.put(`/admin/staff/${user.id}/kiosk-pin`, { pin })
-      toast.success(`PIN saved for ${name}. The tablet gets it at its next sync.`)
+      toast.success(`PIN saved for ${name}. The device gets it at its next sync.`)
       close()
     } catch (e) {
       toast.error(errorMessage(e, 'Could not save the PIN. Try again.'))
@@ -75,9 +75,9 @@ export function KioskPinDialog({ user, open, onOpenChange }: Props) {
     <Dialog open={open} onOpenChange={(o) => (o ? onOpenChange(true) : close())}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Tablet PIN for {name}</DialogTitle>
+          <DialogTitle>Device PIN for {name}</DialogTitle>
           <DialogDescription>
-            They type it to open admin mode on the tablet. A new PIN replaces the old one.
+            They type it to open admin mode on the device. A new PIN replaces the old one.
           </DialogDescription>
         </DialogHeader>
 
