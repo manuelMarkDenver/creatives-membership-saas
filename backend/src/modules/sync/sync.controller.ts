@@ -22,11 +22,12 @@ import { AuthenticatedUser, RBACGuard, RequiredRoles } from '../../core/guard/rb
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { TerminalAuthGuard } from '../access/guards/terminal-auth.guard';
 import { hashKioskPin, isValidKioskPin, verifyKioskPinAsync } from './kiosk-pin';
+import { SyncHistoryService } from './sync-history.service';
 import { SyncPhotosService } from './sync-photos.service';
 import { SyncPullService } from './sync-pull.service';
 import { SyncPushService } from './sync-push.service';
 import { SyncRateLimitGuard } from './sync-rate-limit.guard';
-import { MAX_PUSH_BATCH, PullResult, PushResult } from './sync.types';
+import { HistoryPage, MAX_PUSH_BATCH, PullResult, PushResult } from './sync.types';
 
 /** The tenant a terminal belongs to (older terminals only carry it on their branch). */
 function terminalTenantId(terminal: any): string {
@@ -41,6 +42,7 @@ export class SyncController {
     private pullService: SyncPullService,
     private pushService: SyncPushService,
     private photosService: SyncPhotosService,
+    private historyService: SyncHistoryService,
   ) {}
 
   /** ?ids=a,b,c: at most 5 are answered. Never 403 here: a tablet takes that as being unpaired. */
@@ -58,6 +60,12 @@ export class SyncController {
   @Get('pull')
   pull(@Req() req: any, @Query('cursor') cursor?: string): Promise<PullResult> {
     return this.pullService.pull(terminalTenantId(req.terminal), cursor || null);
+  }
+
+  /** Asked once after pairing. Only the branch this terminal belongs to. */
+  @Get('history')
+  history(@Req() req: any, @Query('before') before?: string): Promise<HistoryPage> {
+    return this.historyService.history(terminalTenantId(req.terminal), req.terminal.gymId, before);
   }
 
   @Post('push')

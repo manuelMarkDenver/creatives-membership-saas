@@ -229,3 +229,27 @@ export const DEFAULT_POLICY: Omit<AccessPolicy, 'crossBranchEnabled'> = {
   cooldownMs: 3_000,
   maxOfflineMs: 72 * 60 * 60 * 1000,
 };
+
+/** GET /sync/history: a tap of the last 30 days, for a tablet that was just paired. */
+export type HistoryTap = {
+  id: string;
+  cardUid: string;
+  memberId: string | null;
+  result: string;
+  reason: string | null;
+  at: number;
+};
+
+export type HistoryActivity = {
+  id: string;
+  cardUid: string;
+  memberId: string;
+  activityId: string;
+  activityCode: string | null;
+  activityName: string;
+  action: 'START' | 'END';
+  at: number;
+};
+
+/** Newest first. `nextBefore`: pass it back as ?before= for older ones; null = that was all. */
+export type HistoryPage = { taps: HistoryTap[]; activities: HistoryActivity[]; nextBefore: string | null };
