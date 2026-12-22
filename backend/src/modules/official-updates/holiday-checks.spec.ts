@@ -1,11 +1,13 @@
 import type { HolidayDay } from '../work-days/holidays';
 import { philippineHolidays } from '../work-days/philippine-holidays';
-import { checkHolidays, easter, lastMondayOfAugust, missingEid } from './holiday-checks';
+import { aroundMonth, eidsOf, missingEids } from './eid';
+import { checkHolidays, easter, lastMondayOfAugust } from './holiday-checks';
 
+const TODAY = '2026-12-22';
 const days = (year = 2027): HolidayDay[] => philippineHolidays(year)!.map(({ date, name, kind }) => ({ date, name, kind }));
 const issued = (year = 2027) => [...new Set(philippineHolidays(year)!.map((h) => h.issuance))].join('; ');
 const wrong = (list: HolidayDay[], year = 2027, issuance = issued(year)) =>
-  checkHolidays(year, list, issuance).filter((c) => c.state === 'WARN').map((c) => c.text);
+  checkHolidays(year, list, issuance, TODAY).filter((c) => c.state === 'WARN').map((c) => c.text);
 const but = (name: string, change: Partial<HolidayDay>) => days().map((d) => (d.name === name ? { ...d, ...change } : d));
 
 describe('Dates that can be worked out', () => {
@@ -23,11 +25,10 @@ describe('Checks of a list of holidays', () => {
   it('the lists of 2026 and 2027 pass; Eid without a day is to come, not wrong', () => {
     expect(wrong(days(2026), 2026)).toEqual([]);
     expect(wrong(days())).toEqual([]);
-    expect(checkHolidays(2026, days(2026), issued(2026)).every((c) => c.state === 'OK')).toBe(true);
-    expect(checkHolidays(2027, days(), issued()).filter((c) => c.state === 'TO_COME')).toEqual([
+    expect(checkHolidays(2026, days(2026), issued(2026), TODAY).every((c) => c.state === 'OK')).toBe(true);
+    expect(checkHolidays(2027, days(), issued(), TODAY).filter((c) => c.state === 'TO_COME')).toEqual([
       { state: 'TO_COME', text: "Still to be announced: Eid'l Fitr, Eid'l Adha" },
     ]);
-    expect(missingEid(days(2026))).toEqual([]);
   });
 
   it('fails when one of the 10 regular holidays is missing or of another kind', () => {
@@ -72,5 +73,42 @@ describe('Checks of a list of holidays', () => {
     const next = days().map((d) => ({ ...d, date: d.date.replace('2027', '2028') }));
     expect(wrong(next, 2028, issued()).join()).toContain('We have not read the proclamations of 2028');
     expect(wrong([...days(), { date: '2027-03-10', name: 'Eid’l Fitr', kind: 'SPECIAL' }]).join()).toContain('Missing, or not a regular holiday: Eid’l Fitr');
+  });
+});
+
+describe('Eid', () => {
+  const state = (today: string, list = days()) =>
+    missingEids(2027, list, today).map((e) => `${e.key} ${e.isPast ? 'past' : e.isSoon ? 'soon' : 'later'}`);
+  const fitr = { date: '2027-03-10', name: 'Eid’l Fitr', kind: 'REGULAR' as const };
+
+  it('the calendar of this Node is within a day or two of what was proclaimed', () => {
+    const near = (a: string, b: string) => expect(Math.abs(Date.parse(a) - Date.parse(b))).toBeLessThanOrEqual(2 * 24 * 3600e3);
+    const real = { 2025: ['2025-04-01', '2025-06-06'], 2026: ['2026-03-20', '2026-05-27'] };
+    for (const [year, proclaimed] of Object.entries(real)) eidsOf(Number(year)).forEach((e, i) => near(e.expected!, proclaimed[i]));
+    expect(eidsOf(2027).map((e) => [e.key, e.expected])).toEqual([['fitr', '2027-03-09'], ['adha', '2027-05-16']]);
+    expect(eidsOf(2033).map((e) => e.key)).toEqual(['fitr', 'adha', 'fitr']);
+  });
+
+  it('is soon from four weeks before, and past a few days after', () => {
+    expect(state('2027-02-08')).toEqual(['fitr later', 'adha later']);
+    expect(state('2027-02-09')).toEqual(['fitr soon', 'adha later']);
+    expect(state('2027-03-12')).toEqual(['fitr soon', 'adha later']);
+    expect(state('2027-03-13')).toEqual(['fitr past', 'adha later']);
+    expect(state('2027-04-17', [...days(), fitr])).toEqual(['adha later']);
+    expect(state('2027-04-18', [...days(), fitr])).toEqual(['adha soon']);
+    expect(state('2027-05-20', [...days(), fitr])).toEqual(['adha past']);
+  });
+
+  it('only a month is said, or two when it is that close', () => {
+    expect(eidsOf(2027).map((e) => aroundMonth(e.expected!))).toEqual(['March', 'May']);
+    expect(aroundMonth('2028-02-28')).toBe('February or March');
+  });
+
+  it('a list without an Eid that is past fails its checks', () => {
+    const texts = checkHolidays(2027, days(), issued(), '2027-03-13');
+    expect(texts.slice(-2)).toEqual([
+      { state: 'WARN', text: "Already past, but not on the list: Eid'l Fitr" },
+      { state: 'TO_COME', text: "Still to be announced: Eid'l Adha" },
+    ]);
   });
 });

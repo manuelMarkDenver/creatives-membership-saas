@@ -15,7 +15,7 @@ const LINK = 'font-semibold text-accent-foreground underline'
 const RATES = '/admin/official-rates'
 const HOLIDAYS = '/admin/holidays'
 const FULL_PAGE: Record<UpdateItem['kind'], string> = {
-  HOLIDAYS, NO_HOLIDAYS: HOLIDAYS, PROCLAMATION: HOLIDAYS, PROCLAMATION_LIST: HOLIDAYS, RATES, STILL_VALID: RATES, RATE_PAGE: RATES,
+  HOLIDAYS, NO_HOLIDAYS: HOLIDAYS, EID: HOLIDAYS, PROCLAMATION: HOLIDAYS, PROCLAMATION_LIST: HOLIDAYS, RATES, STILL_VALID: RATES, RATE_PAGE: RATES,
 }
 const CHECK = {
   OK: { Icon: Check, color: 'text-green-700 dark:text-green-400', word: 'Good: ' },

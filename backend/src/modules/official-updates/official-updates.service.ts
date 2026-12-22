@@ -5,12 +5,13 @@ import { KEYS, missingFrom, OfficialRatesService, type Admin, type OfficialKey }
 import { RatePagesService } from '../official-rates/rate-pages.service';
 import type { HolidayDay } from '../work-days/holidays';
 import { HolidaysService } from '../work-days/holidays.service';
-import { checkHolidays, missingEid, shortDay, type Check } from './holiday-checks';
+import { aroundMonth, missingEids } from './eid';
+import { checkHolidays, shortDay, type Check } from './holiday-checks';
 import { HolidayWatchService } from './holiday-watch.service';
 
 export interface UpdateItem {
   /** What the buttons work on, together with `id`. */
-  kind: 'HOLIDAYS' | 'RATES' | 'STILL_VALID' | 'PROCLAMATION' | 'PROCLAMATION_LIST' | 'RATE_PAGE' | 'NO_HOLIDAYS';
+  kind: 'HOLIDAYS' | 'RATES' | 'STILL_VALID' | 'PROCLAMATION' | 'PROCLAMATION_LIST' | 'RATE_PAGE' | 'NO_HOLIDAYS' | 'EID';
   id: string;
   title: string;
   lines: string[];
@@ -88,14 +89,14 @@ export class OfficialUpdatesService {
     };
   }
 
-  async approveHolidays(admin: Admin, id: string, seen: string) {
+  async approveHolidays(admin: Admin, id: string, seen: string, now = new Date()) {
     const comparison = await this.holidays.compare(id);
     // The code covers every day on the list, and confirm checks it again under the lock. So what passes here
     // is what gets confirmed.
     if (comparison.seen !== seen) throw CHANGED();
     const { list } = comparison;
-    if (!passes(checkHolidays(list.year, list.days, list.issuance))) throw NEEDS_LOOK();
-    return this.holidays.confirm(admin, id, seen, new Date(), { onChecks: true });
+    if (!passes(checkHolidays(list.year, list.days, list.issuance, today(now)))) throw NEEDS_LOOK();
+    return this.holidays.confirm(admin, id, seen, now, { onChecks: true });
   }
 
   async approveRates(admin: Admin, id: string, seen: string, now = new Date()) {
@@ -122,11 +123,18 @@ export class OfficialUpdatesService {
     const toCome: string[] = [];
     for (const { year, current, drafts } of years) {
       if (year < thisYear && !drafts.length) continue;
-      if (current && year >= thisYear) toCome.push(...missingEid(current.days).map((name) => `${name} ${year}`));
+      if (year >= thisYear) {
+        const lists = [...(current ? [current] : []), ...drafts];
+        const missing = missingEids(year, current?.days ?? [], day);
+        // A draft that has it waits for approval on this page already. Without any list, that is what is said
+        const waiting = missing.filter((e) => lists.length && !drafts.some((d) => !missingEids(year, d.days, day).some((m) => m.expected === e.expected)));
+        items.push(...waiting.filter((e) => e.isSoon).map((e) => eidItem(year, e)));
+        if (current) toCome.push(...missing.filter((e) => !e.isSoon).map((e) => `${e.name} ${year}`));
+      }
       for (const draft of drafts) {
         const comparison = await this.holidays.compare(draft.id).catch(() => null);
         if (!comparison) continue; // approved or removed meanwhile
-        const checks = checkHolidays(year, comparison.list.days, comparison.list.issuance);
+        const checks = checkHolidays(year, comparison.list.days, comparison.list.issuance, day);
         items.push({
           kind: 'HOLIDAYS', id: draft.id, title: current ? `Holidays of ${year} change` : `Holidays of ${year}`,
           lines: [comparison.blocked ?? (current ? changes(comparison.rows) : counts(comparison.list.days)), ...comparison.warnings],
@@ -199,7 +207,10 @@ export class OfficialUpdatesService {
       if (!missingFrom(through, month)) continue;
       const first = through ? addMonths(through, 1) : month;
       if (b.drafts.some((d) => d.from <= first && d.through >= first)) continue;
-      const until = `${first.slice(0, 4)}-12`;
+      // New rates are often signed in the last days of a year. So before it starts only its January can be
+      // taken over, and in January, once more has shown, the rest of the year.
+      const isNextYear = first.slice(0, 4) > month.slice(0, 4);
+      const until = isNextYear ? first : `${first.slice(0, 4)}-12`;
       const latest = [...b.past, ...(b.current ? [b.current] : []), ...b.upcoming].find((r) => r.id === b.latestId);
       const page = await this.pages.view(b.key, now);
       // Rates that start later can't fill the months before them
@@ -215,6 +226,7 @@ export class OfficialUpdatesService {
           kind: 'STILL_VALID', id: b.key, title: `${b.name} rates for ${first.slice(0, 4)}`,
           lines: [
             `${through ? `Confirmed only through ${monthName(through)}` : `None are confirmed for ${monthName(month)}`}. The same numbers can go on through ${monthName(until)}.`,
+            ...(isNextYear ? ['New rates can still come, so we ask again in January for the rest of the year.'] : []),
             ...(latest?.note ? [`Still open: ${latest.note}`] : []),
           ],
           checks,
@@ -236,6 +248,21 @@ function pageCheck(page: RatePageView, now: Date): Check {
     return { state: 'WARN', text: 'The official page was not read lately' };
   }
   return { state: 'OK', text: 'Nothing new on the official page' };
+}
+
+/** Around when, never a day: only the proclamation says which day it is. */
+function eidItem(year: number, eid: ReturnType<typeof missingEids>[number]): UpdateItem {
+  const [name, month] = [`${eid.name} ${year}`, aroundMonth(eid.expected!)];
+  return {
+    kind: 'EID', id: `${eid.key}-${eid.expected!.slice(0, 7)}`, checks: [], seen: null,
+    title: eid.isPast ? `${name} is missing from the holidays` : `${name} should be announced soon, around ${month}`,
+    lines: [
+      eid.isPast
+        ? `It should have been around ${month}. Find the proclamation and add the day. Until then no place has it.`
+        : 'Add it when the proclamation is out.',
+    ],
+    source: { name: 'Official Gazette', link: 'https://www.officialgazette.gov.ph/' },
+  };
 }
 
 const counts = (days: HolidayDay[]) => {

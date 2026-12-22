@@ -88,10 +88,10 @@ export class HolidayWatchService {
   }
 
   private async watch(): Promise<HolidayWatch> {
-    return (
-      (await this.prisma.holidayWatch.findUnique({ where: { id: ID } })) ??
-      (await this.prisma.holidayWatch.upsert({ where: { id: ID }, update: {}, create: { id: ID } }))
-    );
+    const there = await this.prisma.holidayWatch.findUnique({ where: { id: ID } });
+    if (there) return there;
+    await this.prisma.holidayWatch.createMany({ data: { id: ID }, skipDuplicates: true });
+    return this.prisma.holidayWatch.findUniqueOrThrow({ where: { id: ID } });
   }
 
   private async check(now: Date) {

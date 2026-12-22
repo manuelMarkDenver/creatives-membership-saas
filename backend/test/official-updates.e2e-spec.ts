@@ -112,6 +112,14 @@ describe('Official updates (e2e)', () => {
     expect(await prisma.holidayList.count({ where: { status: 'CONFIRMED' } })).toBe(0);
   });
 
+  it('many opening the page at once on a new server: nobody gets an error', async () => {
+    await prisma.officialRatePage.deleteMany();
+    await prisma.holidayWatch.deleteMany();
+    const answers = await Promise.all(Array.from({ length: 8 }, () => call('get', '')));
+    expect(answers.map((a) => a.status)).toEqual(Array(8).fill(200));
+    expect(await prisma.officialRatePage.count()).toBe(3);
+  });
+
   describe('holidays', () => {
     it('a failed check: no code to approve with, and the button is refused with the real code too', async () => {
       const bad = await item('Holidays of 2027');
@@ -155,19 +163,45 @@ describe('Official updates (e2e)', () => {
       expect(await prisma.holidayList.count({ where: { year: 2027 } })).toBe(1);
     });
 
-    it('a change of a confirmed list says what changes', async () => {
+    it('reminds of Eid from four weeks before until it is confirmed, and says when it is missing', async () => {
+      const eid = async (day: string) =>
+        (await updates.overview(new Date(`${day}T00:30:00+08:00`))).items.filter((i) => i.kind === 'EID').map((i) => i.title);
+      const [soon, missing] = ["Eid'l Fitr 2027 should be announced soon, around March", "Eid'l Fitr 2027 is missing from the holidays"];
+      expect(await eid('2026-12-22')).toEqual([]);
+      expect(await eid('2027-02-08')).toEqual([]);
+      expect(await eid('2027-02-09')).toEqual([soon]);
+      expect((await updates.overview(new Date('2027-02-09T04:00:00Z'))).toCome).toEqual(["Eid'l Adha 2027"]);
+      expect(await eid('2027-03-12')).toEqual([soon]);
+      expect(await eid('2027-03-13')).toEqual([missing]);
+      expect(await eid('2027-04-18')).toEqual([missing, "Eid'l Adha 2027 should be announced soon, around May"]);
+      const shown = JSON.stringify((await updates.overview(new Date('2027-02-20T04:00:00Z'))).items.filter((i) => i.kind === 'EID'));
+      expect(shown).not.toMatch(/Mar(ch)? \d|2027-03-\d/);
+
       const row = await prisma.holidayList.findFirstOrThrow({ where: { year: 2027, status: 'CONFIRMED' } });
-      const days = [...(row.days as { name: string }[]).filter((d) => d.name !== 'Christmas Eve'), { date: '2027-03-10', name: "Eid'l Fitr", kind: 'REGULAR' }];
+      expect(JSON.stringify(row.days)).not.toMatch(/fitr|adha/i);
+      const { id } = await holidays.addDraft(admin, {
+        year: 2027, issuance: row.issuance, source: row.source, days: [...(row.days as object[]), { date: '2027-03-10', name: "Eid'l Fitr", kind: 'REGULAR' }],
+      });
+      expect(await eid('2027-03-01')).toEqual([]); // the draft itself waits there
+      await holidays.confirm(admin, id, (await holidays.compare(id)).seen, new Date(Date.now() + 60_000)); // the clock stands still here
+      expect(await eid('2027-03-13')).toEqual([]);
+      expect(await eid('2027-04-18')).toEqual(["Eid'l Adha 2027 should be announced soon, around May"]);
+      expect(await eid('2027-05-20')).toEqual(["Eid'l Adha 2027 is missing from the holidays"]);
+    });
+
+    it('a change of a confirmed list says what changes', async () => {
+      const row = await prisma.holidayList.findFirstOrThrow({ where: { year: 2027, status: 'CONFIRMED' }, orderBy: { confirmedAt: 'desc' } });
+      const days = [...(row.days as { name: string }[]).filter((d) => d.name !== 'Christmas Eve'), { date: '2027-05-17', name: "Eid'l Adha", kind: 'REGULAR' }];
       const { id } = await holidays.addDraft(admin, { year: 2027, days, issuance: row.issuance, source: row.source });
-      expect(await item('Holidays of 2027 change')).toMatchObject({ id, seen: null, lines: ["New: Eid'l Fitr (Mar 10). Taken off: Christmas Eve (Dec 24)."] });
+      expect(await item('Holidays of 2027 change')).toMatchObject({ id, seen: null, lines: ["New: Eid'l Adha (May 17). Taken off: Christmas Eve (Dec 24)."] });
       await holidays.removeDraft(id);
     });
   });
 
   describe('rates', () => {
-    const page = (key: string) => prisma.officialRatePage.update({ where: { benefit: key as 'SSS' }, data: { triedAt: NOW, readAt: NOW, problem: null, seenLines: ['a'], lastLines: ['a'] } });
+    const page = (key: string, at = NOW) => prisma.officialRatePage.update({ where: { benefit: key as 'SSS' }, data: { triedAt: at, readAt: at, problem: null, seenLines: ['a'], lastLines: ['a'] } });
 
-    it('running out: waits for a look at the official page, then goes on through next year', async () => {
+    it('running out: waits for a look at the official page, then only January goes on while it is still the year before', async () => {
       const before = await item('SSS rates for 2027');
       expect(before).toMatchObject({ kind: 'STILL_VALID', seen: null, checks: [{ state: 'WARN', text: 'The official page was not read lately' }] });
       await page('SSS');
@@ -178,16 +212,37 @@ describe('Official updates (e2e)', () => {
       expect((await item('SSS rates for 2027')).seen).toBeNull();
       await page('SSS');
       await call('post', '/still-valid/sss/approve', { seen: ready.seen }).expect(200);
-      expect(await prisma.officialRate.findUnique({ where: { id: 'first-sss' } })).toMatchObject({ throughMonth: '2027-12', checkedByName: 'SUPER_ADMIN Test' });
-      expect(await prisma.authEvent.findMany({ where: { type: 'OFFICIAL_RATE_STILL_VALID' } })).toMatchObject([{ userId: admin.id, meta: { through: '2027-12', onChecks: true } }]);
+      expect(await prisma.officialRate.findUnique({ where: { id: 'first-sss' } })).toMatchObject({ throughMonth: '2027-01', checkedByName: 'SUPER_ADMIN Test' });
+      expect(await prisma.authEvent.findMany({ where: { type: 'OFFICIAL_RATE_STILL_VALID' } })).toMatchObject([{ userId: admin.id, meta: { through: '2027-01', onChecks: true } }]);
       expect(await item('SSS rates for 2027')).toBeUndefined();
       await call('post', '/still-valid/sss/approve', { seen: ready.seen }).expect(409);
+    });
+
+    it('asks again from January 1 for the rest of the year, and still when January has run out', async () => {
+      const at = (day: string) => new Date(`${day}T00:30:00+08:00`);
+      const title = 'SSS rates for 2027';
+      expect(await item(title, at('2026-12-31'))).toBeUndefined();
+      for (const [day, first] of [['2027-01-01', 'Confirmed only through January 2027'], ['2027-01-31', 'Confirmed only through January 2027'], ['2027-02-01', 'None are confirmed for February 2027']]) {
+        await page('SSS', at(day));
+        const again = await item(title, at(day));
+        expect([day, again.lines]).toEqual([day, [`${first}. The same numbers can go on through December 2027.`]]);
+        expect(again.seen).toEqual(expect.any(String));
+      }
+      await page('SSS', at('2027-01-01'));
+      const { seen } = await item(title, at('2027-01-01'));
+      await updates.approveStillValid(admin, 'sss', seen!, at('2027-01-01'));
+      expect((await prisma.officialRate.findUniqueOrThrow({ where: { id: 'first-sss' } })).throughMonth).toBe('2027-12');
+      for (const day of ['2027-01-01', '2027-01-31', '2027-02-01']) expect(await item(title, at(day))).toBeUndefined();
     });
 
     it('an open question about a rate is shown and stays', async () => {
       await page('PAGIBIG');
       const it_ = await item('Pag-IBIG rates for 2027');
-      expect(it_.lines[1]).toContain('Still open: Read from a copy');
+      expect(it_.lines.slice(0, 2)).toEqual([
+        'Confirmed only through December 2026. The same numbers can go on through January 2027.',
+        'New rates can still come, so we ask again in January for the rest of the year.',
+      ]);
+      expect(it_.lines[2]).toContain('Still open: Read from a copy');
       await call('post', '/still-valid/pagibig/approve', { seen: it_.seen }).expect(200);
       expect((await prisma.officialRate.findUniqueOrThrow({ where: { id: 'first-pagibig' } })).note).toContain('Read from a copy');
     });

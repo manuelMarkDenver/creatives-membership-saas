@@ -138,10 +138,11 @@ export class RatePagesService {
 
   private async page(key: OfficialKey) {
     const benefit = BENEFIT[key];
-    return (
-      (await this.prisma.officialRatePage.findUnique({ where: { benefit } })) ??
-      (await this.prisma.officialRatePage.upsert({ where: { benefit }, update: {}, create: { benefit, url: FIRST_PAGES[key] } }))
-    );
+    const there = await this.prisma.officialRatePage.findUnique({ where: { benefit } });
+    if (there) return there;
+    // Two at once make it once; an upsert would let the second one fail
+    await this.prisma.officialRatePage.createMany({ data: { benefit, url: FIRST_PAGES[key] }, skipDuplicates: true });
+    return this.prisma.officialRatePage.findUniqueOrThrow({ where: { benefit } });
   }
 
   private async check(page: OfficialRatePage, now: Date) {

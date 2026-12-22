@@ -1,4 +1,5 @@
 import type { HolidayDay } from '../work-days/holidays';
+import { missingEids } from './eid';
 import { sameDay } from '../work-days/holidays';
 import { philippineHolidays } from '../work-days/philippine-holidays';
 
@@ -49,11 +50,6 @@ const HOLY: Rule[] = [
 ];
 /** Special, so not in the law, but always the day before Easter. */
 const BLACK_SATURDAY: Rule = ['Black Saturday', /black saturday/, (y) => plus(easter(y), -1)];
-/** Declared each year by a proclamation of its own, a week or so ahead. */
-const EID: [string, RegExp][] = [
-  ["Eid'l Fitr", /fitr/],
-  ["Eid'l Adha", /adha/],
-];
 
 const plain = (name: string) => name.toLowerCase().replace(/[’‘`]/g, "'").trim();
 const list = (names: string[]) => [...new Set(names)].slice(0, 4).join(', ') + (new Set(names).size > 4 ? ' and more' : '');
@@ -65,26 +61,26 @@ export const shortDay = (date: string) => `${MONTHS[Number(date.slice(5, 7)) - 1
  * What can be checked about a year's list without a person: against the law, the calendar and the proclamations
  * we have read. Each of these can fail, and then the list can't be approved without looking at every day.
  */
-export function checkHolidays(year: number, days: HolidayDay[], issuance: string): Check[] {
+export function checkHolidays(year: number, days: HolidayDay[], issuance: string, today: string): Check[] {
   const check = (good: string, wrong: string[], bad: string): Check =>
     wrong.length ? { state: 'WARN', text: `${bad}: ${list(wrong)}` } : { state: 'OK', text: good };
-  const find = ([, is]: Rule | [string, RegExp]) => days.filter((d) => is.test(plain(d.name)));
+  const find = ([, is]: Rule) => days.filter((d) => is.test(plain(d.name)));
   /** There, but on another day than the rule says. */
   const misplaced = (rules: Rule[]) =>
     rules.flatMap((r) => find(r).filter((d) => d.date !== r[2](year)).map((d) => `${d.name} should be ${shortDay(r[2](year))}`));
 
   const byLaw = [...SAME_DATE, HEROES, ...HOLY];
   const known = philippineHolidays(year);
-  const eid = EID.map(([name, is]) => ({ name, found: find([name, is]) }));
-  const toCome = eid.filter((e) => !e.found.length).map((e) => e.name);
+  const eid = missingEids(year, days, today);
+  const [past, toCome] = [eid.filter((e) => e.isPast), eid.filter((e) => !e.isPast)].map((some) => some.map((e) => e.name));
   const isIn = (d: HolidayDay, all: HolidayDay[]) => all.some((x) => sameDay(x, d) && x.kind === d.kind);
 
-  const checks = [
+  const checks: Check[] = [
     check(
       'All 10 regular holidays of the law are there',
       [
         ...byLaw.filter((r) => !find(r).some((d) => d.kind === 'REGULAR')).map(([name]) => name),
-        ...eid.flatMap((e) => e.found.filter((d) => d.kind !== 'REGULAR').map((d) => d.name)),
+        ...days.filter((d) => /fitr|adha/i.test(d.name) && d.kind !== 'REGULAR').map((d) => d.name),
       ],
       'Missing, or not a regular holiday',
     ),
@@ -115,8 +111,7 @@ export function checkHolidays(year: number, days: HolidayDay[], issuance: string
           'Different from the proclamations we read',
         ),
   ];
-  return toCome.length ? [...checks, { state: 'TO_COME', text: `Still to be announced: ${toCome.join(', ')}` }] : checks;
+  if (past.length) checks.push({ state: 'WARN', text: `Already past, but not on the list: ${past.join(', ')}` });
+  if (toCome.length) checks.push({ state: 'TO_COME', text: `Still to be announced: ${toCome.join(', ')}` });
+  return checks;
 }
-
-export const missingEid = (days: HolidayDay[]) =>
-  EID.filter(([, is]) => !days.some((d) => is.test(plain(d.name)))).map(([name]) => name);
