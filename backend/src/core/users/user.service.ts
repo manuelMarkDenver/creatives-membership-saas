@@ -706,11 +706,16 @@ export class UsersService {
         // Handle CLIENT role filtering - CLIENT is a platform role, not business role
         if (filters.role === 'CLIENT') {
           whereClause.role = 'CLIENT';
-          // Only show CLIENTs who have at least one gym membership subscription
-          // This excludes prospects/leads who have no subscription history
-          whereClause.gymMemberSubscriptions = {
-            some: {}, // Has at least one subscription record
-          };
+          // Everyone who belongs here, with or without a pass: homes and offices have none, and a
+          // tablet can add someone before selling them one. A bare CLIENT (a lead) has neither.
+          whereClause.AND = [
+            {
+              OR: [
+                { gymMemberProfile: { isNot: null } },
+                { gymMemberSubscriptions: { some: {} } },
+              ],
+            },
+          ];
         } else {
           whereClause.role = filters.role;
         }
@@ -744,28 +749,25 @@ export class UsersService {
           requestingUser?.gymUserBranches.map((ub) => ub.branchId) || [];
 
         if (accessibleBranchIds.length > 0) {
-          // For members (CLIENT), filter by customers who have subscriptions in accessible branches
+          // For members (CLIENT): their home branch, or a pass sold there, is one of the caller's branches
           if (filters.role === 'CLIENT' || whereClause.role === 'CLIENT') {
-            const membersInAccessibleBranches =
-              await this.prisma.gymMemberSubscription.findMany({
-                where: {
-                  tenantId,
-                  branchId: { in: accessibleBranchIds },
-                  // Include both ACTIVE and CANCELLED members so frontend can filter properly
-                  status: { in: ['ACTIVE', 'CANCELLED'] },
+            whereClause.AND.push({
+              OR: [
+                {
+                  gymMemberProfile: {
+                    is: { primaryBranchId: { in: accessibleBranchIds } },
+                  },
                 },
-                select: { memberId: true },
-                distinct: ['memberId'],
-              });
-
-            const memberUserIds = membersInAccessibleBranches.map(
-              (cs) => cs.memberId,
-            );
-            if (memberUserIds.length > 0) {
-              whereClause.id = { in: memberUserIds };
-            } else {
-              whereClause.id = { in: [] }; // No accessible members
-            }
+                {
+                  gymMemberSubscriptions: {
+                    some: {
+                      branchId: { in: accessibleBranchIds },
+                      status: { in: ['ACTIVE', 'CANCELLED'] },
+                    },
+                  },
+                },
+              ],
+            });
           }
           // For staff/managers, show users who have branch assignments in accessible branches
           else if (['MANAGER', 'STAFF'].includes(filters.role || '')) {
