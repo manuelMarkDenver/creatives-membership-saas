@@ -80,6 +80,8 @@ model Tenant {
   workSchedules                   WorkSchedule[]
   workScheduleUses                WorkScheduleUse[]
   placeHolidays                   PlaceHoliday[]
+  leaveKinds                      LeaveKind[]
+  leaves                          Leave[]
 }
 
 model Branch {
@@ -250,6 +252,7 @@ model User {
   tenant                    Tenant?                   @relation(fields: [tenantId], references: [id])
   createdActivities         Activity[]                @relation("ActivityCreatedBy")
   correctionsAbout          EventCorrection[]         @relation("EventCorrectionMember")
+  leaves                    Leave[]
   workScheduleUses          WorkScheduleUse[]
   correctionsMade           EventCorrection[]         @relation("EventCorrectionCreatedBy")
   viewAsSessions            ViewAsSession[]
@@ -1636,4 +1639,64 @@ model PlaceHoliday {
   tenant        Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 
   @@index([tenantId, date])
+}
+
+/// A kind of leave a place gives, under its own name.
+model LeaveKind {
+  id          String    @id @default(uuid())
+  tenantId    String
+  name        String
+  paid        Boolean
+  /// Per calendar year, whole or half days. Null = no limit. Going over is allowed.
+  daysPerYear Float?
+  archivedAt  DateTime?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @updatedAt
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  leaves      Leave[]
+
+  @@index([tenantId])
+}
+
+/// Someone's leave. Removed ones stay, without their days, to show who took it back and when.
+model Leave {
+  id            String     @id @default(uuid())
+  tenantId      String
+  memberId      String
+  kindId        String
+  /// As it was when added: changing the kind later doesn't change leave that was given.
+  paid          Boolean
+  /// YYYY-MM-DD
+  from          String
+  to            String
+  /// Half of each day.
+  half          Boolean    @default(false)
+  /// Days it took off, in whole and half days.
+  dayCount      Float
+  note          String?
+  createdById   String?
+  createdByName String?
+  createdAt     DateTime   @default(now())
+  removedAt     DateTime?
+  removedById   String?
+  removedByName String?
+  tenant        Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  member        User       @relation(fields: [memberId], references: [id], onDelete: Cascade)
+  kind          LeaveKind  @relation(fields: [kindId], references: [id], onDelete: NoAction)
+  days          LeaveDay[]
+
+  @@index([tenantId, memberId, from])
+}
+
+/// The working days a leave covers, as the schedule was when it was added.
+model LeaveDay {
+  leaveId  String
+  memberId String
+  date     String
+  /// 1 or 0.5
+  share    Float
+  leave    Leave  @relation(fields: [leaveId], references: [id], onDelete: Cascade)
+
+  @@id([memberId, date])
+  @@index([leaveId])
 }

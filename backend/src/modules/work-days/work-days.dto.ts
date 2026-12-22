@@ -1,6 +1,6 @@
 import { HolidayKind } from '@prisma/client';
 import { Transform } from 'class-transformer';
-import { Equals, IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsOptional, IsString, Length, Max, MaxLength, Min, ValidateIf } from 'class-validator';
+import { Equals, IsArray, IsBoolean, IsIn, IsInt, IsNotEmpty, IsNumber, IsOptional, IsString, Length, Matches, Max, MaxLength, Min, ValidateIf } from 'class-validator';
 
 export const Trim = () => Transform(({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value));
 /** Left out is fine, null isn't. */
@@ -105,4 +105,82 @@ export class PlaceHolidayDto {
   @Optional()
   @IsIn(Object.values(HolidayKind))
   kind?: HolidayKind;
+}
+
+export class LeaveKindDto {
+  @Trim()
+  @IsString()
+  @Length(1, 60, { message: 'Type a name of at most 60 characters' })
+  name: string;
+
+  @IsBoolean()
+  paid: boolean;
+
+  /** Whole or half days. Null = no limit. */
+  @ValidateIf((_, value) => value !== null)
+  @IsNumber()
+  @Min(0.5)
+  @Max(366)
+  daysPerYear: number | null;
+}
+
+export class ChangeLeaveKindDto {
+  @Optional()
+  @Trim()
+  @IsString()
+  @Length(1, 60, { message: 'Type a name of at most 60 characters' })
+  name?: string;
+
+  @Optional()
+  @IsBoolean()
+  paid?: boolean;
+
+  @IsOptional() // null = no limit
+  @IsNumber()
+  @Min(0.5)
+  @Max(366)
+  daysPerYear?: number | null;
+
+  @Optional()
+  @IsBoolean()
+  archived?: boolean;
+}
+
+export class LeaveDto {
+  @IsString()
+  memberId: string;
+
+  @IsString()
+  kindId: string;
+
+  @IsString()
+  from: string;
+
+  @IsString()
+  to: string;
+
+  /** Half of each day. */
+  @IsBoolean()
+  half: boolean;
+
+  @Optional()
+  @Trim()
+  @IsString()
+  @MaxLength(200)
+  note?: string;
+}
+
+const DATE_ONLY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** The same days and person as GET /admin/hours. */
+export class MarksQueryDto {
+  @Matches(DATE_ONLY, { message: 'from must be YYYY-MM-DD' })
+  from: string;
+
+  @Matches(DATE_ONLY, { message: 'to must be YYYY-MM-DD' })
+  to: string;
+
+  @IsOptional()
+  @IsString()
+  memberId?: string;
 }
