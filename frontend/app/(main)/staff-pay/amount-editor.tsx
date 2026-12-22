@@ -29,6 +29,8 @@ interface BoxProps {
   label?: string
   /** The highest amount, in pesos. A million when left out. */
   max?: number
+  /** A minus is fine: tax that is given back. */
+  allowMinus?: boolean
   name: string
   now: Amounts
   withEmployer: boolean
@@ -77,7 +79,9 @@ export function AmountBox(props: BoxProps) {
   const boxOf = (text: string, was: number | null, isTyped: boolean | undefined) => {
     if (text === toInput(was)) return { ok: true, changed: false, centavos: isTyped ? was : null }
     if (!text.trim()) return { ok: true, changed: isTyped === true, centavos: null }
-    const centavos = toCentavos(text, max)
+    const isMinus = !!props.allowMinus && text.trim().startsWith('-')
+    const amount = toCentavos(isMinus ? text.trim().slice(1) : text, max)
+    const centavos = amount !== null && isMinus ? -amount : amount
     return { ok: centavos !== null, changed: true, centavos }
   }
   const own = boxOf(employee, now.employee, now.typed?.employee)
@@ -160,7 +164,7 @@ export function AmountBox(props: BoxProps) {
             </div>
           </div>
           {(!own.ok || !other.ok) && (
-            <p className="text-sm text-destructive">Type an amount from 0 to {max.toLocaleString('en-US')}, with at most 2 decimals.</p>
+            <p className="text-sm text-destructive">Type an amount from 0 to {max.toLocaleString('en-US')}, with at most 2 decimals.{props.allowMinus && ' With a minus in front it is given back.'}</p>
           )}
         </form>
       )}

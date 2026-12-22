@@ -32,6 +32,7 @@ import { canUsePay } from '@/lib/pay-access'
 import { count, duration, money, monthText, periodText, saveFile, shortDay, tapsText } from './format'
 import { People } from './people'
 import { PrintView, type ToPrint } from './print'
+import { Payday } from './tax'
 
 const WARN = 'rounded-xl border border-amber-300 bg-amber-50 text-amber-900 dark:border-amber-800 dark:bg-amber-950 dark:text-amber-100'
 const STATUS: Record<PayPeriodItem['status'], string> = { OPEN: '', APPROVED: ' · Locked', REOPENED: ' · Reopened' }
@@ -69,6 +70,8 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
   const params = useSearchParams()
   const queryClient = useQueryClient()
   const { config } = usePlaceConfig()
+  const { data: profile } = useProfile()
+  const readOnly = (profile?.role as string) === 'SUPER_ADMIN'
   const [open, setOpen] = useState<'lock' | 'reopen' | null>(null)
   const [printing, setPrinting] = useState<ToPrint | null>(null)
   /** Where the page opened. Kept, so locking doesn't jump to the next period. */
@@ -213,6 +216,7 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
               ))}
             </section>
           )}
+          {view.paidOn && <Payday key={view.paidOn} view={view} canChange={isOpen && !readOnly} onSaved={refresh} />}
           {isOpen && view.month?.canChange && <LastOfMonth view={view} onSaved={refresh} />}
           {isOpen && <MissingTapOuts tenantId={tenantId} people={view.people} onChanged={refresh} />}
           {view.people.length === 0 ? (

@@ -28,6 +28,7 @@ export interface PayOverview {
   price: { centavosPerMonth: number; for: string; free: boolean }
   /** Switched on in the settings. */
   thirteenthMonth: boolean
+  withholdingTax: boolean
 }
 
 export interface PayRate {
@@ -136,7 +137,19 @@ export interface PayLine {
   /** Both only where the place uses any of it. */
   premiums?: PremiumItem[]
   overtime?: PossibleOvertime[]
+  /** Only where the place works out the withholding tax. The amount is the item with benefitId TAX. */
+  tax?: {
+    paidOn: string
+    taxableCentavos: number | null
+    minimumWage: boolean | null
+    /** What has to be answered first: about the person, or about the place's own additions. */
+    asks: 'PERSON' | 'ADDITIONS' | null
+    /** They worked here this year before the first payday with tax. */
+    gap: { from: string; day: string } | null
+  }
 }
+
+export const TAX = 'tax'
 
 export interface PayRecord extends Period {
   id: string
@@ -180,6 +193,8 @@ export interface PayPeriodView extends Period {
   isEmpty: boolean
   fingerprint: string
   changedSince: { memberId: string; name: string; date: string; lockedSeconds: number; nowSeconds: number }[]
+  /** Only where the place works out the tax, which goes by this day. */
+  paidOn?: string
 }
 
 export type PayRule = (
@@ -200,6 +215,8 @@ export interface PayBenefit {
   countsAsPay: boolean
   /** An addition that is basic pay for the 13th month here. */
   partOfBasic: boolean
+  /** What an addition is for the withholding tax. null = nobody said, so the tax is asked for. */
+  tax: AdditionTax | null
   /** Who differs from forEveryone. */
   people: { memberId: string; on: boolean }[]
   /** Oldest first. None = amounts are typed. */
@@ -322,6 +339,52 @@ export interface ThirteenthView {
   fingerprint: string
 }
 
+/** Fixed allowance, extra pay such as commission, bonus under the yearly limit, not taxed. */
+export type AdditionTax = 'REGULAR' | 'EXTRA' | 'BENEFIT' | 'FREE'
+
+/** Pay of a year from before, or from somewhere else. */
+export interface YearSoFar {
+  taxableCentavos: number
+  withheldCentavos: number
+  benefitsCentavos: number
+}
+
+export interface TaxPerson {
+  memberId: string
+  name: string
+  employeeCode: string | null
+  startsOn: string | null
+  /** Oldest first. startsOn null = always. */
+  wages: { startsOn: string | null; minimumWage: boolean; by: string; at: string }[]
+  earlierEmployer: boolean | null
+  other: (YearSoFar & { months: number | null }) | null
+  before: (YearSoFar & { day: string }) | null
+  typed: { by: string; at: string } | null
+}
+
+export interface TaxSettings {
+  isOn: boolean
+  year: number
+  /** Last day the BIR table was checked for. null = not for today. */
+  checkedThrough: string | null
+  /** The place's own deductions that look like tax: they would be taken on top. */
+  ownTaxLines: string[]
+  smallBenefits: { name: string; limit: string }[]
+  people: TaxPerson[]
+}
+
+/** Only what is sent changes; null takes an answer back. */
+export interface TaxAnswers {
+  memberId: string
+  year: number
+  minimumWage?: boolean | null
+  /** First day of that answer. Left out = always. */
+  startsOn?: string
+  earlierEmployer?: boolean | null
+  other?: TaxPerson['other']
+  before?: TaxPerson['before']
+}
+
 const BASE = '/admin/staff-pay'
 
 export const staffPayApi = {
@@ -341,7 +404,7 @@ export const staffPayApi = {
     (await apiClient.get(`${BASE}/people/${memberId}/rates`)).data,
   addRate: async (body: PayRate & { memberId: string }) => (await apiClient.post(`${BASE}/rates`, body)).data,
   removeRate: async (id: string) => (await apiClient.delete(`${BASE}/rates/${id}`)).data,
-  /** Both null = back to the calculated amount. `what`: a benefit's id, a premium's key, or 'missed'. */
+  /** Both null = back to the calculated amount. `what`: a benefit's id, a premium's key, 'missed', or TAX. */
   saveAmount: async (
     body: Period & { memberId: string; what: string; employeeCentavos: number | null; employerCentavos: number | null },
   ) => (await apiClient.put(`${BASE}/amounts`, body)).data,
@@ -351,6 +414,10 @@ export const staffPayApi = {
   savePremiums: async (body: PremiumChange): Promise<PremiumSettings> => (await apiClient.put(`${BASE}/premiums`, body)).data,
   tickOvertime: async (body: { memberId: string; date: string; ticked: boolean }) =>
     (await apiClient.put(`${BASE}/overtime`, body)).data,
+  tax: async (year: number): Promise<TaxSettings> => (await apiClient.get(`${BASE}/tax`, { params: { year } })).data,
+  switchTax: async (isOn: boolean): Promise<TaxSettings> => (await apiClient.put(`${BASE}/tax/switch`, { isOn })).data,
+  saveTaxPerson: async (body: TaxAnswers) => (await apiClient.put(`${BASE}/tax/people`, body)).data,
+  savePayday: async (body: Period & { paidOn: string }) => (await apiClient.put(`${BASE}/tax/payday`, body)).data,
   thirteenth: async (year: number): Promise<ThirteenthView> => (await apiClient.get(`${BASE}/thirteenth`, { params: { year } })).data,
   switchThirteenth: async (isOn: boolean): Promise<{ isOn: boolean }> => (await apiClient.put(`${BASE}/thirteenth/switch`, { isOn })).data,
   /** null = take back what was typed. */
@@ -381,7 +448,7 @@ export const staffPayApi = {
     (await apiClient.put(`${BASE}/benefits/official`, { official, isOn })).data,
   changeBenefit: async (
     id: string,
-    body: Partial<Pick<PayBenefit, 'name' | 'takes' | 'forEveryone' | 'countsAsPay' | 'partOfBasic'>>,
+    body: Partial<Pick<PayBenefit, 'name' | 'takes' | 'forEveryone' | 'countsAsPay' | 'partOfBasic' | 'tax'>>,
   ): Promise<PayBenefit[]> => (await apiClient.put(`${BASE}/benefits/${id}`, body)).data,
   removeBenefit: async (id: string): Promise<PayBenefit[]> => (await apiClient.delete(`${BASE}/benefits/${id}`)).data,
   setRule: async (id: string, startsIn: string, rule: PayRule): Promise<PayBenefit[]> =>

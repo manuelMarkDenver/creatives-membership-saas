@@ -125,6 +125,7 @@ function Heading({ view, title }: { view: PayPeriodView; title: string }) {
       </div>
       <div className="shrink-0 text-right">
         <p className="font-bold">{periodText(view)}</p>
+        {view.paidOn && <p>Paid {fullDay(view.paidOn)}</p>}
         <p className="quiet">{state}</p>
       </div>
     </header>

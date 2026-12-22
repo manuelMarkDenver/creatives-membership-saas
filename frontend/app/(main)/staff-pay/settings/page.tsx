@@ -20,6 +20,7 @@ import { ScheduleDialog, SCHEDULES } from '../dialogs'
 import { count, fullDay, monthText } from '../format'
 import { BenefitDialog, RemoveDialog, RuleDialog, TAKES } from './benefit-dialogs'
 import { Premiums } from './premiums'
+import { Tax, TaxKind } from './tax'
 
 export default function StaffPaySettingsPage() {
   const { data: profile } = useProfile()
@@ -65,7 +66,8 @@ function Settings({ tenantId, readOnly }: { tenantId: string; readOnly: boolean 
       )}
       <Premiums tenantId={tenantId} readOnly={readOnly} />
       {overview.data && <ThirteenthSwitch isOn={overview.data.thirteenthMonth} readOnly={readOnly} onSaved={refresh} />}
-      <section aria-label="Benefits and deductions" className="space-y-3">
+      {overview.data && <Tax tenantId={tenantId} isOn={overview.data.withholdingTax} readOnly={readOnly} onSaved={refresh} />}
+      <section id="benefits" aria-label="Benefits and deductions" className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
             <h2 className="text-lg font-semibold">Benefits and deductions</h2>
@@ -92,6 +94,7 @@ function Settings({ tenantId, readOnly }: { tenantId: string; readOnly: boolean 
                 benefit={b}
                 readOnly={readOnly}
                 hasThirteenth={!!overview.data?.thirteenthMonth}
+                hasTax={!!overview.data?.withholdingTax}
                 onSaved={saved}
                 onPeople={refresh}
               />
@@ -138,6 +141,7 @@ function BenefitCard(props: {
   benefit: PayBenefit
   readOnly: boolean
   hasThirteenth: boolean
+  hasTax: boolean
   onSaved: (list: PayBenefit[]) => void
   onPeople: () => void
 }) {
@@ -266,6 +270,9 @@ function BenefitCard(props: {
               disabled={disabled}
               onChange={(on) => change.mutate(() => staffPayApi.changeBenefit(b.id, { countsAsPay: on }))}
             />
+          )}
+          {b.direction === 'ADD' && props.hasTax && (
+            <TaxKind benefit={b} disabled={disabled} onPick={(tax) => change.mutate(() => staffPayApi.changeBenefit(b.id, { tax }))} />
           )}
           {b.direction === 'ADD' && props.hasThirteenth && (
             <Toggle

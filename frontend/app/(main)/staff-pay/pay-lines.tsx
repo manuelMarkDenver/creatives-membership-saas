@@ -1,11 +1,12 @@
 'use client'
 
 import { ExternalLink } from 'lucide-react'
-import { PayItem, PayLine, PayPeriodView } from '@/lib/api/staff-pay'
+import { PayItem, PayLine, PayPeriodView, TAX } from '@/lib/api/staff-pay'
 import { manilaDate } from '@/lib/utils/manila-day'
 import { AmountEditor, Amounts, HOW, Row, stamp } from './amount-editor'
 import { money, monthText, shortDay } from './format'
 import { OvertimeList, Premium } from './premiums'
+import { TaxQuestions } from './tax'
 
 function Item(props: { view: PayPeriodView; person: PayLine; item: PayItem; onSaved?: () => void }) {
   const { view, person, item, onSaved } = props
@@ -39,6 +40,7 @@ function Item(props: { view: PayPeriodView; person: PayLine; item: PayItem; onSa
           )}
         </p>
       )}
+      {item.benefitId === TAX && onSaved && <TaxQuestions view={view} person={person} onSaved={onSaved} />}
       {isTaken && !!employer && <p className={HOW}>Employer adds {money(employer)}, not taken from pay.</p>}
       {own !== null && own < 0 && <p className={HOW}>Given back: more was taken earlier this month.</p>}
       {onSaved && (
@@ -50,6 +52,7 @@ function Item(props: { view: PayPeriodView; person: PayLine; item: PayItem; onSa
             what={item.benefitId}
             name={item.name}
             now={now}
+            allowMinus={item.benefitId === TAX}
             withEmployer={isTaken && (!!item.official || !!employer || !!calculated.employer)}
             mustType={item.missing.length > 0}
             resetText={calculated.employee === null || !canWork ? 'Remove the typed amount' : 'Go back to the calculated amount'}
