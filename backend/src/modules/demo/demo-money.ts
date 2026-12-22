@@ -42,6 +42,9 @@ export function momentOn(date: string, minutes: number, now: Date): Date {
   return new Date(start + Math.max(0, now.getTime() - start) * (minutes / (24 * 60)));
 }
 
+/** When someone active paid: 1 to 21 days ago, most of them lately. */
+const daysAgo = (i: number) => 1 + Math.floor(20 * (((i * 7) % 20) / 20) ** 2);
+
 export function planPasses(members: SampleMember[], now: Date): PlannedPass[] {
   const today = localDateOf(now);
   return members.flatMap((m, i): PlannedPass[] => {
@@ -50,13 +53,14 @@ export function planPasses(members: SampleMember[], now: Date): PlannedPass[] {
     const plan = SAMPLE_PLANS[isLong ? 1 : i % 5 === 0 ? 2 : 0];
     // Days from today to the last good day. 3 paid today, so "Today" always has a payment.
     const left = {
-      active: i === 3 ? plan.duration : isLong ? 12 + ((i * 11) % 70) : 8 + ((i * 7) % 21),
+      active: i === 3 ? plan.duration : isLong ? 12 + ((i * 11) % 70) : plan.duration - daysAgo(i),
       ending: 1 + (i % 6),
       expired: -(3 + ((i * 5) % 38)),
       frozen: 14 + (i % 5),
       cancelled: 9,
     }[m.kind];
-    const count = isLong ? 2 : i % 6 === 1 ? 1 : 2 + ((i * 3) % 5);
+    // New ones among them, so there is more money each month than the one before
+    const count = isLong ? 1 + (i % 2) : [2, 1, 3, 1, 5, 1][i % 6];
     const passes: PlannedPass[] = [];
     let end = addDays(today, left);
     for (let k = 0; k < count; k++) {
@@ -206,13 +210,14 @@ async function profilesAfter(tx: Tx, members: SampleMember[], passes: PlannedPas
     ),
   );
   for (const [i, m] of members.entries()) {
-    const joined = dayAt(passes.find((p) => p.memberId === m.id)?.start ?? localDateOf(now));
+    const first = passes.find((p) => p.memberId === m.id);
+    const joined = dayAt(first?.start ?? localDateOf(now));
     const born = `${1980 + ((i * 7) % 26)}-${String(1 + ((i * 5) % 12)).padStart(2, '0')}-${String(1 + ((i * 11) % 28)).padStart(2, '0')}`;
     await tx.gymMemberProfile.update({
       where: { userId: m.id },
       data: {
         status: STATUS[m.kind], joinedDate: joined, dateOfBirth: dayAt(born),
-        ...(cards.get(m.id)?.cardStatus === 'ACTIVE' && { cardAssignedAt: joined }),
+        ...(cards.get(m.id)?.cardStatus === 'ACTIVE' && { cardAssignedAt: first?.paidAt ?? now }),
         fitnessLevel: ['Beginner', 'Intermediate', 'Advanced'][i % 3],
         fitnessGoals: ['Lose weight', 'Get stronger', 'Stay healthy', 'Train for a 10K run'][i % 4],
         preferredWorkoutTime: ['Before work', 'After work', 'Weekends'][i % 3],

@@ -15,10 +15,10 @@
  * The generator is pure (seeded random, clock passed in), so tests can pin it down.
  */
 import type { Prisma, PrismaClient } from '@prisma/client';
-import { ensureDefaultActivities } from '../activities/activity-defaults';
+import { ensureDefaultActivities, ensureStaffBreaks } from '../activities/activity-defaults';
 import { localDateOf, localDayStart } from '../access/hours-report';
 import { worksShifts } from '../access/shift-days';
-import { periodOf, DEFAULT_SETTING } from '../pay/pay-periods';
+import { addDays, periodOf, DEFAULT_SETTING } from '../pay/pay-periods';
 import { resolvePlaceConfig } from '../place-types/place-types';
 import type { DemoMoney } from './demo-money';
 import { demoPayStart } from './demo-pay';
@@ -258,7 +258,15 @@ export async function rebuildDemoHistory(
     });
   }
 
+  const place = await db.tenant.findUnique({
+    where: { id: tenantId },
+    select: { placeType: true, featureOverrides: true },
+  });
+  const config = resolvePlaceConfig(place?.placeType, place?.featureOverrides);
+  const { features, memberBilling } = config;
   await ensureDefaultActivities(db, tenantId);
+  // Without a lunch break to tap, everyone would work an hour too long
+  if (opts.sample?.place.isGym) await ensureStaffBreaks(db, tenantId, config);
   if (opts.sample && !opts.sample.place.isGym) await ensureOfficeActivities(db, tenantId);
   const listed = await db.activity.findMany({
     where: { tenantId, kind: 'CUSTOM', archivedAt: null },
@@ -268,11 +276,6 @@ export async function rebuildDemoHistory(
   const only = (forStaff: boolean): DemoActivity[] =>
     listed.filter((a) => a.forStaff === forStaff).map(({ id, code, name }) => ({ id, code, name }));
   const activities = only(false);
-  const place = await db.tenant.findUnique({
-    where: { id: tenantId },
-    select: { placeType: true, featureOverrides: true },
-  });
-  const { features, memberBilling } = resolvePlaceConfig(place?.placeType, place?.featureOverrides);
   const profiles = await db.gymMemberProfile.findMany({
     where: { tenantId, deletedAt: null, status: 'ACTIVE' },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -294,14 +297,15 @@ export async function rebuildDemoHistory(
   }
 
   const seed = opts.seed ?? Math.floor(Math.random() * 2 ** 31);
+  const { sample } = opts;
   const today = localDateOf(now);
   const firstDay = localDateOf(
     new Date(localDayStart(today).getTime() - (days - 1) * DAY + 12 * 60 * MIN),
   );
-  const workFrom = features.staffPay ? demoPayStart(now) : firstDay;
+  // A week more than the first period: a holiday on its first days is only paid after work on the day before
+  const workFrom = features.staffPay ? addDays(demoPayStart(now), sample ? -7 : 0) : firstDay;
   // Never missing in a period that is over: it couldn't be locked.
   const openFrom = features.staffPay ? periodOf(DEFAULT_SETTING, today)!.from : firstDay;
-  const { sample } = opts;
   const work = sample
     ? await resetDemoWork(sample.tx, sample.place, workers, { from: workFrom, openFrom, now })
     : plainWork(workers, workFrom, openFrom, now);

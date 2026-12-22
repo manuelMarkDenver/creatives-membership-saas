@@ -2,12 +2,13 @@
  * Work schedules, the place's own holidays, leave, and what each day of each worker looked like. The plan is made
  * first and the taps follow it (demo-shifts.ts), so Hours, leave and Staff pay always tell the same story.
  *
- * Who does what goes by a worker's place in the list, and "their last working days" by their own schedule, so the
- * same things show on any date: Late, Left early, Absent, half a day of leave, overtime, a corrected tap.
+ * Who does what goes by a worker's place in the list and by their own working days: some of it in the last few,
+ * so it shows on Hours on any date, and the same kinds again in the last pay period that is over, so there is a
+ * locked period with everything. In the first days of a new period the current one can't have them yet.
  */
 import type { HolidayKind, Prisma } from '@prisma/client';
 import { localDateOf } from '../access/hours-report';
-import { addDays } from '../pay/pay-periods';
+import { addDays, DEFAULT_SETTING, periodOf } from '../pay/pay-periods';
 import { holidaysBetween, isDayOff as isFree, type HolidayDay } from '../work-days/holidays';
 import { DEFAULT_GRACE, FIRST_DAY, timesOn, weekdayOf, type Week, type WorkHours } from '../work-days/schedule-rules';
 import type { SamplePlace } from './demo-people';
@@ -53,7 +54,7 @@ const OFFICE: PlaceKind = {
 const GYM: PlaceKind = {
   schedules: [
     { key: 'usual', name: 'Opening shift', week: week(hours('05:30', '14:30'), '0111111') },
-    { key: 'late', name: 'Closing shift', week: week(hours('13:00', '22:00'), '1011111') },
+    { key: 'late', name: 'Closing shift', week: week(hours('12:30', '21:30'), '1011111') },
     { key: 'night', name: 'Night shift', week: week(hours('22:00', '06:00'), '0111111') },
   ],
   who: ['usual', 'late', 'usual', 'late', 'night'],
@@ -110,29 +111,48 @@ export function planWork(o: WorkPlanOptions): { days: WorkedDay[]; leaves: Plann
       if (found.length) leaves.push({ memberId: person.memberId, kind, dates: found, half, note });
       return found;
     };
+    const lastOver = periodBefore(o.openFrom);
+    const over = past.filter((d) => d >= lastOver && d < o.openFrom);
     const away = new Set<string>();
     const off = (dates: string[]) => dates.forEach((d) => away.add(d));
-    if (n === 0) off(give('incentive', [past[12], past[13]], 'Family trip'));
-    if (n === 1) off(give('sick', [past[9]], 'Fever'));
-    if (n === 2) off(give('unpaid', [past[11]], 'Moving house'));
+    const halves = new Set<string>();
+    const half = (dates: string[]) => dates.forEach((d) => halves.add(d));
+    if (n === 0) off(give('incentive', [over[5], over[6]], 'Family trip'));
+    if (n === 1) off(give('sick', [past[2]], 'Fever'));
+    if (n === 2) off(give('unpaid', [over[4]], 'Moving house'));
     if (n === 3) {
+      // Paid by the hour, so paid leave is a line of its own: a salary has it already
+      off(give('sick', [past[2]], 'Fever'));
+      half(give('incentive', [over[6]], 'School event', true));
       let next = addDays(today, 9);
       while (!isExpected(next)) next = addDays(next, 1);
-      give('incentive', [next], 'School event');
+      give('incentive', [next], 'Birthday');
     }
-    const halfDay = n === 4 ? give('sick', [past[1]], 'Dentist', true)[0] : undefined;
+    if (n === 4) {
+      off(give('incentive', [over[7]], 'Family trip'));
+      half(give('sick', [past[1]], 'Dentist', true));
+    }
 
-    const worked = past.filter((d) => !away.has(d) && d !== halfDay);
-    const stories = new Map<string, DayStory>();
+    const isWorked = (d: string) => !away.has(d) && !halves.has(d);
+    const [recent, before] = [past.filter(isWorked), over.filter(isWorked)];
+    const stories = new Map<string, DayStory>([...halves].map((d) => [d, 'morning-only']));
+    // The first one told about a day wins
     const tell = (date: string | undefined, story: DayStory) => {
       if (date && !stories.has(date)) stories.set(date, story);
     };
-    if (halfDay) stories.set(halfDay, 'morning-only');
-    if (n === 0) [tell(worked[0], 'late'), tell(worked[3], 'overtime'), tell(worked[6], 'overtime')];
-    if (n === 1 && worked[0] >= o.openFrom) tell(worked[0], 'forgot');
-    if (n === 2) [tell(worked[1], 'early'), tell(worked.find((d, i) => i !== 1 && d < o.openFrom), 'fixed')];
-    if (n === 3) [tell(worked[1], 'absent'), tell(worked[4], 'overtime')];
-    if (n === 4) [tell(worked[0], 'late'), tell(worked[5], 'overtime')];
+    if (n === 0) [tell(recent[0], 'late'), tell(recent[2], 'overtime'), tell(before[2], 'late'), tell(before[3], 'overtime'), tell(before[7], 'overtime')];
+    if (n === 1) {
+      tell(recent[0] >= o.openFrom ? recent[0] : undefined, 'forgot');
+      // On a salary, so it is taken off on the payslip
+      [tell(recent[2], 'absent'), tell(before[4], 'overtime'), tell(before[6], 'absent')];
+    }
+    if (n === 2) {
+      tell(recent[1], 'early');
+      tell(before.find((d) => !stories.has(d)), 'fixed');
+      [tell(recent[3], 'overtime'), tell(before[5], 'late')];
+    }
+    if (n === 3) [tell(recent[1], 'absent'), tell(recent[2], 'overtime'), tell(before[4], 'absent'), tell(before[2], 'overtime')];
+    if (n === 4) [tell(recent[0], 'late'), tell(before[3], 'overtime'), tell(before[5], 'early')];
 
     // A gym stays open on special days with one at the desk, and the guard is there every night
     const onHoliday = (date: string) => {
@@ -160,6 +180,11 @@ export function planWork(o: WorkPlanOptions): { days: WorkedDay[]; leaves: Plann
     }
   }
   return { days, leaves };
+}
+
+/** The first day of the pay period that ended the day before `date`. */
+function periodBefore(date: string): string {
+  return periodOf(DEFAULT_SETTING, addDays(date, -1))!.from;
 }
 
 /** Month-days nobody works at a place without schedules or a holiday list. */
@@ -194,7 +219,7 @@ export async function resetDemoWork(
   await tx.workSchedule.deleteMany({ where: { tenantId } });
 
   // Its own holidays: one that was, and one that comes. On an ordinary weekday, so it never doubles an official one.
-  const official = await holidaysBetween(tx, tenantId, addDays(today, -70), addDays(today, 70));
+  const official = await holidaysBetween(tx, tenantId, addDays(today, -90), addDays(today, 90));
   const ordinary = (start: string, step: 1 | -1) => {
     let d = start;
     while ([0, 1, 6].includes(weekdayOf(d)) || official.has(d)) d = addDays(d, step);
@@ -221,10 +246,11 @@ export async function resetDemoWork(
   }
   const keyOf = (n: number) => kind.who[n] ?? 'usual';
   const fixed = people.filter((p) => !p.flexible);
+  // From the first day with taps on: before it everyone would be absent
   await tx.workScheduleUse.createMany({
     data: [
-      { tenantId, memberId: null, scheduleId: ids.get('usual')!, startsOn: FIRST_DAY, ...by },
-      ...fixed.flatMap((p, n) => (keyOf(n) === 'usual' ? [] : [{ tenantId, memberId: p.memberId, scheduleId: ids.get(keyOf(n))!, startsOn: FIRST_DAY, ...by }])),
+      { tenantId, memberId: null, scheduleId: ids.get('usual')!, startsOn: from, ...by },
+      ...fixed.flatMap((p, n) => (keyOf(n) === 'usual' ? [] : [{ tenantId, memberId: p.memberId, scheduleId: ids.get(keyOf(n))!, startsOn: from, ...by }])),
     ],
   });
 

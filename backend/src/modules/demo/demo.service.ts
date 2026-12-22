@@ -6,10 +6,12 @@ import {
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { payPlace } from '../pay/pay-hours';
 import { holdForLocking } from '../pay/pay-lock';
+import { PayPremiumsService } from '../pay/pay-premiums.service';
 import { PayService } from '../pay/pay.service';
+import { countingLists } from '../work-days/holidays';
 import { DemoRebuildResult, rebuildDemoHistory } from './demo-history';
 import { resetDemoMoney } from './demo-money';
-import { lockDemoPeriods, resetDemoPay } from './demo-pay';
+import { finishDemoPay, resetDemoPay } from './demo-pay';
 import { ensureDemoPeople } from './demo-people';
 
 export interface DemoResetResult extends DemoRebuildResult {
@@ -18,20 +20,23 @@ export interface DemoResetResult extends DemoRebuildResult {
   /** Passes sold and walk-ins, at a sample gym. */
   passes: number;
   walkIns: number;
+  /** Years in it whose holidays no super admin confirmed yet: those days pay nothing. A reset never confirms them. */
+  holidaysToConfirm: number[];
 }
 
 @Injectable()
 export class DemoService {
   constructor(
     private prisma: PrismaService,
-    private pay: PayService,
+    readonly pay: PayService,
+    readonly premiums: PayPremiumsService,
   ) {}
 
   /**
    * Fills a demo place so that no page is empty, the same way every time (Reset demo data): people and passes,
    * payments and walk-ins, schedules and leave, taps, and payroll. Refuses any place not flagged isDemo, so
-   * nothing of a real customer can ever be wiped this way. All of it or nothing; only locking the finished pay
-   * periods comes after, and running it again puts everything right.
+   * nothing of a real customer can ever be wiped this way. All of it or nothing; only the ticks, typed
+   * amounts and locks of a payday come after, and running it again puts everything right.
    */
   async reset(
     tenantId: string,
@@ -57,7 +62,7 @@ export class DemoService {
         if (!still?.isDemo) throw new ForbiddenException('Only demo places can be reset');
         const place = await ensureDemoPeople(tx, tenantId, now);
         const money = place?.isGym ? await resetDemoMoney(tx, place, now) : null;
-        await resetDemoPay(tx, tenantId, now);
+        await resetDemoPay(tx, tenantId, now, place);
         const history = await rebuildDemoHistory(tx, tenantId, {
           ...opts,
           now,
@@ -71,9 +76,13 @@ export class DemoService {
       },
     );
     const { isOn } = await payPlace(this.prisma, tenantId);
-    const lockedPeriods = isOn
-      ? await lockDemoPeriods(this.prisma, this.pay, tenantId, now)
-      : 0;
-    return { ...result, lockedPeriods };
+    const lockedPeriods = isOn ? await finishDemoPay(this.prisma, this, tenantId, now) : 0;
+    return { ...result, lockedPeriods, holidaysToConfirm: isOn ? await this.holidaysToConfirm(result) : [] };
+  }
+
+  private async holidaysToConfirm({ from, to }: Pick<DemoRebuildResult, 'from' | 'to'>): Promise<number[]> {
+    const years = [...new Set([from, to].map((d) => Number(d.slice(0, 4))))];
+    const confirmed = countingLists(await this.prisma.holidayList.findMany({ where: { status: 'CONFIRMED', year: { in: years } } }));
+    return years.filter((y) => !confirmed.has(y));
   }
 }

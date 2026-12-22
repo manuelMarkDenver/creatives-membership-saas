@@ -43,6 +43,11 @@ export function DemoResetButton({ tenant, role }: { tenant: Tenant | null; role?
           .filter(Boolean)
           .join(', ') + '.',
       )
+      if (r.holidaysToConfirm?.length)
+        toast.warn(
+          `The holidays of ${r.holidaysToConfirm.join(' and ')} are not confirmed yet, so they pay nothing here. Confirm them under Holidays, then reset again.`,
+          { autoClose: false },
+        )
       // Everything on screen may show the old history (Hours, dashboard, members' last visit).
       queryClient.invalidateQueries()
       setOpen(false)

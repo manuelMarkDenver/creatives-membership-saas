@@ -51,12 +51,13 @@ const EXTRA_MEMBERS: { key: string; name: [string, string]; home: 0 | 1; kind: M
 ];
 
 const month = (pesos: number): DemoPay => ({ unit: 'MONTH', centavos: pesos * 100 });
-const GYM_STAFF: { key: string; name: [string, string]; jobTitle: string; gender: string; pay: DemoPay }[] = [
+const GYM_STAFF: { key: string; name: [string, string]; jobTitle: string; gender: string; pay: DemoPay; flexible?: boolean }[] = [
   { key: 's1', name: ['Paolo', 'Dizon'], jobTitle: 'Coach', gender: 'MALE', pay: month(24_000) },
   { key: 's2', name: ['Liza', 'Ocampo'], jobTitle: 'Front desk', gender: 'FEMALE', pay: { ...month(18_000), cashAdvanceCentavos: 500_00 } },
   { key: 's3', name: ['Ramon', 'Perez'], jobTitle: 'Maintenance', gender: 'MALE', pay: { unit: 'DAY', centavos: 650_00, philhealthCentavos: 178_75 } },
-  { key: 's4', name: ['Grace', 'Molina'], jobTitle: 'Front desk, evenings', gender: 'FEMALE', pay: month(18_500) },
+  { key: 's4', name: ['Grace', 'Molina'], jobTitle: 'Front desk, evenings', gender: 'FEMALE', pay: { unit: 'HOUR', centavos: 95_00, philhealthCentavos: 206_25 } },
   { key: 's5', name: ['Dante', 'Abad'], jobTitle: 'Night guard', gender: 'MALE', pay: { unit: 'DAY', centavos: 720_00, philhealthCentavos: 198_00 } },
+  { key: 's6', name: ['Celine', 'Vergara'], jobTitle: 'Dance class teacher', gender: 'FEMALE', pay: month(15_000), flexible: true },
 ];
 /** The ones prisma/seed-samples.js gym-staff makes, which have no key. */
 const SEEDED_STAFF = ['s1', 's2', 's3'];
@@ -119,7 +120,7 @@ async function profilesOf(tx: Tx, tenantId: string) {
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: {
       userId: true, profileMetadata: true, deletedAt: true, primaryBranchId: true, cardStatus: true,
-      externalMemberId: true, isStaff: true, gender: true,
+      externalMemberId: true, isStaff: true, flexibleHours: true, gender: true,
       user: { select: { firstName: true, lastName: true, phoneNumber: true, notes: true } },
     },
   });
@@ -188,12 +189,12 @@ async function ensureGym(tx: Tx, tenantId: string, profiles: Profile[], now: Dat
   };
   const people = [
     ...missing.map((m) => ({
-      key: m.key, name: m.name, branchId: m.home ? second.id : main.id, isStaff: false, gender: null as string | null,
+      key: m.key, name: m.name, branchId: m.home ? second.id : main.id, isStaff: false, flexible: false, gender: null as string | null,
       uid: `81${m.key.slice(1).padStart(8, '0')}`, code: null as string | null, phone: phone(100 + Number(m.key.slice(1))),
       meta: { demo: true, demoKey: m.key } as DemoMeta,
     })),
     ...staff.map((s) => ({
-      key: s.key, name: s.name, branchId: main.id, isStaff: true, gender: s.gender as string | null,
+      key: s.key, name: s.name, branchId: main.id, isStaff: true, flexible: !!s.flexible, gender: s.gender as string | null,
       uid: `79${s.key.slice(1).padStart(8, '0')}`, code: nextCode() as string | null, phone: phone(200 + Number(s.key.slice(1))),
       meta: { sample: true, demoKey: s.key, jobTitle: s.jobTitle, demoPay: s.pay } as DemoMeta,
     })),
@@ -207,7 +208,7 @@ async function ensureGym(tx: Tx, tenantId: string, profiles: Profile[], now: Dat
     await tx.gymMemberProfile.createMany({
       data: people.map((p) => ({
         userId: p.id, tenantId, role: 'GYM_MEMBER' as const, status: 'ACTIVE' as const, primaryBranchId: p.branchId,
-        accessLevel: 'SINGLE_BRANCH' as const, isStaff: p.isStaff, gender: p.gender, externalMemberId: p.code, joinedDate: now,
+        accessLevel: 'SINGLE_BRANCH' as const, isStaff: p.isStaff, flexibleHours: p.flexible, gender: p.gender, externalMemberId: p.code, joinedDate: now,
         cardStatus: p.uid ? ('ACTIVE' as const) : ('NO_CARD' as const), cardUid: p.uid, cardAssignedAt: p.uid ? now : null,
         profileMetadata: p.meta as Prisma.InputJsonObject, createdAt: p.at,
       })),
@@ -283,6 +284,8 @@ async function ensureOfficeLogins(tx: Tx, tenantId: string, profiles: Profile[])
   });
 }
 
+const PAID_BY_THE_HOUR: DemoPay = { unit: 'HOUR', centavos: 115_00, philhealthCentavos: 253_00 };
+
 /** Days ago each one started, by their place in the list. All long before the first sample payday. */
 const STARTED = [2190, 1840, 1460, 1130, 760, 430, 210];
 
@@ -290,6 +293,13 @@ const STARTED = [2190, 1840, 1460, 1130, 760, 430, 210];
 async function workerDetails(tx: Tx, profiles: Profile[], now: Date, isGym: boolean) {
   const today = localDateOf(now);
   const workers = profiles.filter((p) => p.meta.demoPay && !p.deletedAt);
+  // Places seeded before there was anyone paid by the hour
+  const fourth = workers.filter((p) => !p.flexibleHours)[3];
+  if (fourth && !workers.some((p) => p.meta.demoPay?.unit === 'HOUR'))
+    await tx.gymMemberProfile.update({
+      where: { userId: fourth.userId },
+      data: { profileMetadata: { ...fourth.meta, demoPay: { ...PAID_BY_THE_HOUR } } as Prisma.InputJsonObject },
+    });
   for (const [i, p] of workers.entries()) {
     const started = dayAt(addDays(today, -pick(STARTED, i) - i * 3));
     const known = isGym ? GYM_STAFF.find((s) => s.name[0] === p.user.firstName && s.name[1] === p.user.lastName) : undefined;

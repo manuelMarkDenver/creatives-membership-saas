@@ -72,20 +72,22 @@ export function generateShifts(o: ShiftOptions): { events: DemoEvent[]; fixed: F
 
   for (const { person, date, startsAt, span, breakMinutes, story, isOld } of o.days) {
     const { at, tap, pause } = eventMaker(events, person, startsAt);
-    const isLate = story === 'late' || (isOld && story === 'normal' && rnd() < 0.1);
+    const isLate = story === 'late' || (isOld && story === 'normal' && rnd() < 0.04);
     const half = (span - breakMinutes) / 2;
-    tap(isLate ? between(12, 34) : -between(2, 20));
+    const came = isLate ? between(12, 34) : -between(1, 9);
+    tap(came);
     if (coffee && rnd() < 0.4) {
       const s = between(105, 150);
       pause(coffee, s, s + between(8, 17));
     }
     if (story === 'morning-only') {
-      tap(half + between(0, 8));
+      tap(half + rnd() * 0.9);
       continue;
     }
     if (lunch) {
-      const s = half + between(0, 10);
-      pause(lunch, s, s + between(58, 66));
+      const s = half + between(0, 6);
+      // Whoever came early takes that much longer, so a normal day is 8 hours and no minutes of overtime
+      pause(lunch, s, s + Math.max(breakMinutes, 58) + Math.max(0, -came) + between(0, 4));
     }
     if (story !== 'early') {
       const what = rnd();
@@ -93,7 +95,7 @@ export function generateShifts(o: ShiftOptions): { events: DemoEvent[]; fixed: F
       if (o.activities.length && what < 0.3) pause(o.activities[Math.floor(rnd() * o.activities.length)], s, s + between(25, 60));
       else if (outside && what > 0.9) pause(outside, s, s + between(40, 85));
     }
-    const out = story === 'early' ? span - between(55, 95) : span + (story === 'overtime' ? between(95, 150) : between(1, 25));
+    const out = story === 'early' ? span - between(55, 95) : span + (story === 'overtime' ? between(95, 150) : rnd() < 0.05 ? between(2, 14) : rnd() * 0.9);
     if (story === 'fixed') fixed.push({ memberId: person.memberId, branchId: person.branchId, date, at: at(span + 5) });
     else if (story !== 'forgot') tap(out);
   }
