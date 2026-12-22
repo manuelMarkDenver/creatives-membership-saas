@@ -25,7 +25,7 @@ export default function TabletSettingsPage() {
   return (
     <div className="max-w-2xl space-y-6">
       <PageHeader
-        title="Tablet"
+        title="Devices"
         about="What it shows when someone taps."
         back={{ name: 'Settings', href: '/settings' }}
       />
@@ -37,7 +37,7 @@ export default function TabletSettingsPage() {
           <span>
             <span className="block text-base font-semibold">Show photos</span>
             <span className="block text-sm text-muted-foreground">
-              Helps you see if it is their own card. Anyone near the tablet can see the photo. Off: only the avatar shows.
+              Helps you see if it is their own card. Anyone near the device can see the photo. Off: only the avatar shows.
             </span>
           </span>
           <Switch
@@ -48,7 +48,7 @@ export default function TabletSettingsPage() {
               save.mutate(
                 { tabletPhotosEnabled },
                 {
-                  onSuccess: () => toast.success('Saved. Tablets follow in about a minute.'),
+                  onSuccess: () => toast.success('Saved. Devices follow in about a minute.'),
                   onError: (error) => toast.error(apiError(error, 'Could not save. Try again.')),
                 },
               )

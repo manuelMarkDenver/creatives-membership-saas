@@ -172,7 +172,7 @@ export default function StaffPage() {
                       {!isAccountant && (
                         <DropdownMenuItem onSelect={() => setPopup({ kind: 'pin', member })}>
                           <KeyRound />
-                          Tablet PIN
+                          Device PIN
                         </DropdownMenuItem>
                       )}
                       {!isOwner && !isMe && (
@@ -232,7 +232,7 @@ export default function StaffPage() {
             <DialogHeader>
               <DialogTitle>Remove {popup.member.name}?</DialogTitle>
               <DialogDescription>
-                They can&apos;t sign in{popup.member.role !== 'ACCOUNTANT' && ', and their tablet PIN stops working at the next sync'}.
+                They can&apos;t sign in{popup.member.role !== 'ACCOUNTANT' && ', and their device PIN stops working at the next sync'}.
                 You can let them back in later.
               </DialogDescription>
             </DialogHeader>

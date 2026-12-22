@@ -99,7 +99,7 @@ describe('Features and add-ons per place (e2e)', () => {
     expect(row(list, 'activities')).toMatchObject({ on: false, usual: false, changed: false });
     expect(row(list, 'staffPay')).toMatchObject({ on: true, monthlyPrice: 299, freeForNow: true }); // gyms start with it
     expect(row(await see((await makePlace('pool')).id), 'staffPay')).toMatchObject({ on: false });
-    expect(row(list, 'crossBranch')).toMatchObject({ on: false, monthlyPrice: null, freeForNow: true });
+    expect(row(list, 'crossBranch')).toMatchObject({ on: false, monthlyPrice: 499, freeForNow: true });
     expect(list.ownerChoices).toMatchObject([{ key: 'tabletPhotos', on: true }]);
   });
 

@@ -1,10 +1,17 @@
 import { ForbiddenException, NotFoundException } from '@nestjs/common';
-import { DemoService } from './demo.service';
+import { DemoService as RealDemoService } from './demo.service';
+
+/** Places here have no Staff pay, so nothing may be locked. */
+class DemoService extends RealDemoService {
+  constructor(prisma: any) {
+    super(prisma, { lock: () => { throw new Error('locked'); } } as any);
+  }
+}
 
 const NOW = new Date('2026-12-21T07:30:00.000Z');
 
 /** Just enough prisma for a reset: records every write so a refused reset can be shown to write nothing. */
-function fakePrisma(tenants: { id: string; isDemo: boolean }[]) {
+function fakePrisma(tenants: { id: string; isDemo: boolean; placeType?: string }[]) {
   const writes: string[] = [];
   const created: any[] = [];
   const write = (name: string) =>
@@ -40,6 +47,11 @@ function fakePrisma(tenants: { id: string; isDemo: boolean }[]) {
       ),
       createMany: write('activity.createMany'),
     },
+    $executeRaw: jest.fn(async () => 1),
+    payRecordLine: { deleteMany: write('payRecordLine.deleteMany') },
+    payRecord: { deleteMany: write('payRecord.deleteMany') },
+    payAcceptedDay: { deleteMany: write('payAcceptedDay.deleteMany') },
+    payAmount: { deleteMany: write('payAmount.deleteMany') },
     gymMemberProfile: {
       findMany: jest.fn(async () => [
         { userId: 'u1', cardUid: '99000001', primaryBranchId: 'b1' },
@@ -89,14 +101,19 @@ describe('DemoService.reset', () => {
 
   it('wipes and rebuilds the history of a demo place in one transaction, people untouched', async () => {
     const { prisma, writes, created } = fakePrisma([
-      { id: 't-demo', isDemo: true },
+      { id: 't-demo', isDemo: true, placeType: 'home' },
     ]);
     const result = await new DemoService(prisma).reset('t-demo', {
       now: NOW,
       seed: 1,
     });
     expect(prisma.$transaction).toHaveBeenCalledTimes(1);
+    expect(result.lockedPeriods).toBe(0);
     expect(writes).toEqual([
+      'payRecordLine.deleteMany',
+      'payRecord.deleteMany',
+      'payAcceptedDay.deleteMany',
+      'payAmount.deleteMany',
       'eventCorrection.deleteMany',
       'event.deleteMany',
       'tapCooldown.deleteMany',

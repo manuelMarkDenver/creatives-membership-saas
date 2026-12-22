@@ -24,6 +24,8 @@ export interface FeatureSwitch extends PlaceSwitch {
 }
 export interface AddOnSwitch extends PlaceSwitch {
   monthlyPrice: number | null
+  /** What the price is for, after "₱299 a month". */
+  priceFor: string
   freeForNow: boolean
 }
 export interface PlaceFeaturesList {

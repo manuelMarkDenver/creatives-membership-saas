@@ -226,7 +226,7 @@ export function DeleteBranchDialog({ branch, others, onClose }: { branch: Branch
           <DialogHeader>
             <DialogTitle>Delete {branch.name}?</DialogTitle>
             <DialogDescription>
-              {branch.isMainBranch ? 'This is your main branch. ' : ''}Its tablets stop working. You can bring the branch back later.
+              {branch.isMainBranch ? 'This is your main branch. ' : ''}Its devices stop working. You can bring the branch back later.
             </DialogDescription>
           </DialogHeader>
           {isLoading ? (

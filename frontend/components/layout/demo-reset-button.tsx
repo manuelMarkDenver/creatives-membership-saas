@@ -23,8 +23,8 @@ function apiError(error: unknown, fallback: string): string {
 
 /**
  * "Reset demo data" for a demo place (Tenant.isDemo). Super admins only; renders nothing otherwise.
- * Wipes the place's taps, activity times and Hours corrections and makes a fresh two weeks of them.
- * People, cards, staff and settings stay as they are. The server refuses non-demo places too.
+ * Wipes the place's taps, activity times, Hours corrections and payroll and makes fresh ones.
+ * People, cards, staff and other settings stay as they are. The server refuses non-demo places too.
  */
 export function DemoResetButton({ tenant, role }: { tenant: Tenant | null; role?: string }) {
   const [open, setOpen] = useState(false)
@@ -56,8 +56,9 @@ export function DemoResetButton({ tenant, role }: { tenant: Tenant | null; role?
           <DialogHeader>
             <DialogTitle>Reset demo data?</DialogTitle>
             <DialogDescription>
-              This deletes every tap, activity time and Hours edit of {tenant.name} and makes a fresh two
-              weeks of made-up history for its people. People, cards, staff and settings stay as they are.
+              This deletes every tap, activity time, Hours edit and pay record of {tenant.name} and makes new
+              made-up ones for its people. Sample pay rates and benefits go back to how they were. People, cards
+              and staff stay as they are.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

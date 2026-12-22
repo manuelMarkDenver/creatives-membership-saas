@@ -25,7 +25,7 @@ export interface PayOverview {
   periods: PayPeriodItem[]
   suggested: Period
   maxDays: number
-  price: { centavosPerMonth: number; free: boolean }
+  price: { centavosPerMonth: number; for: string; free: boolean }
 }
 
 export interface PayRate {
