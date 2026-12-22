@@ -301,6 +301,13 @@ export class PayService {
       : this.openPeriod(tenantId, period);
   }
 
+  periodOrVersion(
+    tenantId: string,
+    { recordId, ...period }: Period & { recordId?: string },
+  ): Promise<PeriodView> {
+    return recordId ? this.record(tenantId, recordId) : this.period(tenantId, period);
+  }
+
   async record(tenantId: string, id: string): Promise<PeriodView> {
     await this.assertOn(tenantId);
     const record = await this.prisma.payRecord.findFirst({

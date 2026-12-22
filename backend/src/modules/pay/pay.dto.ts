@@ -37,15 +37,17 @@ export class PeriodDto {
   to!: string;
 }
 
-export class CsvDto extends PeriodDto {
-  @IsIn(['people', 'days'])
-  kind!: 'people' | 'days';
-
+export class VersionDto extends PeriodDto {
   /** An older version instead of the period as it is now. */
   @IsOptional()
   @IsString()
   @MaxLength(80)
   recordId?: string;
+}
+
+export class CsvDto extends VersionDto {
+  @IsIn(['people', 'days'])
+  kind!: 'people' | 'days';
 }
 
 export class SettingsDto {

@@ -103,6 +103,7 @@ describe('Staff pay (e2e)', () => {
     ['put', '/settings', { schedule: 'MONTHLY' }],
     ['get', `/period?from=${FROM}&to=${TO}`],
     ['get', `/csv?kind=people&from=${FROM}&to=${TO}`],
+    ['get', `/xlsx?from=${FROM}&to=${TO}`],
     ['post', '/accept', { memberId, date: FROM, accepted: true }],
     ['post', '/lock', { from: FROM, to: TO, fingerprint: 'x' }],
     ['get', `/records/${recordId}`],
@@ -169,10 +170,10 @@ describe('Staff pay (e2e)', () => {
         // x-tenant-id names the first place
         const r = await p.pay(method, path, body, other.owner);
         res[`${method} ${path.split('?')[0].replace(/[0-9a-f-]{36}/g, ':id')}`] = r.status;
-        expect(JSON.stringify(r.body) + r.text).not.toContain('Ana');
+        expect(JSON.stringify(r.body) + String(r.body) + r.text).not.toContain('Ana');
       }
       expect(res).toEqual({
-        'get ': 200, 'put /settings': 200, 'get /period': 200, 'get /csv': 200, // their own place, which is empty
+        'get ': 200, 'put /settings': 200, 'get /period': 200, 'get /csv': 200, 'get /xlsx': 200, // their own place, which is empty
         'post /accept': 409, 'post /lock': 409,
         'get /records/:id': 404, 'post /records/:id/reopen': 404,
         'get /people/:id/rates': 200, 'post /rates': 404, 'delete /rates/:id': 404,
@@ -981,9 +982,9 @@ describe('Staff pay (e2e)', () => {
     const res = await p.pay('get', `/csv?kind=people&from=${FROM}&to=${TO}`).expect(200);
     expect(res.headers['content-type']).toContain('text/csv');
     const lines = res.text.replace('\uFEFF', '').trim().split('\r\n');
-    expect(lines).toHaveLength(4);
+    expect(lines).toHaveLength(5);
     expect(lines[3]).toBe('Prepared from tapped hours. Please check before paying.');
-    expect(lines[1]).toBe(`'=1+1 Sample,,${FROM},${TO},1,8.00,,,1,Not locked`);
+    expect(lines[1]).toBe(`'=1+1 Sample,,${FROM},${TO},1,8.00,,,1,Not locked,,,,,,,0.00,0.00,,0.00,,`);
     const days = await p.pay('get', `/csv?kind=days&from=${FROM}&to=${TO}`).expect(200);
     expect(days.text).toContain(`'=1+1 Sample,,${FROM},9:00 AM,5:00 PM,8.00,,no,Not locked`);
   });

@@ -9,11 +9,13 @@ import {
   Post,
   Put,
   Query,
+  StreamableFile,
 } from '@nestjs/common';
 import type { User } from '@prisma/client';
 import { GetUser } from '../../core/auth/decorators/get-user.decorator';
 import { placeOf } from '../../core/guard/tenant-scope';
 import { daysCsv, peopleCsv } from './pay-csv';
+import { periodXlsx } from './pay-xlsx';
 import {
   AcceptDto,
   AmountDto,
@@ -29,6 +31,7 @@ import {
   RateDto,
   ReopenDto,
   SettingsDto,
+  VersionDto,
 } from './pay.dto';
 import { PayBenefitsService } from './pay-benefits.service';
 import { PayAccess, PlaceOnly } from './pay.guard';
@@ -65,11 +68,17 @@ export class PayController {
   @Get('csv')
   @Header('Content-Type', 'text/csv; charset=utf-8')
   async csv(@Query() query: CsvDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
-    const place = placeOf(user, picked);
-    const view = query.recordId
-      ? await this.pay.record(place, query.recordId)
-      : await this.pay.period(place, query);
+    const view = await this.pay.periodOrVersion(placeOf(user, picked), query);
     return query.kind === 'people' ? peopleCsv(view) : daysCsv(view);
+  }
+
+  /** Everything in one Excel file, which Google Sheets opens too. */
+  @Get('xlsx')
+  async xlsx(@Query() query: VersionDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    const view = await this.pay.periodOrVersion(placeOf(user, picked), query);
+    return new StreamableFile(periodXlsx(view), {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
   }
 
   @Post('accept')
