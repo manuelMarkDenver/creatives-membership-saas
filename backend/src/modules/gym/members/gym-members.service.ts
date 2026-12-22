@@ -842,13 +842,23 @@ export class GymMembersService {
 
     // If we were waiting for a reclaim tap but staff stopped it (card not returned),
     // clear the member's card details now.
-    if (pending.purpose === 'RECLAIM') {
+    // A take-back started on its own changed nothing yet, so stopping it leaves the card as it was.
+    const waitingCard =
+      pending.purpose === 'RECLAIM' && pending.expectedCardUid
+        ? await this.prisma.card.findUnique({
+            where: { uid: pending.expectedCardUid },
+            select: { active: true, isReclaimPending: true },
+          })
+        : null;
+    const untouched =
+      !!waitingCard && (waitingCard.active || !waitingCard.isReclaimPending);
+    if (pending.purpose === 'RECLAIM' && !untouched) {
       const expectedCardUid = pending.expectedCardUid;
 
       if (expectedCardUid) {
         await this.prisma.card.updateMany({
           where: { uid: expectedCardUid, gymId, memberId: pending.memberId },
-          data: { active: false },
+          data: { active: false, isReclaimPending: false },
         });
 
         await this.prisma.inventoryCard.updateMany({
@@ -925,6 +935,7 @@ export class GymMembersService {
     };
   }
 
+  /** Starts, or starts again, the wait for a returned card. The card keeps working until it is tapped. */
   async restartReclaimPending(
     gymId: string,
     memberId: string,
@@ -936,6 +947,16 @@ export class GymMembersService {
     }
     if (member.gymMemberProfile.primaryBranchId !== gymId) {
       throw new BadRequestException('Member does not belong to this gym');
+    }
+
+    const busy = await this.prisma.pendingMemberAssignment.findUnique({
+      where: { gymId },
+      select: { memberId: true, expiresAt: true },
+    });
+    if (busy && busy.memberId !== memberId && busy.expiresAt > new Date()) {
+      throw new BadRequestException(
+        'This branch is already waiting for someone else to tap a card. Finish or stop that first.',
+      );
     }
 
     // Prefer the profile cardUid (we keep it during cancel+reclaim), fallback to last card.
@@ -950,13 +971,15 @@ export class GymMembersService {
       )?.uid;
 
     if (!expectedCardUid) {
-      throw new BadRequestException('No card UID found to reclaim');
+      throw new BadRequestException('They have no card to take back.');
     }
 
     const expiresAt = new Date(Date.now() + 10 * 60 * 1000);
 
     await this.prisma.$transaction(async (tx) => {
-      await tx.pendingMemberAssignment.deleteMany({ where: { gymId } });
+      await tx.pendingMemberAssignment.deleteMany({
+        where: { OR: [{ gymId }, { memberId }] },
+      });
       await tx.pendingMemberAssignment.create({
         data: {
           gymId,
