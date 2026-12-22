@@ -26,6 +26,8 @@ export interface PayOverview {
   suggested: Period
   maxDays: number
   price: { centavosPerMonth: number; for: string; free: boolean }
+  /** Switched on in the settings. */
+  thirteenthMonth: boolean
 }
 
 export interface PayRate {
@@ -196,6 +198,8 @@ export interface PayBenefit {
   takes: PayTakes
   forEveryone: boolean
   countsAsPay: boolean
+  /** An addition that is basic pay for the 13th month here. */
+  partOfBasic: boolean
   /** Who differs from forEveryone. */
   people: { memberId: string; on: boolean }[]
   /** Oldest first. None = amounts are typed. */
@@ -246,6 +250,78 @@ export interface PremiumChange {
   covers?: SalaryCovers | null
 }
 
+/** One person's 13th month of a year. */
+export interface ThirteenthPerson {
+  memberId: string
+  name: string
+  employeeCode: string | null
+  startsOn: string | null
+  endsOn: string | null
+  /** Basic pay of each locked period. */
+  earned: (Period & { basicCentavos: number | null })[]
+  /** Basic pay from before their first pay period here. null = nothing is missing. */
+  earlier: {
+    before: string
+    centavos: number | null
+    typed: { by: string; at: string } | null
+    /** Typed while their first period was another one. Not used. */
+    old: { centavos: number; before: string } | null
+  } | null
+  basicCentavos: number
+  /** null = not known, `missing` says why. */
+  thirteenthCentavos: number | null
+  paidCentavos: number
+  /** Below zero = more was paid than earned so far. */
+  leftCentavos: number | null
+  missing: string | null
+  how: string[]
+  /** In the payment: calculated, or typed. */
+  now: { centavos: number | null; calculatedCentavos: number | null; typed: { by: string; at: string } | null }
+}
+
+export interface ThirteenthPayment {
+  id: string
+  year: number
+  /** Counts up within the year. */
+  number: number
+  paidOn: string
+  /** APPROVED = locked. */
+  status: 'APPROVED' | 'REOPENED'
+  lockedAt: string
+  lockedBy: string
+  reopenedAt: string | null
+  reopenedBy: string | null
+  reopenReason: string | null
+  people: number
+  totalCentavos: number
+}
+
+export interface ThirteenthPaymentView extends ThirteenthPayment {
+  placeName: string
+  notIncluded: string
+  lines: ThirteenthPerson[]
+}
+
+export interface ThirteenthView {
+  year: number
+  /** Newest first. */
+  years: number[]
+  today: string
+  placeName: string
+  people: (ThirteenthPerson & {
+    /** In periods that aren't locked yet, as it looks now. Not in the other amounts. */
+    notLockedCentavos: number
+    /** The 13th month with that in it. */
+    estimateCentavos: number | null
+  })[]
+  totals: { basicCentavos: number; thirteenthCentavos: number; paidCentavos: number; nowCentavos: number; missing: number }
+  notLocked: Period[]
+  payments: ThirteenthPayment[]
+  notices: string[]
+  notIncluded: string
+  fingerprint: string
+}
+
 const BASE = '/admin/staff-pay'
 
 export const staffPayApi = {
@@ -275,6 +351,20 @@ export const staffPayApi = {
   savePremiums: async (body: PremiumChange): Promise<PremiumSettings> => (await apiClient.put(`${BASE}/premiums`, body)).data,
   tickOvertime: async (body: { memberId: string; date: string; ticked: boolean }) =>
     (await apiClient.put(`${BASE}/overtime`, body)).data,
+  thirteenth: async (year: number): Promise<ThirteenthView> => (await apiClient.get(`${BASE}/thirteenth`, { params: { year } })).data,
+  switchThirteenth: async (isOn: boolean): Promise<{ isOn: boolean }> => (await apiClient.put(`${BASE}/thirteenth/switch`, { isOn })).data,
+  /** null = take back what was typed. */
+  saveEarlierBasic: async (body: { year: number; memberId: string; centavos: number | null }) =>
+    (await apiClient.put(`${BASE}/thirteenth/earlier`, body)).data,
+  saveThirteenth: async (body: { year: number; memberId: string; centavos: number | null }) =>
+    (await apiClient.put(`${BASE}/thirteenth/amounts`, body)).data,
+  lockThirteenth: async (body: { year: number; paidOn: string; fingerprint: string }): Promise<ThirteenthPaymentView> =>
+    (await apiClient.post(`${BASE}/thirteenth/lock`, body)).data,
+  thirteenthPayment: async (id: string): Promise<ThirteenthPaymentView> => (await apiClient.get(`${BASE}/thirteenth/payments/${id}`)).data,
+  reopenThirteenth: async (id: string, reason: string): Promise<ThirteenthView> =>
+    (await apiClient.post(`${BASE}/thirteenth/payments/${id}/reopen`, { reason })).data,
+  thirteenthFile: async (kind: 'csv' | 'xlsx', year: number, paymentId?: string): Promise<Blob> =>
+    (await apiClient.get(`${BASE}/thirteenth/${kind}`, { params: { year, paymentId }, responseType: 'blob' })).data,
   people: async (): Promise<{ memberId: string; name: string; employeeCode: string | null }[]> =>
     (await apiClient.get(`${BASE}/people`)).data,
   benefits: async (): Promise<PayBenefit[]> => (await apiClient.get(`${BASE}/benefits`)).data,
@@ -291,7 +381,7 @@ export const staffPayApi = {
     (await apiClient.put(`${BASE}/benefits/official`, { official, isOn })).data,
   changeBenefit: async (
     id: string,
-    body: Partial<Pick<PayBenefit, 'name' | 'takes' | 'forEveryone' | 'countsAsPay'>>,
+    body: Partial<Pick<PayBenefit, 'name' | 'takes' | 'forEveryone' | 'countsAsPay' | 'partOfBasic'>>,
   ): Promise<PayBenefit[]> => (await apiClient.put(`${BASE}/benefits/${id}`, body)).data,
   removeBenefit: async (id: string): Promise<PayBenefit[]> => (await apiClient.delete(`${BASE}/benefits/${id}`)).data,
   setRule: async (id: string, startsIn: string, rule: PayRule): Promise<PayBenefit[]> =>

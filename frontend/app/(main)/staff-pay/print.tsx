@@ -49,6 +49,20 @@ export function PrintView({ view, what, onClose }: { view: PayPeriodView; what: 
       ? `Payslip ${people[0].name} ${view.from} to ${view.to}`
       : `Payslips ${view.from} to ${view.to}`
 
+  return (
+    <PrintShell title={title} isWide={isWide} canPrint={isSummary || people.length > 0} onClose={onClose}>
+      {isSummary && <Summary view={view} />}
+      {people.map((p) => (
+        <Payslip key={p.memberId} view={view} person={p} />
+      ))}
+      {!isSummary && !people.length && <Paper>Nobody has pay in this period.</Paper>}
+    </PrintShell>
+  )
+}
+
+/** Papers over the whole screen, with a bar to print or close them. */
+export function PrintShell(props: { title: string; isWide?: boolean; canPrint: boolean; onClose: () => void; children: React.ReactNode }) {
+  const { title, onClose } = props
   // The browser offers the page's title as the PDF's name
   useEffect(() => {
     const before = document.title
@@ -63,11 +77,11 @@ export function PrintView({ view, what, onClose }: { view: PayPeriodView; what: 
 
   return createPortal(
     <div className="pay-print fixed inset-0 z-50 overflow-auto" role="dialog" aria-modal="true" aria-label={title}>
-      <style>{isWide ? CSS + WIDE : CSS}</style>
+      <style>{props.isWide ? CSS + WIDE : CSS}</style>
       <div className="bar sticky left-0 top-0 z-10 flex items-center justify-between gap-2 border-b bg-card px-4 py-2 text-foreground">
         <p className="min-w-0 text-sm text-muted-foreground max-sm:hidden">To keep a file, pick &quot;Save as PDF&quot; as the printer.</p>
         <div className="flex gap-2">
-          <Button autoFocus disabled={!isSummary && !people.length} onClick={() => window.print()}>
+          <Button autoFocus disabled={!props.canPrint} onClick={() => window.print()}>
             <Printer />
             Print
           </Button>
@@ -78,18 +92,14 @@ export function PrintView({ view, what, onClose }: { view: PayPeriodView; what: 
         </div>
       </div>
       <div className="papers space-y-6 p-4 text-[13px] leading-snug sm:p-6">
-        {isSummary && <Summary view={view} />}
-        {people.map((p) => (
-          <Payslip key={p.memberId} view={view} person={p} />
-        ))}
-        {!isSummary && !people.length && <Paper>Nobody has pay in this period.</Paper>}
+        {props.children}
       </div>
     </div>,
     document.body,
   )
 }
 
-const Paper = ({ wide, children }: { wide?: boolean; children: React.ReactNode }) => (
+export const Paper = ({ wide, children }: { wide?: boolean; children: React.ReactNode }) => (
   <section className={cn('paper mx-auto w-full p-5 shadow sm:p-10', wide ? 'max-w-[297mm]' : 'max-w-[210mm]')}>{children}</section>
 )
 
@@ -121,7 +131,7 @@ function Heading({ view, title }: { view: PayPeriodView; title: string }) {
   )
 }
 
-const Line = (props: { name: string; amount: string; strong?: boolean; note?: string | null }) => (
+export const Line = (props: { name: string; amount: string; strong?: boolean; note?: string | null }) => (
   <tr className={props.strong ? 'border-t font-bold' : ''}>
     <td className="py-1 pr-4 align-top">
       {props.name}
@@ -232,7 +242,7 @@ function Payslip({ view, person: p }: { view: PayPeriodView; person: PayLine }) 
   )
 }
 
-const Signatures = ({ names }: { names: string[] }) => (
+export const Signatures = ({ names }: { names: string[] }) => (
   <div className="keep mt-12 grid grid-cols-2 gap-10">
     {names.map((n) => (
       <div key={n} className="flex justify-between gap-4 border-t pt-1 text-[11px]">
@@ -260,8 +270,8 @@ function linesUnder(p: PayLine): { key: string; name: string; amount: string; no
 }
 
 type Money = Pick<PayLine, 'grossCentavos' | 'additionsCentavos' | 'deductionsCentavos' | 'netCentavos' | 'employerCentavos'>
-const TH = 'border-b py-1 pl-2 text-right font-bold first:pl-0 first:text-left'
-const TD = 'whitespace-nowrap py-1 pl-2 text-right align-top tabular-nums first:whitespace-normal first:pl-0 first:text-left'
+export const TH = 'border-b py-1 pl-2 text-right font-bold first:pl-0 first:text-left'
+export const TD = 'whitespace-nowrap py-1 pl-2 text-right align-top tabular-nums first:whitespace-normal first:pl-0 first:text-left'
 
 function Summary({ view }: { view: PayPeriodView }) {
   const { people, totals, hasFinalPay } = view

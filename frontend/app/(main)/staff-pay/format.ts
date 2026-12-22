@@ -40,12 +40,12 @@ export const money = (centavos: number) =>
 export const rateText = (r: PayRate) =>
   `${money(r.centavos)} per ${{ HOUR: 'hour', DAY: 'day', MONTH: 'month' }[r.unit]}`
 
-/** "1,000.50" → 100050. null = not an amount of up to a million with at most 2 decimals. */
-export function toCentavos(text: string): number | null {
+/** "1,000.50" → 100050. null = not an amount of up to a million (or `max` pesos) with at most 2 decimals. */
+export function toCentavos(text: string, max = 1_000_000): number | null {
   const plain = text.trim().replace(/,(?=\d{3})/g, '')
-  if (!/^\d{1,7}(\.\d{1,2})?$/.test(plain)) return null
+  if (!/^\d{1,8}(\.\d{1,2})?$/.test(plain)) return null
   const centavos = Math.round(Number(plain) * 100)
-  return centavos <= 1_000_000_00 ? centavos : null
+  return centavos <= max * 100 ? centavos : null
 }
 
 /** For an input: 1000.5 → "1000.50" */
@@ -80,4 +80,13 @@ export function unpaidSeconds(day: PayDay): number {
   for (let i = 1; i < day.taps.length; i += 2) total += Date.parse(day.taps[i].at) - Date.parse(day.taps[i - 1].at)
   const unpaid = Math.round(total / 1000) - day.paidSeconds
   return unpaid >= 60 ? unpaid : 0
+}
+
+export function saveFile(file: Blob, name: string) {
+  const url = URL.createObjectURL(file)
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  URL.revokeObjectURL(url)
 }

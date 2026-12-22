@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter, useSearchParams } from 'next/navigation'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
-import { AlertTriangle, Check, Download, Lock, LockOpen, Printer, Settings2 } from 'lucide-react'
+import { AlertTriangle, Check, Download, Gift, Lock, LockOpen, Printer, Settings2 } from 'lucide-react'
 import { PageHeader } from '@/components/layout/page-header'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -29,7 +29,7 @@ import { cn } from '@/lib/utils'
 import { CorrectionDialog } from '../hours/corrections'
 import { LockDialog, RateDialog, ReopenDialog, SCHEDULES } from './dialogs'
 import { canUsePay } from '@/lib/pay-access'
-import { count, duration, money, monthText, periodText, shortDay, tapsText } from './format'
+import { count, duration, money, monthText, periodText, saveFile, shortDay, tapsText } from './format'
 import { People } from './people'
 import { PrintView, type ToPrint } from './print'
 
@@ -98,13 +98,8 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
     try {
       const version = recordId ?? undefined
       const file = kind === 'excel' ? staffPayApi.xlsx(period, version) : staffPayApi.csv(kind, period, version)
-      const url = URL.createObjectURL(await file)
-      const a = document.createElement('a')
-      a.href = url
       const dates = `${period.from}-to-${period.to}`
-      a.download = kind === 'excel' ? `staff-pay-${dates}.xlsx` : `staff-pay-${kind}-${dates}.csv`
-      a.click()
-      URL.revokeObjectURL(url)
+      saveFile(await file, kind === 'excel' ? `staff-pay-${dates}.xlsx` : `staff-pay-${kind}-${dates}.csv`)
     } catch {
       // The answer is a file, also when it is an error
       toast.error('Could not download the file')
@@ -186,6 +181,14 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
               Settings
             </Link>
           </Button>
+          {overview.thirteenthMonth && (
+            <Button variant="outline" asChild>
+              <Link href="/staff-pay/13th-month">
+                <Gift />
+                13th month
+              </Link>
+            </Button>
+          )}
         </div>
         <p className="text-sm text-muted-foreground">{SCHEDULES[overview.schedule]}</p>
       </div>

@@ -21,11 +21,14 @@ export interface Amounts {
   typed: { employee: boolean; employer: boolean; by: string; at: string } | null
 }
 
-interface EditorProps {
-  view: PayPeriodView
-  person: PayLine
-  /** A benefit's id, a premium's key, or 'missed'. */
-  what: string
+interface BoxProps {
+  /** Whose amount, for screen readers. */
+  personName: string
+  save: (amounts: { employeeCentavos: number | null; employerCentavos: number | null }) => Promise<unknown>
+  /** Above the box. "This payday" when left out. */
+  label?: string
+  /** The highest amount, in pesos. A million when left out. */
+  max?: number
   name: string
   now: Amounts
   withEmployer: boolean
@@ -36,16 +39,34 @@ interface EditorProps {
   onSaved: () => void
 }
 
+/** An amount of one person on one payday. */
+export function AmountEditor(
+  props: Omit<BoxProps, 'personName' | 'save'> & {
+    view: PayPeriodView
+    person: PayLine
+    /** A benefit's id, a premium's key, or 'missed'. */
+    what: string
+  },
+) {
+  const { view, person, what, ...rest } = props
+  return (
+    <AmountBox
+      {...rest}
+      personName={person.name}
+      save={(amounts) => staffPayApi.saveAmount({ memberId: person.memberId, from: view.from, to: view.to, what, ...amounts })}
+    />
+  )
+}
+
 /** Nothing is saved while typing: Confirm saves it, the round arrow takes it back. */
-export function AmountEditor(props: EditorProps) {
-  const { view, person, what, name, now, onSaved } = props
+export function AmountBox(props: BoxProps) {
+  const { personName, name, now, onSaved, max = 1_000_000 } = props
   const id = useId()
   const [open, setOpen] = useState(props.mustType)
   const [employee, setEmployee] = useState(toInput(now.employee))
   const [employer, setEmployer] = useState(toInput(now.employer))
   const save = useMutation({
-    mutationFn: (amounts: { employeeCentavos: number | null; employerCentavos: number | null }) =>
-      staffPayApi.saveAmount({ memberId: person.memberId, from: view.from, to: view.to, what, ...amounts }),
+    mutationFn: props.save,
     onSuccess: (_, amounts) => {
       toast.success(amounts.employeeCentavos === null && amounts.employerCentavos === null ? 'Reset' : 'Amount saved')
       onSaved()
@@ -56,7 +77,7 @@ export function AmountEditor(props: EditorProps) {
   const boxOf = (text: string, was: number | null, isTyped: boolean | undefined) => {
     if (text === toInput(was)) return { ok: true, changed: false, centavos: isTyped ? was : null }
     if (!text.trim()) return { ok: true, changed: isTyped === true, centavos: null }
-    const centavos = toCentavos(text)
+    const centavos = toCentavos(text, max)
     return { ok: centavos !== null, changed: true, centavos }
   }
   const own = boxOf(employee, now.employee, now.typed?.employee)
@@ -74,7 +95,7 @@ export function AmountEditor(props: EditorProps) {
         placeholder="0.00"
         value={value}
         aria-invalid={!ok}
-        aria-label={`${label}, ${name} of ${person.name}`}
+        aria-label={`${label}, ${name} of ${personName}`}
         onChange={(e) => set(e.target.value)}
       />
     </div>
@@ -93,7 +114,7 @@ export function AmountEditor(props: EditorProps) {
               variant="ghost"
               size="icon"
               title={props.resetText}
-              aria-label={`${props.resetText}: ${name} of ${person.name}`}
+              aria-label={`${props.resetText}: ${name} of ${personName}`}
               disabled={save.isPending}
               onClick={() => save.mutate({ employeeCentavos: null, employerCentavos: null })}
             >
@@ -102,7 +123,7 @@ export function AmountEditor(props: EditorProps) {
           </>
         )}
         {!open && (
-          <Button type="button" variant="ghost" size="sm" aria-label={`Change ${name} of ${person.name}`} onClick={() => setOpen(true)}>
+          <Button type="button" variant="ghost" size="sm" aria-label={`Change ${name} of ${personName}`} onClick={() => setOpen(true)}>
             <Pencil />
             Change
           </Button>
@@ -117,10 +138,10 @@ export function AmountEditor(props: EditorProps) {
           }}
         >
           <div className="flex flex-wrap items-end gap-2">
-            {box(props.withEmployer ? 'Employee, this payday' : 'This payday', employee, setEmployee, own.ok, 'own')}
+            {box(props.label ?? (props.withEmployer ? 'Employee, this payday' : 'This payday'), employee, setEmployee, own.ok, 'own')}
             {props.withEmployer && box('Employer', employer, setEmployer, other.ok, 'employer')}
             <div className="flex gap-2 max-sm:w-full max-sm:[&>*]:flex-1">
-              <Button type="submit" disabled={!ready || save.isPending} aria-label={`Confirm ${name} of ${person.name}`}>
+              <Button type="submit" disabled={!ready || save.isPending} aria-label={`Confirm ${name} of ${personName}`}>
                 {save.isPending ? 'Saving...' : 'Confirm'}
               </Button>
               {!props.mustType && (
@@ -139,7 +160,7 @@ export function AmountEditor(props: EditorProps) {
             </div>
           </div>
           {(!own.ok || !other.ok) && (
-            <p className="text-sm text-destructive">Type an amount from 0 to 1,000,000, with at most 2 decimals.</p>
+            <p className="text-sm text-destructive">Type an amount from 0 to {max.toLocaleString('en-US')}, with at most 2 decimals.</p>
           )}
         </form>
       )}

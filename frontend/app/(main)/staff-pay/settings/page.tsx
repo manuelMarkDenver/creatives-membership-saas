@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import Link from 'next/link'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
 import { ExternalLink, Plus, Trash2 } from 'lucide-react'
@@ -63,6 +64,7 @@ function Settings({ tenantId, readOnly }: { tenantId: string; readOnly: boolean 
         </p>
       )}
       <Premiums tenantId={tenantId} readOnly={readOnly} />
+      {overview.data && <ThirteenthSwitch isOn={overview.data.thirteenthMonth} readOnly={readOnly} onSaved={refresh} />}
       <section aria-label="Benefits and deductions" className="space-y-3">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div className="min-w-0">
@@ -89,6 +91,7 @@ function Settings({ tenantId, readOnly }: { tenantId: string; readOnly: boolean 
                 tenantId={tenantId}
                 benefit={b}
                 readOnly={readOnly}
+                hasThirteenth={!!overview.data?.thirteenthMonth}
                 onSaved={saved}
                 onPeople={refresh}
               />
@@ -104,10 +107,37 @@ function Settings({ tenantId, readOnly }: { tenantId: string; readOnly: boolean 
   )
 }
 
+function ThirteenthSwitch({ isOn, readOnly, onSaved }: { isOn: boolean; readOnly: boolean; onSaved: () => void }) {
+  const save = useMutation({
+    mutationFn: staffPayApi.switchThirteenth,
+    onError: (e) => toast.error(apiError(e, 'Could not save')),
+    onSettled: onSaved,
+  })
+  return (
+    <section aria-label="13th month" className="rounded-xl border bg-card p-4">
+      <div className="flex items-start justify-between gap-3">
+        <Label htmlFor="thirteenth" className="block min-w-0 font-normal">
+          <span className="block font-semibold">13th month</span>
+          <span className="text-sm text-muted-foreground">
+            A page with what everyone has earned of it this year. You decide when to pay it, whole or in parts.
+          </span>
+        </Label>
+        <Switch id="thirteenth" checked={isOn} disabled={readOnly || save.isPending} onCheckedChange={(on) => save.mutate(on)} />
+      </div>
+      {isOn && (
+        <Button variant="outline" size="sm" className="mt-3" asChild>
+          <Link href="/staff-pay/13th-month">Open the 13th month</Link>
+        </Button>
+      )}
+    </section>
+  )
+}
+
 function BenefitCard(props: {
   tenantId: string
   benefit: PayBenefit
   readOnly: boolean
+  hasThirteenth: boolean
   onSaved: (list: PayBenefit[]) => void
   onPeople: () => void
 }) {
@@ -235,6 +265,15 @@ function BenefitCard(props: {
               on={b.countsAsPay}
               disabled={disabled}
               onChange={(on) => change.mutate(() => staffPayApi.changeBenefit(b.id, { countsAsPay: on }))}
+            />
+          )}
+          {b.direction === 'ADD' && props.hasThirteenth && (
+            <Toggle
+              id={`basic-${id}`}
+              label="Counts as basic pay for the 13th month"
+              on={b.partOfBasic}
+              disabled={disabled}
+              onChange={(on) => change.mutate(() => staffPayApi.changeBenefit(b.id, { partOfBasic: on }))}
             />
           )}
           <Toggle
