@@ -8,7 +8,10 @@ import { nameOf, Person, usePersonAction } from '@/lib/hooks/use-people'
 import { apiError } from '@/lib/hooks/use-staff'
 import { manilaDate } from '@/lib/utils/manila-day'
 
-/** What a place keeps about someone who works there. The code and dates are changed under Edit details. */
+/**
+ * What a place keeps about someone who works there. The code and dates are changed under Edit details.
+ * Flexible hours is built into Tap1k and does the same everywhere: a place only picks who has it.
+ */
 export function WorkSection({ person, canChange }: { person: Person; canChange: boolean }) {
   const action = usePersonAction()
   const profile = person.gymMemberProfile
@@ -45,7 +48,7 @@ export function WorkSection({ person, canChange }: { person: Person; canChange: 
         <Label htmlFor="flexible-hours" className="block min-w-0 flex-1 leading-normal">
           Flexible hours
           <span id="flexible-about" className="block text-sm font-normal text-muted-foreground">
-            For someone without fixed hours, like a manager. They tap when they like, and nothing counts as missing.
+            They tap when they like, see their activities on the first tap, and nothing counts against them.
           </span>
         </Label>
         <Switch
