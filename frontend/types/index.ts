@@ -141,6 +141,8 @@ export interface User {
   updatedAt: string
   userBranches?: UserBranch[]
   gymMemberProfile?: GymMemberProfile
+  /** Has one of our own test cards (demo places only). It is given and turned off on the device, not here. */
+  hasTestCard?: boolean
   gymSubscriptions?: Array<{
     id: string
     status: string
