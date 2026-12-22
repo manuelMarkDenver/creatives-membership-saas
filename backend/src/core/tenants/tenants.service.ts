@@ -15,7 +15,6 @@ import { Prisma } from '@prisma/client';
 import slugify from 'slugify';
 import { BillingService } from '../../modules/billing/billing.service';
 import { newBillingRecord } from '../../modules/billing/billing-records';
-import { ADD_ON_FEATURE_KEYS } from '../../modules/place-types/feature-list';
 import * as bcrypt from 'bcrypt';
 import {
   addOnOverrides,
@@ -408,16 +407,19 @@ export class TenantsService {
         const clean = cleanFeatureOverrides(featureOverrides);
         updateData.featureOverrides = Object.keys(clean).length ? clean : Prisma.DbNull;
       } else if (data.placeType && data.placeType !== existingTenant.placeType) {
-        // Another kind of place starts from its own features. The add-ons the place has stay, also those it
-        // only had because its old kind starts with them.
+        // Another kind of place starts from its own features. The add-ons someone chose stay, and Staff pay
+        // that the old kind started with stays if the place uses it.
         const had = resolvePlaceConfig(
           existingTenant.placeType,
           existingTenant.featureOverrides,
         ).features;
+        const usesPay =
+          had.staffPay &&
+          ((await this.prisma.payRate.count({ where: { tenantId: id } })) > 0 ||
+            (await this.prisma.payRecord.count({ where: { tenantId: id } })) >
+              0);
         const addOns = {
-          ...Object.fromEntries(
-            ADD_ON_FEATURE_KEYS.filter((k) => had[k]).map((k) => [k, true]),
-          ),
+          ...(usesPay ? { staffPay: true } : {}),
           ...addOnOverrides(existingTenant.featureOverrides),
         };
         updateData.featureOverrides = Object.keys(addOns).length ? addOns : Prisma.DbNull;

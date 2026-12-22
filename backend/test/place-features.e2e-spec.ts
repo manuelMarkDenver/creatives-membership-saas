@@ -226,10 +226,15 @@ describe('Features and add-ons per place (e2e)', () => {
     expect((await stored(id)).featureOverrides).toEqual({ hours: false });
   });
 
-  it('a gym that changes kind keeps the Staff pay it started with', async () => {
-    const { id } = await makePlace('gym');
-    await http().put(`/api/v1/tenants/${id}`).set(as(admin)).send({ placeType: 'pool' }).expect(200);
-    expect(row(await see(id), 'staffPay').on).toBe(true);
+  it('a gym that changes kind keeps the Staff pay it started with only if it uses it', async () => {
+    const change = async (uses: boolean) => {
+      const { id, branchId } = await makePlace('gym');
+      const coach = await addPerson(id, branchId, { isStaff: true });
+      if (uses) await prisma.payRate.create({ data: { tenantId: id, memberId: coach.id, unit: 'HOUR', centavos: 100_00, startsOn: '2026-12-01', createdById: 'x' } });
+      await http().put(`/api/v1/tenants/${id}`).set(as(admin)).send({ placeType: 'pool' }).expect(200);
+      return row(await see(id), 'staffPay').on;
+    };
+    expect([await change(true), await change(false)]).toEqual([true, false]);
   });
 
   it('switching add-ons leaves billing alone', async () => {
