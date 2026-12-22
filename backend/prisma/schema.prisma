@@ -1355,3 +1355,71 @@ model PayRecordLine {
   @@unique([recordId, memberId])
   @@index([memberId])
 }
+
+// ── Official rates of SSS, PhilHealth and Pag-IBIG (src/modules/official-rates): one list for all places.
+
+enum OfficialBenefit {
+  SSS
+  PHILHEALTH
+  PAGIBIG
+}
+
+enum OfficialRateStatus {
+  /// Never used for pay.
+  DRAFT
+  /// Never changed or deleted again (a database trigger refuses it). Only `throughMonth` and what goes with it move.
+  CONFIRMED
+}
+
+model OfficialRate {
+  id              String             @id @default(uuid())
+  benefit         OfficialBenefit
+  status          OfficialRateStatus @default(DRAFT)
+  /// First month it counts for, YYYY-MM.
+  fromMonth       String
+  /// Last month someone checked it for, YYYY-MM. Not an end date.
+  throughMonth    String
+  /// What was typed (rate-numbers.ts), and the calculation rule made from it. The rule is what pay uses.
+  numbers         Json
+  rule            Json
+  issuance        String
+  source          String
+  /// Something still to check about it.
+  note            String?
+  /// The day the source was last compared, YYYY-MM-DD, and by whom. Names are written down.
+  checkedOn       String?
+  checkedByName   String?
+  createdById     String?
+  createdAt       DateTime           @default(now())
+  updatedAt       DateTime           @updatedAt
+  confirmedById   String?
+  confirmedByName String?
+  confirmedAt     DateTime?
+
+  @@index([benefit, status, fromMonth])
+}
+
+enum RatePageProblem {
+  /// The site turns programs away: only a person can look.
+  REFUSED
+  FAILED
+}
+
+/// The official page that is looked at every week, one per benefit. `seenLines` is what a person last
+/// looked at, `lastLines` the last reading. Different = something to look at.
+model OfficialRatePage {
+  benefit       OfficialBenefit  @id
+  /// https. {year} becomes the current year.
+  url           String
+  triedAt       DateTime?
+  readAt        DateTime?
+  problem       RatePageProblem?
+  problemText   String?
+  seenLines     Json?
+  lastLines     Json?
+  changedAt     DateTime?
+  /// Someone looked at the page themselves.
+  lookedAt      DateTime?
+  lookedByName  String?
+  updatedAt     DateTime         @updatedAt
+}
