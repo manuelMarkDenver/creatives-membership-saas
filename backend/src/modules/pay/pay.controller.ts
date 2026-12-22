@@ -9,34 +9,30 @@ import {
   Post,
   Put,
   Query,
-  UseGuards,
 } from '@nestjs/common';
 import type { User } from '@prisma/client';
-import { Role } from '@prisma/client';
-import { AuthGuard } from '../../core/auth/auth.guard';
 import { GetUser } from '../../core/auth/decorators/get-user.decorator';
-import { RBACGuard, RequiredRoles } from '../../core/guard/rbac.guard';
 import { placeOf } from '../../core/guard/tenant-scope';
 import { daysCsv, peopleCsv } from './pay-csv';
 import {
   AcceptDto,
-  ApproveDto,
   CsvDto,
+  LockDto,
   PeriodDto,
   RateDto,
   ReopenDto,
   SettingsDto,
 } from './pay.dto';
+import { PayAccess } from './pay.guard';
 import { PayService } from './pay.service';
 
 /**
- * Staff pay (add-on): pay periods, rates and estimated pay from the hours. Owners, and a super admin for
- * the place picked in the menu. Managers and staff are refused here, not only in the menu.
+ * Staff pay (add-on): pay periods, rates and pay from the hours. For the owner, logins the owner let in, and
+ * a super admin for the place picked in the menu. Everyone else is refused here, not only in the menu.
  * Changes are refused by themselves for a place whose plan ended (plan-ended.interceptor.ts).
  */
 @Controller('admin/staff-pay')
-@UseGuards(AuthGuard, RBACGuard)
-@RequiredRoles(Role.OWNER)
+@PayAccess()
 export class PayController {
   constructor(private pay: PayService) {}
 
@@ -70,9 +66,9 @@ export class PayController {
     return this.pay.accept(user.id, placeOf(user, picked), body.memberId, body.date, body.accepted);
   }
 
-  @Post('approve')
-  approve(@Body() body: ApproveDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
-    return this.pay.approve(user.id, placeOf(user, picked), body, body.fingerprint);
+  @Post('lock')
+  lock(@Body() body: LockDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.pay.lock(user.id, placeOf(user, picked), body, body);
   }
 
   @Get('records/:id')

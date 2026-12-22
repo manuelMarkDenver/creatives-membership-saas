@@ -16,7 +16,7 @@ import {
   readHours,
   todayInManila,
 } from './pay-hours';
-import { holdForApproval } from './pay-lock';
+import { holdForLocking } from './pay-lock';
 import { estimate, isWorked, Rate, ratesIn } from './pay-money';
 import {
   addDays,
@@ -29,12 +29,12 @@ import {
   recentPeriods,
   without,
 } from './pay-periods';
-import type { RateDto, SettingsDto } from './pay.dto';
+import type { LockDto, RateDto, SettingsDto } from './pay.dto';
 
 /** The add-on's price for now. Shown only: nobody is charged, billing doesn't know about it. */
 export const PRICE = { centavosPerMonth: 299_00, free: true };
 
-/** How many periods back can be picked, besides every approved one. */
+/** How many periods back can be picked, besides every locked one. */
 const PERIODS_SHOWN = 13;
 
 /** Keeps the highest possible pay of a period within its database column. */
@@ -73,26 +73,26 @@ export interface RecordView {
   to: string;
   version: number;
   status: PayRecordStatus;
-  approvedAt: string;
-  approvedBy: string;
+  lockedAt: string;
+  lockedBy: string;
   reopenedAt: string | null;
   reopenedBy: string | null;
   reopenReason: string | null;
 }
 
-/** Hours of a day that are not what was approved. */
+/** Hours of a day that are not what was locked. */
 export interface ChangedDay {
   memberId: string;
   name: string;
   date: string;
-  approvedSeconds: number;
+  lockedSeconds: number;
   nowSeconds: number;
 }
 
 export interface PeriodView extends Period {
-  /** The approval these numbers come from; null = hours as they are now. */
+  /** The locked version these numbers come from; null = hours as they are now. */
   record: RecordView | null;
-  /** Every approval of these same days, newest first. */
+  /** Every locked version of these same days, newest first. */
   versions: RecordView[];
   people: PayLine[];
   totals: {
@@ -101,9 +101,11 @@ export interface PeriodView extends Period {
     grossCentavos: number;
     peopleWithoutRate: number;
   };
-  /** Why it can't be approved yet, in plain words. Empty = it can. */
+  /** Why it can't be locked yet, in plain words. Empty = it can. */
   problems: string[];
-  /** Sent back when approving, so nobody approves numbers they haven't seen. */
+  /** Nobody has any hours or pay, so locking asks first. */
+  isEmpty: boolean;
+  /** Sent back when locking, so nobody locks numbers they haven't seen. */
   fingerprint: string;
   changedSince: ChangedDay[];
 }
@@ -112,6 +114,7 @@ export interface PeriodItem extends Period {
   status: 'OPEN' | PayRecordStatus;
 }
 
+/** Its status APPROVED means locked: the database keeps the word from before "Lock period". */
 type StoredRecord = Prisma.PayRecordGetPayload<object>;
 
 const viewOfRecord = (r: StoredRecord): RecordView => ({
@@ -120,8 +123,8 @@ const viewOfRecord = (r: StoredRecord): RecordView => ({
   to: r.to,
   version: r.version,
   status: r.status,
-  approvedAt: r.approvedAt.toISOString(),
-  approvedBy: r.approvedByName,
+  lockedAt: r.approvedAt.toISOString(),
+  lockedBy: r.approvedByName,
   reopenedAt: r.reopenedAt?.toISOString() ?? null,
   reopenedBy: r.reopenedByName,
   reopenReason: r.reopenReason,
@@ -133,6 +136,9 @@ const totalsOf = (people: PayLine[]): PeriodView['totals'] => ({
   grossCentavos: people.reduce((n, p) => n + (p.grossCentavos ?? 0), 0),
   peopleWithoutRate: people.filter((p) => p.daysWithoutRate > 0).length,
 });
+
+const isEmpty = (people: PayLine[]) =>
+  people.every((p) => !p.daysWorked && !p.paidSeconds && !p.grossCentavos);
 
 const CHANGED = 'The numbers changed since you opened this page. Check them again.';
 
@@ -174,7 +180,7 @@ export class PayService {
     };
   }
 
-  /** What the page opens on: the last period that ended, until it is approved, then the one today is in. */
+  /** What the page opens on: the last period that ended, until it is locked, then the one today is in. */
   private suggested(
     setting: PeriodSetting,
     periods: PeriodItem[],
@@ -203,7 +209,7 @@ export class PayService {
     return row ?? DEFAULT_SETTING;
   }
 
-  /** Approved periods keep their own dates, whatever this becomes. */
+  /** Locked periods keep their own dates, whatever this becomes. */
   async saveSettings(tenantId: string, dto: SettingsDto) {
     await this.assertOn(tenantId);
     const counts = dto.schedule === 'WEEKLY' || dto.schedule === 'TWO_WEEKS';
@@ -229,19 +235,19 @@ export class PayService {
   }
 
   /**
-   * Periods with a record, one each, by its last version. A reopened one stays until it is approved again
-   * or an approved period with other dates has taken its days.
+   * Periods with a record, one each, by its last version. A reopened one stays until it is locked again
+   * or a locked period with other dates has taken its days.
    */
   private taken(records: StoredRecord[]): PeriodItem[] {
-    const approved = records.filter((r) => r.status === 'APPROVED');
+    const locked = records.filter((r) => r.status === 'APPROVED');
     const reopened: StoredRecord[] = [];
     for (const r of records)
       if (
         r.status === 'REOPENED' &&
-        ![...approved, ...reopened].some((other) => overlaps(other, r))
+        ![...locked, ...reopened].some((other) => overlaps(other, r))
       )
         reopened.push(r);
-    return [...approved, ...reopened].map(({ from, to, status }) => ({
+    return [...locked, ...reopened].map(({ from, to, status }) => ({
       from,
       to,
       status,
@@ -250,16 +256,16 @@ export class PayService {
 
   // ── One period ──
 
-  /** The approved numbers when there are, else the hours as they are now. */
+  /** The locked numbers when there are, else the hours as they are now. */
   async period(tenantId: string, period: Period): Promise<PeriodView> {
     await this.assertOn(tenantId);
     this.assertLength(period);
-    const approved = await this.prisma.payRecord.findFirst({
+    const locked = await this.prisma.payRecord.findFirst({
       where: { tenantId, ...this.dates(period), status: 'APPROVED' },
       select: { id: true },
     });
-    return approved
-      ? this.record(tenantId, approved.id)
+    return locked
+      ? this.record(tenantId, locked.id)
       : this.draft(tenantId, period);
   }
 
@@ -290,6 +296,7 @@ export class PayService {
       people,
       totals: totalsOf(people),
       problems: [],
+      isEmpty: isEmpty(people),
       fingerprint: '',
       changedSince:
         record.status === 'APPROVED'
@@ -322,11 +329,11 @@ export class PayService {
         })
       ).map((u) => u.id),
     );
-    const approved = new Map<string, PayDayView>();
+    const locked = new Map<string, PayDayView>();
     const names = new Map(now.people.map((p) => [p.memberId, p.name]));
     for (const p of people) {
       names.set(p.memberId, p.name);
-      for (const d of p.days) approved.set(`${p.memberId}|${d.date}`, d);
+      for (const d of p.days) locked.set(`${p.memberId}|${d.date}`, d);
     }
     const inIt = new Set(people.map((p) => p.memberId));
     const paidNow = new Set(now.people.map((p) => p.memberId));
@@ -336,17 +343,17 @@ export class PayService {
         .map((d) => [`${d.memberId}|${d.date}`, d]),
     );
     const changed: ChangedDay[] = [];
-    for (const key of new Set([...approved.keys(), ...current.keys()])) {
+    for (const key of new Set([...locked.keys(), ...current.keys()])) {
       const [memberId, date] = key.split('|');
       if (inIt.has(memberId) && !existing.has(memberId)) continue;
-      const was = approved.get(key);
+      const was = locked.get(key);
       const is = current.get(key);
       if (was && is && dayMark(was) === dayMark(is)) continue;
       changed.push({
         memberId,
         name: names.get(memberId) ?? 'Unknown',
         date,
-        approvedSeconds: was?.paidSeconds ?? 0,
+        lockedSeconds: was?.paidSeconds ?? 0,
         nowSeconds: is?.paidSeconds ?? 0,
       });
     }
@@ -411,6 +418,7 @@ export class PayService {
       people,
       totals: totalsOf(people),
       problems: this.problems(period, setting, records, people),
+      isEmpty: isEmpty(people),
       fingerprint: createHash('sha256')
         .update(JSON.stringify(people))
         .digest('hex'),
@@ -426,11 +434,11 @@ export class PayService {
   ): string[] {
     const problems: string[] = [];
     const taken = this.taken(records);
-    const approved = taken.filter((t) => t.status === 'APPROVED');
+    const locked = taken.filter((t) => t.status === 'APPROVED');
     const same = (p: Period) => p.from === period.from && p.to === period.to;
     const whole = periodOf(setting, period.from);
-    if (approved.some((a) => overlaps(a, period)))
-      problems.push('Some of these days are already in an approved period.');
+    if (locked.some((a) => overlaps(a, period)))
+      problems.push('Some of these days are already in a locked period.');
     else if (
       setting.schedule !== 'OWN_DATES' &&
       !taken.some(same) &&
@@ -443,7 +451,7 @@ export class PayService {
     const inNow = people.filter((p) => p.days.some((d) => d.inNow));
     if (inNow.length)
       problems.push(
-        `Still in now: ${inNow.map((p) => p.name).join(', ')}. Approve after they tap out.`,
+        `Still in now: ${inNow.map((p) => p.name).join(', ')}. Lock it after they tap out.`,
       );
     const missing = people
       .flatMap((p) => p.days)
@@ -492,13 +500,13 @@ export class PayService {
     return { accepted };
   }
 
-  // ── Approve and reopen ──
+  // ── Lock and reopen ──
 
-  async approve(
+  async lock(
     userId: string,
     tenantId: string,
     period: Period,
-    fingerprint: string,
+    { fingerprint, emptyIsFine }: Pick<LockDto, 'fingerprint' | 'emptyIsFine'>,
   ): Promise<PeriodView> {
     await this.assertOn(tenantId);
     this.assertLength(period);
@@ -510,11 +518,15 @@ export class PayService {
     if (draft.problems.length)
       throw new ConflictException(draft.problems.join(' '));
     if (draft.fingerprint !== fingerprint) throw new ConflictException(CHANGED);
-    const approvedByName = await this.nameOf(userId);
+    if (draft.isEmpty && !emptyIsFine)
+      throw new ConflictException(
+        'Nobody has any hours or pay in this period. Lock it anyway?',
+      );
+    const lockedByName = await this.nameOf(userId);
 
     const id = await this.prisma.$transaction(async (tx) => {
-      await holdForApproval(tx, tenantId);
-      // Someone corrected hours, or approved, between reading them and now.
+      await holdForLocking(tx, tenantId);
+      // Someone corrected hours, or locked, between reading them and now.
       if ((await tx.eventCorrection.count(corrections())) !== before)
         throw new ConflictException(CHANGED);
       const clash = await tx.payRecord.count({
@@ -527,7 +539,7 @@ export class PayService {
       });
       if (clash)
         throw new ConflictException(
-          'Some of these days are already in an approved period.',
+          'Some of these days are already in a locked period.',
         );
       const last = await tx.payRecord.findFirst({
         where: { tenantId, from, to },
@@ -541,7 +553,7 @@ export class PayService {
           to,
           version: (last?.version ?? 0) + 1,
           approvedById: userId,
-          approvedByName,
+          approvedByName: lockedByName,
           lines: {
             createMany: {
               data: draft.people.map((p) => ({
@@ -595,7 +607,7 @@ export class PayService {
     });
   }
 
-  /** A rate that starts on the same day as another replaces it. Approved periods keep the one they had. */
+  /** A rate that starts on the same day as another replaces it. Locked periods keep the one they had. */
   async addRate(userId: string, tenantId: string, dto: RateDto) {
     await this.assertOn(tenantId);
     const { memberId, unit, centavos, startsOn } = dto;

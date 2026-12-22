@@ -5,7 +5,7 @@ import type { PayUnit } from '@prisma/client';
  *
  * - Per hour: paid time to the second x the rate.
  * - Per day: one full rate for each day worked, however long. A day is worked when it has paid time, or
- *   when they tapped in and the tap out is missing (which the owner fixes or accepts before approving).
+ *   when they tapped in and the tap out is missing (which the owner fixes or accepts before locking).
  *   A shift past midnight is one day: the one it began on.
  * - Each day uses the rate in force on that day, so a rate that starts inside a period counts from its
  *   start date, and the days before it keep the old one. They may differ in unit too.

@@ -66,7 +66,7 @@ export function ScheduleDialog(props: { overview: PayOverview; onSaved: (saved: 
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Pay period</DialogTitle>
-          <DialogDescription>How often you pay. Approved periods stay as they are.</DialogDescription>
+          <DialogDescription>How often you pay. Locked periods stay as they are.</DialogDescription>
         </DialogHeader>
         <form
           className="space-y-4"
@@ -151,7 +151,7 @@ export function RateDialog(props: {
         <DialogHeader>
           <DialogTitle>Rate of {person.name}</DialogTitle>
           <DialogDescription>
-            A new rate counts from its first day. Days before it keep the old one, and approved periods never change.
+            A new rate counts from its first day. Days before it keep the old one, and locked periods never change.
           </DialogDescription>
         </DialogHeader>
         <form
@@ -232,12 +232,12 @@ export function RateDialog(props: {
   )
 }
 
-export function ApproveDialog(props: { view: PayPeriodView; onDone: () => void; onClose: () => void }) {
+export function LockDialog(props: { view: PayPeriodView; onDone: () => void; onClose: () => void }) {
   const { view } = props
-  const approve = useMutation({
-    mutationFn: () => staffPayApi.approve({ from: view.from, to: view.to, fingerprint: view.fingerprint }),
-    onSuccess: () => toast.success('Approved and locked'),
-    onError: (e) => toast.error(apiError(e, 'Could not approve')),
+  const lock = useMutation({
+    mutationFn: () => staffPayApi.lock({ from: view.from, to: view.to, fingerprint: view.fingerprint, emptyIsFine: view.isEmpty }),
+    onSuccess: () => toast.success('Period locked'),
+    onError: (e) => toast.error(apiError(e, 'Could not lock the period')),
     // Also when it was refused: the page may show old numbers
     onSettled: () => {
       props.onDone()
@@ -249,8 +249,9 @@ export function ApproveDialog(props: { view: PayPeriodView; onDone: () => void; 
     <Dialog open onOpenChange={(open) => !open && props.onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Approve {periodText(view)}?</DialogTitle>
+          <DialogTitle>{view.isEmpty ? 'Lock an empty period?' : `Lock ${periodText(view)}?`}</DialogTitle>
           <DialogDescription>
+            {view.isEmpty && `Nobody has any hours or pay in ${periodText(view)}. `}
             The numbers are saved as they are now, and nobody can change these hours. You can reopen it with a reason.
           </DialogDescription>
         </DialogHeader>
@@ -272,8 +273,8 @@ export function ApproveDialog(props: { view: PayPeriodView; onDone: () => void; 
           <Button variant="outline" onClick={props.onClose}>
             Not yet
           </Button>
-          <Button disabled={approve.isPending} onClick={() => approve.mutate()}>
-            {approve.isPending ? 'Saving...' : 'Approve and lock'}
+          <Button disabled={lock.isPending} onClick={() => lock.mutate()}>
+            {lock.isPending ? 'Saving...' : 'Lock period'}
           </Button>
         </DialogFooter>
       </DialogContent>
@@ -299,7 +300,7 @@ export function ReopenDialog(props: { view: PayPeriodView; onDone: () => void; o
         <DialogHeader>
           <DialogTitle>Reopen {periodText(props.view)}</DialogTitle>
           <DialogDescription>
-            Hours can be changed again until you approve it once more. The approved numbers are kept as version{' '}
+            Hours can be changed again until you lock it once more. The locked numbers are kept as version{' '}
             {record?.version}, with your name and reason.
           </DialogDescription>
         </DialogHeader>

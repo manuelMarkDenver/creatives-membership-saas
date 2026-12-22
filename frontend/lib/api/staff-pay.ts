@@ -1,6 +1,6 @@
 import { apiClient } from './client'
 
-/** Staff pay (add-on). Owners and super admins only. Amounts are estimates in centavos; days are Manila days. */
+/** Staff pay (add-on). For whoever canUsePay() lets in. Amounts are in centavos; days are Manila days. */
 export type PaySchedule = 'TWICE_A_MONTH' | 'WEEKLY' | 'TWO_WEEKS' | 'MONTHLY' | 'OWN_DATES'
 export type PayUnit = 'HOUR' | 'DAY'
 
@@ -10,6 +10,7 @@ export interface Period {
 }
 
 export interface PayPeriodItem extends Period {
+  /** APPROVED = locked. */
   status: 'OPEN' | 'APPROVED' | 'REOPENED'
 }
 
@@ -58,24 +59,26 @@ export interface PayRecord extends Period {
   id: string
   version: number
   status: 'APPROVED' | 'REOPENED'
-  approvedAt: string
-  approvedBy: string
+  lockedAt: string
+  lockedBy: string
   reopenedAt: string | null
   reopenedBy: string | null
   reopenReason: string | null
 }
 
 export interface PayPeriodView extends Period {
-  /** The approval these numbers come from; null = hours as they are now. */
+  /** The locked version these numbers come from; null = hours as they are now. */
   record: PayRecord | null
   /** Newest first. */
   versions: PayRecord[]
   people: PayLine[]
   totals: { daysWorked: number; paidSeconds: number; grossCentavos: number; peopleWithoutRate: number }
-  /** Why it can't be approved yet. */
+  /** Why it can't be locked yet. */
   problems: string[]
+  /** Nobody has any hours or pay: locking asks first. */
+  isEmpty: boolean
   fingerprint: string
-  changedSince: { memberId: string; name: string; date: string; approvedSeconds: number; nowSeconds: number }[]
+  changedSince: { memberId: string; name: string; date: string; lockedSeconds: number; nowSeconds: number }[]
 }
 
 const BASE = '/admin/staff-pay'
@@ -89,8 +92,8 @@ export const staffPayApi = {
   record: async (id: string): Promise<PayPeriodView> => (await apiClient.get(`${BASE}/records/${id}`)).data,
   accept: async (body: { memberId: string; date: string; accepted: boolean }) =>
     (await apiClient.post(`${BASE}/accept`, body)).data,
-  approve: async (body: Period & { fingerprint: string }): Promise<PayPeriodView> =>
-    (await apiClient.post(`${BASE}/approve`, body)).data,
+  lock: async (body: Period & { fingerprint: string; emptyIsFine?: boolean }): Promise<PayPeriodView> =>
+    (await apiClient.post(`${BASE}/lock`, body)).data,
   reopen: async (id: string, reason: string): Promise<PayPeriodView> =>
     (await apiClient.post(`${BASE}/records/${id}/reopen`, { reason })).data,
   rates: async (memberId: string): Promise<(PayRate & { id: string })[]> =>

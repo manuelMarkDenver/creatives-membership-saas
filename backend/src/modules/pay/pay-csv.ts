@@ -25,14 +25,18 @@ export function csvCell(value: string | number): string {
   return /[",;\r\n\t]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
 }
 
+/** On the page and on everything that leaves it. */
+export const PREPARED =
+  'Prepared from tapped hours. Please check before paying.';
+
 /** The mark in front tells Excel it is UTF-8 (names with ñ). */
 const toCsv = (rows: (string | number)[][]) =>
-  `\uFEFF${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
+  `\uFEFF${[...rows, [], [PREPARED]].map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
 
 const statusOf = (view: PeriodView) =>
   view.record
-    ? `${view.record.status === 'APPROVED' ? 'Approved' : 'Reopened'}, version ${view.record.version}`
-    : 'Not approved';
+    ? `${view.record.status === 'APPROVED' ? 'Locked' : 'Reopened'}, version ${view.record.version}`
+    : 'Not locked';
 
 export function peopleCsv(view: PeriodView): string {
   return toCsv([

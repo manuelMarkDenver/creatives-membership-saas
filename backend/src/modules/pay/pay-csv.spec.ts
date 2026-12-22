@@ -33,14 +33,14 @@ describe('pay CSV', () => {
 
   it('one row per person', () => {
     expect(peopleCsv(view).split('\r\n')[1]).toBe(
-      "'=Ana,,2026-12-01,2026-12-15,2,16.50,\"80.00 per hour; 700.00 per day from 2026-12-02\",1234.05,0,Not approved",
+      "'=Ana,,2026-12-01,2026-12-15,2,16.50,\"80.00 per hour; 700.00 per day from 2026-12-02\",1234.05,0,Not locked",
     );
   });
 
   it('one row per day, Manila time, with the date when the tap out is on the next one', () => {
     expect(daysCsv(view).split('\r\n').slice(1, 3)).toEqual([
-      "'=Ana,,2026-12-01,10:00 PM,2026-12-02 6:30 AM,8.50,80.00 per hour,no,Not approved",
-      "'=Ana,,2026-12-02,9:00 AM,,0.00,700.00 per day,accepted,Not approved",
+      "'=Ana,,2026-12-01,10:00 PM,2026-12-02 6:30 AM,8.50,80.00 per hour,no,Not locked",
+      "'=Ana,,2026-12-02,9:00 AM,,0.00,700.00 per day,accepted,Not locked",
     ]);
   });
 });

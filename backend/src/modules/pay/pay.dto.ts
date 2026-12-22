@@ -78,11 +78,16 @@ export class AcceptDto {
   accepted!: boolean;
 }
 
-export class ApproveDto extends PeriodDto {
-  /** PeriodView.fingerprint: what the owner saw is what gets approved. */
+export class LockDto extends PeriodDto {
+  /** PeriodView.fingerprint: what was on the page is what gets locked. */
   @IsString()
   @MaxLength(80)
   fingerprint!: string;
+
+  /** They were asked, and want to lock a period without any hours or pay. */
+  @IsOptional()
+  @IsBoolean()
+  emptyIsFine?: boolean;
 }
 
 export class ReopenDto {

@@ -79,8 +79,8 @@ export function recentPeriods(
 }
 
 /**
- * What is left of a period without days that are already taken. After a change of setting an approved
- * period can cover the start of a new one: the rest can still be approved, and no day falls in between.
+ * What is left of a period without days that are already taken. After a change of setting a locked
+ * period can cover the start of a new one: the rest can still be locked, and no day falls in between.
  */
 export function without(period: Period, taken: Period[]): Period[] {
   let left = [period];

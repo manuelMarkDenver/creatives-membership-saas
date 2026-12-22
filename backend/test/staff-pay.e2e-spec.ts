@@ -1,5 +1,5 @@
 /**
- * Staff pay (add-on): who may see it, rates, approving and locking, reopening, and the record that stays.
+ * Staff pay (add-on): who may see it, rates, locking, reopening, and the record that stays.
  * Runs against a real Postgres: set DIRECT_URL to a throwaway database with migrations applied.
  */
 import { INestApplication, ValidationPipe } from '@nestjs/common';
@@ -15,7 +15,7 @@ import { newBillingRecord } from '../src/modules/billing/billing-records';
 import { addDays } from '../src/modules/pay/pay-periods';
 
 type Method = 'get' | 'post' | 'put' | 'delete';
-type RoleName = 'OWNER' | 'MANAGER' | 'STAFF' | 'SUPER_ADMIN';
+type RoleName = 'OWNER' | 'MANAGER' | 'STAFF' | 'ACCOUNTANT' | 'SUPER_ADMIN';
 
 const today = localDateOf(new Date());
 const ago = (days: number) => addDays(today, -days);
@@ -35,10 +35,10 @@ describe('Staff pay (e2e)', () => {
     return body ? req.send(body) : req;
   };
 
-  async function login(role: RoleName, tenantId: string | null, branchId?: string) {
+  async function login(role: RoleName, tenantId: string | null, branchId?: string, canManagePay = false) {
     const user = await prisma.user.create({
       data: {
-        firstName: 'Test', lastName: role, email: `${randomUUID()}@example.test`, role, tenantId, emailVerified: true,
+        firstName: 'Test', lastName: role, email: `${randomUUID()}@example.test`, role, tenantId, emailVerified: true, canManagePay,
         ...(branchId && { gymUserBranches: { create: { branchId, tenantId, accessLevel: 'MANAGER_ACCESS', isPrimary: true } as any } }),
       },
     });
@@ -72,8 +72,8 @@ describe('Staff pay (e2e)', () => {
         data: times.map((t) => ({ gymId: branch.id, type: 'ACCESS_ALLOW', memberId, createdAt: at(date, t) })),
       });
     const view = async (from = FROM, to = TO) => (await pay('get', `/period?from=${from}&to=${to}`).expect(200)).body;
-    const approve = async (from = FROM, to = TO, fingerprint?: string) =>
-      pay('post', '/approve', { from, to, fingerprint: fingerprint ?? (await view(from, to)).fingerprint });
+    const lock = async (from = FROM, to = TO, fingerprint?: string, more: object = {}) =>
+      pay('post', '/lock', { from, to, fingerprint: fingerprint ?? (await view(from, to)).fingerprint, ...more });
     const rate = (memberId: string, centavos: number, startsOn: string, unit = 'HOUR') =>
       pay('post', '/rates', { memberId, centavos, startsOn, unit });
     const fix = (memberId: string, date: string, item: object, token = owner) =>
@@ -81,7 +81,7 @@ describe('Staff pay (e2e)', () => {
     const addTap = (memberId: string, date: string, when: Date) =>
       fix(memberId, date, { action: 'ADD', kind: 'TAP', branchId: branch.id, at: when.toISOString() });
     if (staffPay && schedule !== 'TWICE_A_MONTH') await pay('put', '/settings', { schedule }).expect(200);
-    return { id, branchId: branch.id, owner, pay, person, tap, view, approve, rate, fix, addTap };
+    return { id, branchId: branch.id, owner, pay, person, tap, view, lock, rate, fix, addTap };
   }
   type Place = Awaited<ReturnType<typeof makePlace>>;
 
@@ -103,7 +103,7 @@ describe('Staff pay (e2e)', () => {
     ['get', `/period?from=${FROM}&to=${TO}`],
     ['get', `/csv?kind=people&from=${FROM}&to=${TO}`],
     ['post', '/accept', { memberId, date: FROM, accepted: true }],
-    ['post', '/approve', { from: FROM, to: TO, fingerprint: 'x' }],
+    ['post', '/lock', { from: FROM, to: TO, fingerprint: 'x' }],
     ['get', `/records/${recordId}`],
     ['post', `/records/${recordId}/reopen`, { reason: 'x' }],
     ['get', `/people/${memberId}/rates`],
@@ -112,18 +112,38 @@ describe('Staff pay (e2e)', () => {
   ];
 
   describe('who may use it', () => {
-    it('managers and staff get a 403 from every route, that does not sign them out', async () => {
+    it('a login the owner did not let in gets a 403 from every route, that does not sign them out', async () => {
       const p = await makePlace();
       const id = await p.person('Ana');
-      for (const role of ['MANAGER', 'STAFF'] as const) {
-        const token = await login(role, p.id, p.branchId);
+      // Staff never get in, also with the permission left in the database
+      for (const [role, permission] of [['MANAGER', false], ['ACCOUNTANT', false], ['STAFF', false], ['STAFF', true]] as const) {
+        const token = await login(role, p.id, p.branchId, permission);
         for (const [method, path, body] of routes(id, randomUUID(), randomUUID())) {
           const res = await p.pay(method, path, body, token);
           expect([path, res.status]).toEqual([path, 403]);
-          expect(res.body.message).toContain('role');
+          expect(res.body.message).toContain('Access denied');
         }
       }
       expect(await prisma.payRate.count({ where: { tenantId: p.id } })).toBe(0);
+    });
+
+    it('a manager and an accountant the owner let in can do all of it, at their own place only', async () => {
+      const p = await makePlace();
+      const id = await p.person('Ana');
+      await p.tap(id, FROM, '09:00', '17:00');
+      for (const role of ['MANAGER', 'ACCOUNTANT'] as const) {
+        const token = await login(role, p.id, undefined, true);
+        await p.pay('post', '/rates', { memberId: id, unit: 'HOUR', centavos: 100_00, startsOn: FROM }, token).expect(201);
+        const seen = (await p.pay('get', `/period?from=${FROM}&to=${TO}`, undefined, token).expect(200)).body;
+        expect(seen.totals.grossCentavos).toBe(800_00);
+        const done = (await p.pay('post', '/lock', { from: FROM, to: TO, fingerprint: seen.fingerprint }, token).expect(201)).body;
+        expect(done.record.lockedBy).toBe(`Test ${role}`);
+        await p.pay('post', `/records/${done.record.id}/reopen`, { reason: 'Again' }, token).expect(201);
+        const other = await makePlace();
+        await other.person('Secret');
+        const text = (await other.pay('get', `/period?from=${FROM}&to=${TO}`, undefined, token)).text;
+        expect(text).not.toContain('Secret');
+      }
     });
 
     it("another place's owner reaches nothing of it, even when naming it", async () => {
@@ -131,7 +151,7 @@ describe('Staff pay (e2e)', () => {
       const id = await p.person('Ana');
       await p.tap(id, FROM, '09:00', '17:00');
       const [rate] = (await p.rate(id, 100_00, FROM).expect(201)).body;
-      const record = (await (await p.approve()).body).record;
+      const record = (await (await p.lock()).body).record;
       const other = await makePlace();
       const res: Record<string, number> = {};
       for (const [method, path, body] of routes(id, record.id, rate.id)) {
@@ -142,7 +162,7 @@ describe('Staff pay (e2e)', () => {
       }
       expect(res).toEqual({
         'get ': 200, 'put /settings': 200, 'get /period': 200, 'get /csv': 200, // their own place, which is empty
-        'post /accept': 409, 'post /approve': 409,
+        'post /accept': 409, 'post /lock': 409,
         'get /records/:id': 404, 'post /records/:id/reopen': 404,
         'get /people/:id/rates': 200, 'post /rates': 404, 'delete /rates/:id': 404,
       });
@@ -169,8 +189,8 @@ describe('Staff pay (e2e)', () => {
       await http(admin, 'get', '/admin/staff-pay').expect(400);
       const seen = (await p.pay('get', `/period?from=${FROM}&to=${TO}`, undefined, admin).expect(200)).body;
       expect(seen.people).toMatchObject([{ memberId: id, paidSeconds: 8 * 3600 }]);
-      const done = await p.pay('post', '/approve', { from: FROM, to: TO, fingerprint: seen.fingerprint }, admin).expect(201);
-      expect(done.body.record.approvedBy).toBe('Test SUPER_ADMIN');
+      const done = await p.pay('post', '/lock', { from: FROM, to: TO, fingerprint: seen.fingerprint }, admin).expect(201);
+      expect(done.body.record.lockedBy).toBe('Test SUPER_ADMIN');
     });
 
     it('viewing a place as its owner: looking works, changing needs full access', async () => {
@@ -278,7 +298,7 @@ describe('Staff pay (e2e)', () => {
       await p.tap(ana, FROM, '09:00', '12:00', '13:00');
       await p.tap(ben, FROM, '09:00');
       expect((await p.view()).problems).toEqual(['2 missing tap outs to fix or accept.']);
-      await p.approve().then((r) => expect([r.status, r.body.message]).toEqual([409, '2 missing tap outs to fix or accept.']));
+      await p.lock().then((r) => expect([r.status, r.body.message]).toEqual([409, '2 missing tap outs to fix or accept.']));
 
       await p.pay('post', '/accept', { memberId: ana, date: FROM, accepted: true }).expect(201);
       await p.addTap(ben, FROM, at(FROM, '18:00')).expect(201);
@@ -303,28 +323,28 @@ describe('Staff pay (e2e)', () => {
       const date = localDateOf(since);
       await prisma.event.create({ data: { gymId: p.branchId, type: 'ACCESS_ALLOW', memberId: ana, createdAt: since } });
       const v = await p.view(date, date);
-      expect(v.problems).toContain('Still in now: Ana Sample. Approve after they tap out.');
+      expect(v.problems).toContain('Still in now: Ana Sample. Lock it after they tap out.');
       await p.pay('post', '/accept', { memberId: ana, date, accepted: true }).expect(409);
-      expect((await p.approve(date, date)).status).toBe(409);
+      expect((await p.lock(date, date)).status).toBe(409);
       expect((await p.view(today, addDays(today, 5))).problems).toContain('This period has not ended yet.');
     });
   });
 
-  describe('approve and lock', () => {
-    async function approved() {
+  describe('lock', () => {
+    async function lockedPlace() {
       const p = await makePlace();
       const ana = await p.person('Ana');
       await p.tap(ana, FROM, '09:00', '17:00');
       await p.tap(ana, TO, '09:00', '17:00');
       await p.tap(ana, addDays(TO, 1), '09:00', '17:00');
       await p.rate(ana, 100_00, ago(100)).expect(201);
-      const res = await p.approve();
+      const res = await p.lock();
       expect([res.status, res.body.record?.version, res.body.totals?.grossCentavos]).toEqual([201, 1, 1600_00]);
       return { p, ana, recordId: res.body.record.id as string };
     }
 
     it('the numbers stay as they were, whatever changes later', async () => {
-      const { p, ana } = await approved();
+      const { p, ana } = await lockedPlace();
       const before = await p.view();
       await p.rate(ana, 999_00, FROM).expect(201);
       await prisma.user.update({ where: { id: ana }, data: { firstName: 'Renamed' } });
@@ -336,10 +356,10 @@ describe('Staff pay (e2e)', () => {
     });
 
     it('its days are refused for corrections, the others are not', async () => {
-      const { p, ana } = await approved();
+      const { p, ana } = await lockedPlace();
       const refused = await p.addTap(ana, TO, at(TO, '18:00'));
       expect([refused.status, refused.body.message]).toEqual([
-        409, `Hours on ${TO} are approved for pay, so they are locked. The owner can reopen them on the Staff pay page.`,
+        409, `Hours on ${TO} are locked for pay. Reopen that period on the Staff pay page to change them.`,
       ]);
       const manager = await login('MANAGER', p.id, p.branchId);
       const { rows } = (await http(p.owner, 'get', `/admin/hours?from=${TO}&to=${TO}`)).body;
@@ -360,19 +380,19 @@ describe('Staff pay (e2e)', () => {
       await p.tap(guard, TO, '22:00');
       await p.tap(guard, next, '06:00', '22:00');
       await p.tap(guard, addDays(TO, 2), '06:00');
-      expect((await p.approve()).status).toBe(201);
+      expect((await p.lock()).status).toBe(201);
       const { rows } = (await http(p.owner, 'get', `/admin/hours?from=${TO}&to=${next}`)).body;
       const [second, first] = rows;
       expect([first.date, first.paidSeconds, second.date]).toEqual([TO, 8 * 3600, next]);
       const res = await p.fix(guard, next, { action: 'CHANGE', target: first.taps[1].ref, at: at(next, '07:00').toISOString() });
-      expect([res.status, res.body.message]).toEqual([409, expect.stringContaining(`Hours on ${TO} are approved`)]);
+      expect([res.status, res.body.message]).toEqual([409, expect.stringContaining(`Hours on ${TO} are locked`)]);
       expect(await prisma.eventCorrection.count({ where: { tenantId: p.id } })).toBe(0);
       await p.fix(guard, next, { action: 'CHANGE', target: second.taps[0].ref, at: at(next, '21:00').toISOString() }).expect(201);
       expect((await p.view()).changedSince).toEqual([]);
     });
 
     it('a late tap from a tablet is taken, and the page says so', async () => {
-      const { p, ana } = await approved();
+      const { p, ana } = await lockedPlace();
       const terminal = await app.get(TerminalsService, { strict: false }).createTerminal({ tenantId: p.id, branchId: p.branchId, name: 'Desk' });
       const taps = ['18:00', '19:00'].map((t) => {
         const id = randomUUID();
@@ -390,26 +410,35 @@ describe('Staff pay (e2e)', () => {
       const v = await p.view();
       expect(v.totals.paidSeconds).toBe(16 * 3600);
       expect(v.changedSince).toEqual([
-        { memberId: ana, name: 'Ana Sample', date: TO, approvedSeconds: 8 * 3600, nowSeconds: 9 * 3600 },
+        { memberId: ana, name: 'Ana Sample', date: TO, lockedSeconds: 8 * 3600, nowSeconds: 9 * 3600 },
       ]);
     });
 
-    it('approves only what was seen, only once, and no day twice', async () => {
+    it('locks only what was seen, only once, and no day twice', async () => {
       const p = await makePlace();
       const ana = await p.person('Ana');
       await p.tap(ana, FROM, '09:00', '17:00');
       const { fingerprint } = await p.view();
       await p.addTap(ana, addDays(FROM, 1), at(addDays(FROM, 1), '08:00')).expect(201);
       await p.addTap(ana, addDays(FROM, 1), at(addDays(FROM, 1), '09:00')).expect(201);
-      const stale = await p.approve(FROM, TO, fingerprint);
+      const stale = await p.lock(FROM, TO, fingerprint);
       expect([stale.status, stale.body.message]).toEqual([409, expect.stringContaining('numbers changed')]);
       const fresh = (await p.view()).fingerprint;
-      const many = await Promise.all([1, 2, 3, 4].map(() => p.approve(FROM, TO, fresh)));
+      const many = await Promise.all([1, 2, 3, 4].map(() => p.lock(FROM, TO, fresh)));
       expect(many.map((r) => r.status).sort()).toEqual([201, 409, 409, 409]);
       expect(await prisma.payRecord.count({ where: { tenantId: p.id } })).toBe(1);
-      expect((await p.view(TO, addDays(TO, 3))).problems).toEqual(['Some of these days are already in an approved period.']);
-      expect((await p.approve(TO, addDays(TO, 3))).status).toBe(409);
-      expect((await p.approve(addDays(TO, 1), addDays(TO, 3))).status).toBe(201);
+      expect((await p.view(TO, addDays(TO, 3))).problems).toEqual(['Some of these days are already in a locked period.']);
+      expect((await p.lock(TO, addDays(TO, 3))).status).toBe(409);
+      expect((await p.lock(addDays(TO, 1), addDays(TO, 3), undefined, { emptyIsFine: true })).status).toBe(201);
+    });
+
+    it('a period without any hours or pay asks first', async () => {
+      const p = await makePlace();
+      await p.person('Idle');
+      expect(await p.view()).toMatchObject({ isEmpty: true, problems: [] });
+      const res = await p.lock();
+      expect([res.status, res.body.message]).toEqual([409, 'Nobody has any hours or pay in this period. Lock it anyway?']);
+      expect((await p.lock(FROM, TO, undefined, { emptyIsFine: true })).status).toBe(201);
     });
 
     it('a correction at the same moment is either in it or refused', async () => {
@@ -420,7 +449,7 @@ describe('Staff pay (e2e)', () => {
         const { fingerprint } = await p.view();
         const two = { memberId: ana, date: FROM, reason: 'Race', items: ['18:00', '19:00'].map((t) => ({ action: 'ADD', kind: 'TAP', branchId: p.branchId, at: at(FROM, t).toISOString() })) };
         const [done, fixed] = await Promise.all([
-          p.approve(FROM, TO, fingerprint),
+          p.lock(FROM, TO, fingerprint),
           http(p.owner, 'post', '/admin/hours/corrections', two),
         ]);
         expect([[201, 409], [409, 201]]).toContainEqual([done.status, fixed.status]);
@@ -428,8 +457,8 @@ describe('Staff pay (e2e)', () => {
       }
     });
 
-    it('reopening needs a reason, unlocks, and approving again adds a version', async () => {
-      const { p, ana, recordId } = await approved();
+    it('reopening needs a reason, unlocks, and locking again adds a version', async () => {
+      const { p, ana, recordId } = await lockedPlace();
       await p.pay('post', `/records/${recordId}/reopen`, { reason: '   ' }).expect(400);
       const open = (await p.pay('post', `/records/${recordId}/reopen`, { reason: ' Late taps ' }).expect(201)).body;
       expect(open.record).toBeNull();
@@ -440,7 +469,7 @@ describe('Staff pay (e2e)', () => {
       await p.fix(ana, TO, { action: 'ADD', kind: 'TAP', branchId: p.branchId, at: at(TO, '18:00').toISOString() }).expect(201);
       await p.pay('post', '/accept', { memberId: ana, date: TO, accepted: true }).expect(201);
       await p.rate(ana, 200_00, TO).expect(201);
-      const again = await p.approve();
+      const again = await p.lock();
       expect(again.body).toMatchObject({ record: { version: 2, status: 'APPROVED' }, totals: { grossCentavos: 800_00 + 1600_00 } });
       expect(again.body.versions.map((v: any) => [v.version, v.status])).toEqual([[2, 'APPROVED'], [1, 'REOPENED']]);
       const old = (await p.pay('get', `/records/${recordId}`).expect(200)).body;
@@ -451,7 +480,7 @@ describe('Staff pay (e2e)', () => {
     });
 
     it('the record stays when the account is deleted for good, and so does the place', async () => {
-      const { p, ana } = await approved();
+      const { p, ana } = await lockedPlace();
       const before = await p.view();
       // The website's own delete only takes someone off the list; deleting for good is refused.
       const refused = await http(p.owner, 'delete', `/gym/users/${ana}`, undefined, p.id).expect(400);
@@ -465,7 +494,7 @@ describe('Staff pay (e2e)', () => {
     });
 
     it('with the add-on switched off again nothing is locked, and the record is kept', async () => {
-      const { p, ana } = await approved();
+      const { p, ana } = await lockedPlace();
       await prisma.tenant.update({ where: { id: p.id }, data: { featureOverrides: { staffPay: false } } });
       await p.addTap(ana, TO, at(TO, '18:00')).expect(201);
       await prisma.tenant.update({ where: { id: p.id }, data: { featureOverrides: { staffPay: true } } });
@@ -474,7 +503,7 @@ describe('Staff pay (e2e)', () => {
   });
 
   describe('pay periods', () => {
-    it('twice a month to begin with, and only its own periods can be approved', async () => {
+    it('twice a month to begin with, and only its own periods can be locked', async () => {
       const p = await makePlace('gym', { schedule: 'TWICE_A_MONTH' });
       await p.person('Ana');
       const o = (await p.pay('get').expect(200)).body;
@@ -484,23 +513,23 @@ describe('Staff pay (e2e)', () => {
       expect(['01', '16']).toContain(o.suggested.from.slice(8));
       const { from, to } = o.suggested;
       expect((await p.view(addDays(from, 1), to)).problems).toEqual(['These dates are not one of your pay periods.']);
-      expect((await p.approve(addDays(from, 1), to)).status).toBe(409);
-      expect((await p.approve(from, to)).status).toBe(201);
+      expect((await p.lock(addDays(from, 1), to)).status).toBe(409);
+      expect((await p.lock(from, to, undefined, { emptyIsFine: true })).status).toBe(201);
       const after = (await p.pay('get')).body;
       expect(after.suggested).toEqual({ from: o.periods[0].from, to: o.periods[0].to });
       expect(after.periods[1].status).toBe('APPROVED');
     });
 
-    it('another setting leaves approved periods alone, and offers the days they do not cover', async () => {
+    it('another setting leaves locked periods alone, and offers the days they do not cover', async () => {
       const p = await makePlace('gym', { schedule: 'TWICE_A_MONTH' });
       await p.person('Ana');
       const { from, to } = (await p.pay('get')).body.suggested;
-      expect((await p.approve(from, to)).status).toBe(201);
+      expect((await p.lock(from, to, undefined, { emptyIsFine: true })).status).toBe(201);
       await p.pay('put', '/settings', { schedule: 'WEEKLY' }).expect(400);
       const firstDay = addDays(to, -2);
       const o = (await p.pay('put', '/settings', { schedule: 'WEEKLY', firstDay }).expect(200)).body;
       expect(o.periods).toContainEqual({ from, to, status: 'APPROVED' });
-      // The week that began 2 days before the approved period ended starts after it.
+      // The week that began 2 days before the locked period ended starts after it.
       expect(o.periods).toContainEqual({ from: addDays(to, 1), to: addDays(to, 4), status: 'OPEN' });
       const all = [...o.periods].reverse();
       for (let i = 1; i < all.length; i++) expect(all[i].from).toBe(addDays(all[i - 1].to, 1));
@@ -521,9 +550,10 @@ describe('Staff pay (e2e)', () => {
     const res = await p.pay('get', `/csv?kind=people&from=${FROM}&to=${TO}`).expect(200);
     expect(res.headers['content-type']).toContain('text/csv');
     const lines = res.text.replace('\uFEFF', '').trim().split('\r\n');
-    expect(lines).toHaveLength(2);
-    expect(lines[1]).toBe(`'=1+1 Sample,,${FROM},${TO},1,8.00,,,1,Not approved`);
+    expect(lines).toHaveLength(4);
+    expect(lines[3]).toBe('Prepared from tapped hours. Please check before paying.');
+    expect(lines[1]).toBe(`'=1+1 Sample,,${FROM},${TO},1,8.00,,,1,Not locked`);
     const days = await p.pay('get', `/csv?kind=days&from=${FROM}&to=${TO}`).expect(200);
-    expect(days.text).toContain(`'=1+1 Sample,,${FROM},9:00 AM,5:00 PM,8.00,,no,Not approved`);
+    expect(days.text).toContain(`'=1+1 Sample,,${FROM},9:00 AM,5:00 PM,8.00,,no,Not locked`);
   });
 });
