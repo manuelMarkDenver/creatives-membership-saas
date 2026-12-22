@@ -381,6 +381,11 @@ describe('Leave requests (e2e)', () => {
       const id = await ben.asked(q.vacation, day(8));
       expect((await page(p.link, 'post', `/requests/${id}/cancel`, undefined, ana.token)).status).toBe(409);
       expect((await ana.ask(q.vacation, day(8))).status).toBe(400); // their kind of leave
+      // Somebody who moved from one place to the other starts again there
+      await prisma.gymMemberProfile.update({ where: { userId: ana.id }, data: { tenantId: q.id, primaryBranchId: q.north, externalMemberId: 'E-77' } });
+      expect(await status(page(q.link, 'get', '/mine', undefined, ana.token))).toEqual([401, 'SIGNED_OUT']);
+      expect(await status(page(p.link, 'get', '/mine', undefined, ana.token))).toEqual([401, 'SIGNED_OUT']);
+      expect(await status(q.signIn('E-77', PIN))).toEqual([401, 'WRONG']);
     });
   });
 

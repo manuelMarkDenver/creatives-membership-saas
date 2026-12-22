@@ -216,6 +216,39 @@ describe('Reset demo data (e2e)', () => {
       });
   });
 
+  it('switches on the leave page and makes its requests again, also when people changed, and never at a real place', async () => {
+    const real = await office(false);
+    const kind = await prisma.leaveKind.create({ data: { tenantId: real.id, name: 'Sick', paid: true } });
+    const [worker] = await prisma.gymMemberProfile.findMany({ where: { tenantId: real.id } });
+    await prisma.leaveRequest.create({ data: { tenantId: real.id, memberId: worker.userId, kindId: kind.id, from: '2027-01-04', to: '2027-01-04', dayCount: 1 } });
+
+    for (const { id } of [await fullOffice(), await gym(true)]) {
+      await reset(id).expect(200);
+      const shape = async () => (await prisma.leaveRequest.findMany({ where: { tenantId: id }, include: { leave: true } })).map((r) => [r.status, !!r.leaveId, r.leave?.from === r.from]).sort();
+      const before = await shape();
+      expect(before).toEqual([['APPROVED', true, true], ['DECLINED', false, false], ['WAITING', false, false], ['WAITING', false, false]]);
+      const page = await prisma.leavePage.findUniqueOrThrow({ where: { tenantId: id } });
+      expect(page.isOn).toBe(true);
+
+      // Answered, switched off, someone deleted, someone without a code
+      const [first, second] = await prisma.leaveAccess.findMany({ where: { tenantId: id }, orderBy: { id: 'asc' } });
+      await prisma.leaveRequest.updateMany({ where: { tenantId: id }, data: { status: 'CANCELLED' } });
+      await prisma.leavePage.update({ where: { tenantId: id }, data: { isOn: false } });
+      await prisma.gymMemberProfile.update({ where: { userId: first.memberId }, data: { deletedAt: new Date() } });
+      await prisma.gymMemberProfile.update({ where: { userId: second.memberId }, data: { externalMemberId: null } });
+      await reset(id).expect(200);
+      const statuses = (await shape()).map(([status]) => status);
+      expect(statuses).toEqual(expect.arrayContaining(['DECLINED', 'WAITING']));
+      expect(statuses).not.toContain('CANCELLED');
+      expect(await prisma.leavePage.findUniqueOrThrow({ where: { tenantId: id } })).toMatchObject({ isOn: true, token: page.token });
+      expect((await prisma.gymMemberProfile.findUniqueOrThrow({ where: { userId: second.memberId } })).externalMemberId).toBeTruthy();
+    }
+
+    await reset(real.id).expect(403);
+    expect(await prisma.leaveRequest.count({ where: { tenantId: real.id } })).toBe(1);
+    expect(await prisma.leavePage.count({ where: { tenantId: real.id } })).toBe(0);
+  });
+
   it('gives a gym members in every state, and money that adds up', async () => {
     const { id, memberIds } = await gym(true);
     const first = (await reset(id).expect(200)).body;
