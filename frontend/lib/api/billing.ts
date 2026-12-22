@@ -35,6 +35,10 @@ export interface BillingInvoice {
   paidAt: string | null
   paymentMethod: string | null
   paymentRef: string | null
+  /** Its public pay page: /pay/<payToken>. */
+  payToken: string
+  /** Super admins only. */
+  paymentLink?: string | null
   /** Super admins only. */
   paidBy?: string | null
 }

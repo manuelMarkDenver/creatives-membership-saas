@@ -6,6 +6,7 @@ import { useRouter } from 'next/navigation'
 import { LogIn, MoreVertical, Pencil, Plus, Receipt } from 'lucide-react'
 import { SuperOnly } from '@/components/admin/super-only'
 import { BillingPill } from '@/components/billing/billing-pill'
+import { PaymentProblems } from '@/components/billing/payment-problems'
 import { PageHeader } from '@/components/layout/page-header'
 import { AddPlaceDialog } from '@/components/places/add-place-dialog'
 import { Badge } from '@/components/ui/badge'
@@ -55,6 +56,7 @@ function Places() {
           </Button>
         }
       />
+      <PaymentProblems />
       <Input
         value={search}
         onChange={(e) => setSearch(e.target.value)}
