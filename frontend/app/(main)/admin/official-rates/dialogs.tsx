@@ -129,7 +129,7 @@ export function DraftDialog({ benefit, draft, today, onClose }: { benefit: Benef
           {from > through && <p className="text-sm text-destructive">The last month must not be before the first.</p>}
           <div className="space-y-1.5">
             <Label htmlFor="issuance">Circular</Label>
-            <Input id="issuance" value={issuance} maxLength={200} onChange={(e) => setIssuance(e.target.value)} placeholder="SSS Circular 2026-000" />
+            <Input id="issuance" value={issuance} maxLength={200} onChange={(e) => setIssuance(e.target.value)} placeholder={`${benefit.name} Circular ${year}-000`} />
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="source">Link to it</Label>
@@ -209,7 +209,7 @@ export function CompareDialog({ benefit, draft, onClose }: { benefit: BenefitRat
               ))}
             </div>
             <section>
-              <h3 className="mb-1 font-semibold">What comes off for a month&apos;s pay</h3>
+              <h3 className="mb-1 font-semibold">For one month of this pay</h3>
               <table className="w-full text-sm">
                 <thead className="text-muted-foreground">
                   <tr>
