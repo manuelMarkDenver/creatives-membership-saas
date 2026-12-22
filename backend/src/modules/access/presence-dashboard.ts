@@ -11,6 +11,7 @@ export interface PresencePerson {
   memberId: string;
   name: string;
   nickname: string | null;
+  isStaff: boolean;
 }
 
 export interface PresenceDashboard {
@@ -23,7 +24,7 @@ export interface PresenceDashboard {
   missingFrom: string;
   /** The place's names for IN / OUT. */
   labels: { in: string; out: string };
-  /** In right now: today's last tap was an IN. */
+  /** In right now: today's last tap was an IN (or last night's, on a shift past midnight). */
   inNow: (PresencePerson & {
     /** Their last IN today. */
     since: string;
@@ -67,6 +68,7 @@ const person = (r: HoursRow): PresencePerson => ({
   memberId: r.memberId,
   name: r.name,
   nickname: r.nickname,
+  isStaff: r.isStaff,
 });
 const byName = (a: PresencePerson, b: PresencePerson) =>
   a.name.localeCompare(b.name);
@@ -79,8 +81,9 @@ export function buildPresenceDashboard(
   const missingFrom = addDays(today, -(MISSING_TAP_OUT_DAYS - 1));
   const todays = report.rows.filter((r) => r.date === today && r.tapCount > 0);
 
-  const inNow = todays
-    .filter((r) => r.missingTapOut)
+  // Someone on a night shift is in since yesterday.
+  const inNow = report.rows
+    .filter((r) => (r.date === today && r.missingTapOut) || r.atWork)
     .map((r) => {
       const lastIn = [...r.taps].reverse().find((t) => t.direction === 'IN');
       const open = r.activityPeriods.find((p) => p.end === null);
@@ -122,7 +125,7 @@ export function buildPresenceDashboard(
   }
 
   const missingTapOuts = report.rows
-    .filter((r) => r.missingTapOut && r.date < today && r.date >= missingFrom)
+    .filter((r) => r.missingTapOut && !r.atWork && r.date < today && r.date >= missingFrom)
     .map((r) => ({ ...person(r), date: r.date }))
     .sort((a, b) => b.date.localeCompare(a.date) || byName(a, b));
 

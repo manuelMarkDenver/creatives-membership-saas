@@ -298,6 +298,8 @@ model GymMemberProfile {
   cardStatus               GymMemberCardStatus?        @default(NO_CARD)
   cardUid                  String?
   cardAssignedAt           DateTime?
+  /// Works here (cleaner, coach, guard...): taps for hours, needs no pass, isn't counted as a member.
+  isStaff                  Boolean                     @default(false)
   /// Shown when there is no photo: a name from src/modules/sync/avatars.ts. null = the plain one.
   avatar                   String?
   /// Changes with every new photo, null without one. Tablets keep a copy per version.

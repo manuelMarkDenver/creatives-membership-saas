@@ -67,7 +67,7 @@ export function standingsOf(
   });
 }
 
-/** Everyone who has or had a pass, except people who were deleted. */
+/** Everyone who has or had a pass, except staff and people who were deleted. */
 export async function memberStandings(
   db: Pick<Prisma.TransactionClient, 'gymMemberSubscription'>,
   tenantId: string | undefined,
@@ -79,7 +79,7 @@ export async function memberStandings(
         member: {
           role: 'CLIENT',
           deletedAt: null,
-          gymMemberProfile: { deletedAt: null },
+          gymMemberProfile: { deletedAt: null, isStaff: false },
         },
       },
       select: FIELDS,

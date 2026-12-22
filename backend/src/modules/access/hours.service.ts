@@ -4,6 +4,7 @@ import {
   Injectable,
 } from '@nestjs/common';
 import { Role } from '@prisma/client';
+import { SHIFT_LOOKBACK_DAYS, SHIFT_MAX_MS, worksShifts } from './shift-days';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { defaultLabels } from '../activities/activity-defaults';
 import {
@@ -32,6 +33,8 @@ export interface HoursPerson {
   id: string;
   name: string;
   nickname: string | null;
+  /** Works here, where staff hours are kept apart from the place's own people. */
+  isStaff: boolean;
 }
 
 /** One correction in a day's history (newest last). */
@@ -65,6 +68,9 @@ export interface HoursCancelledView {
 export interface HoursRow extends HoursDay {
   name: string;
   nickname: string | null;
+  isStaff: boolean;
+  /** Someone who works shifts and is still in: not a missing tap out yet, also after midnight. */
+  atWork: boolean;
   /** The day has corrections (made on the web). Times above already include them. */
   edited: boolean;
   corrections: HoursCorrectionView[];
@@ -125,6 +131,8 @@ function utcOffsetLabel(minutes: number): string {
   return `${minutes < 0 ? '-' : '+'}${String(Math.floor(abs / 60)).padStart(2, '0')}:${String(abs % 60).padStart(2, '0')}`;
 }
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 @Injectable()
 export class HoursService {
   constructor(private prisma: PrismaService) {}
@@ -156,14 +164,29 @@ export class HoursService {
     const memberId =
       query.memberId && query.memberId !== 'all' ? query.memberId : undefined;
 
-    const profiles = await this.prisma.gymMemberProfile.findMany({
-      where: { tenantId, deletedAt: null },
+    const place = await this.prisma.tenant.findUnique({ where: { id: tenantId }, select: { placeType: true } });
+    // Deleted ones too: their earlier days are still theirs.
+    const everyone = await this.prisma.gymMemberProfile.findMany({
+      where: { tenantId },
       select: {
         userId: true,
+        isStaff: true,
+        deletedAt: true,
         profileMetadata: true,
         user: { select: { firstName: true, lastName: true } },
       },
     });
+    const profiles = everyone.filter((p) => !p.deletedAt);
+    const staffIds = new Set(everyone.filter((p) => p.isStaff).map((p) => p.userId));
+    const shifts = (id: string) => worksShifts(place?.placeType, staffIds.has(id));
+    // Shifts past midnight need the taps around these days as well.
+    const loaded =
+      worksShifts(place?.placeType, false) || staffIds.size > 0
+        ? {
+            start: new Date(window.start.getTime() - SHIFT_LOOKBACK_DAYS * DAY_MS),
+            end: new Date(window.end.getTime() + DAY_MS),
+          }
+        : window;
     const people = new Map<string, HoursPerson>(
       profiles.map((p) => [
         p.userId,
@@ -171,6 +194,7 @@ export class HoursService {
           id: p.userId,
           name: `${p.user.firstName ?? ''} ${p.user.lastName ?? ''}`.trim(),
           nickname: nicknameOf(p.profileMetadata),
+          isStaff: p.isStaff,
         },
       ]),
     );
@@ -182,7 +206,7 @@ export class HoursService {
             gym: { tenantId },
             type: 'ACCESS_ALLOW',
             memberId: memberId ?? { not: null },
-            createdAt: { gte: window.start, lt: window.end },
+            createdAt: { gte: loaded.start, lt: loaded.end },
           },
           select: { id: true, memberId: true, gymId: true, createdAt: true },
           orderBy: { createdAt: 'asc' },
@@ -196,7 +220,7 @@ export class HoursService {
             gym: { tenantId },
             type: { in: ['ACTIVITY_START', 'ACTIVITY_END'] },
             memberId: memberId ?? { not: null },
-            createdAt: { gte: window.start, lt: window.end },
+            createdAt: { gte: loaded.start, lt: loaded.end },
           },
           select: { id: true, memberId: true, gymId: true, type: true, createdAt: true, meta: true },
           orderBy: { createdAt: 'asc' },
@@ -208,7 +232,7 @@ export class HoursService {
           where: {
             tenantId,
             branchId: { in: gymIds },
-            date: { gte: query.from, lte: query.to },
+            date: { gte: localDateOf(loaded.start), lte: localDateOf(new Date(loaded.end.getTime() - 1)) },
             ...(memberId && { memberId }),
           },
           orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
@@ -294,12 +318,13 @@ export class HoursService {
       }
     }
 
-    const days = buildHoursDays(tapInputs, activityEvents);
+    const asked = (date: string) => date >= query.from && date <= query.to;
+    const days = buildHoursDays(tapInputs, activityEvents, shifts).filter((d) => asked(d.date));
     // A day whose taps were all cancelled keeps its row, so its history stays one click away.
     const dayKeys = new Set(days.map((d) => `${d.memberId}|${d.date}`));
     for (const c of correctionRows) {
       const key = `${c.memberId}|${c.date}`;
-      if (!dayKeys.has(key)) {
+      if (asked(c.date) && !dayKeys.has(key)) {
         dayKeys.add(key);
         days.push(summariseDay(c.memberId, c.date, []));
       }
@@ -338,8 +363,10 @@ export class HoursService {
       historyByDay.set(key, list);
     }
     const cancelledByDay = new Map<string, HoursCancelledView[]>();
+    // On the day it was cancelled from: after midnight that is the shift's day, not the tap's own.
+    const cancelledFrom = new Map(correctionRows.filter((c) => c.action === 'CANCEL').map((c) => [refOfCorrection(c), c.date]));
     for (const e of cancelled) {
-      const key = `${e.memberId}|${localDateOf(e.at)}`;
+      const key = `${e.memberId}|${cancelledFrom.get(e.ref) ?? localDateOf(e.at)}`;
       const list = cancelledByDay.get(key) ?? [];
       list.push({
         ref: e.ref,
@@ -385,10 +412,12 @@ export class HoursService {
           id: u.id,
           name: `${u.firstName ?? ''} ${u.lastName ?? ''}`.trim(),
           nickname: null,
+          isStaff: staffIds.has(u.id),
         });
       }
     }
 
+    const now = Date.now();
     const rows: HoursRow[] = days
       .map((d) => {
         const person = people.get(d.memberId);
@@ -398,6 +427,9 @@ export class HoursService {
           ...d,
           name: person?.name || 'Unknown',
           nickname: person?.nickname ?? null,
+          isStaff: staffIds.has(d.memberId),
+          atWork:
+            d.missingTapOut && shifts(d.memberId) && now - Date.parse(d.taps[d.taps.length - 1].at) <= SHIFT_MAX_MS,
           edited: history.length > 0,
           corrections: history,
           cancelled: (cancelledByDay.get(key) ?? []).sort((a, b) => a.at.localeCompare(b.at)),

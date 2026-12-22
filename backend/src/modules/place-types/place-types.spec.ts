@@ -64,6 +64,7 @@ describe('place types registry', () => {
       expiry: true,
       hours: true,
       activities: false,
+      staffHours: true,
     });
     expect(gym.dashboard).toEqual([
       'business-overview',
@@ -100,6 +101,18 @@ describe('place types registry', () => {
   it('maps the old category', () => {
     expect(placeTypeForCategory('GYM')).toBe('gym');
     expect(placeTypeForCategory('OTHER')).toBe('general');
+  });
+});
+
+describe('staff hours by default', () => {
+  it('are on where the people are customers, students or residents', () => {
+    const on = PLACE_TYPES.filter((t) => t.features.staffHours).map((t) => t.key);
+    for (const k of ['gym', 'pool', 'study-hub', 'school', 'dorm', 'subdivision', 'community-center']) expect(on).toContain(k);
+    for (const k of ['office', 'staff-shifts', 'construction', 'farm', 'home', 'church', 'general']) expect(on).not.toContain(k);
+  });
+  it('can be switched per place, and need the hours page', () => {
+    expect(resolvePlaceConfig('home', { staffHours: true }).features.staffHours).toBe(true);
+    expect(resolvePlaceConfig('gym', { hours: false }).features.staffHours).toBe(false);
   });
 });
 
@@ -167,6 +180,7 @@ describe('resolvePlaceConfig (type + per-place feature switches)', () => {
       expiry: false,
       hours: false,
       activities: true,
+      staffHours: false,
     });
     // The ignored money switches are not reported as overrides.
     expect(c.overrides).toEqual({ hours: false });

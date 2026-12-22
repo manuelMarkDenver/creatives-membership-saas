@@ -9,7 +9,8 @@ type Db = Prisma.TransactionClient;
  *
  * - Members only (role CLIENT): owners, managers, staff and super admins never count.
  * - Not deleted (on the web or by a tablet) and not switched off (suspended).
- * - Where passes expire (gyms): only people whose pass is valid now, the same test a tap uses.
+ * - Where passes expire (gyms): only people whose pass is valid now, the same test a tap uses, and
+ *   the staff who tap for their hours (they need no pass).
  * - Where nobody expires (office, home...): everyone active. A cancelled person counts only while
  *   they still have a working card.
  */
@@ -49,14 +50,19 @@ export async function countBillablePeople(
             ],
           }
         : {
-            gymMemberSubscriptions: {
-              some: {
-                tenantId,
-                status: 'ACTIVE',
-                startDate: { lte: today },
-                endDate: { gte: today },
+            OR: [
+              { gymMemberProfile: { is: { isStaff: true } } },
+              {
+                gymMemberSubscriptions: {
+                  some: {
+                    tenantId,
+                    status: 'ACTIVE',
+                    startDate: { lte: today },
+                    endDate: { gte: today },
+                  },
+                },
               },
-            },
+            ],
           }),
     },
   });

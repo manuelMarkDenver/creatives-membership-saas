@@ -40,6 +40,7 @@ interface CreateGymMemberDto {
   days?: number; // Days-based membership instead of plan
   paymentAmount?: number; // Required payment amount
   branchId?: string; // Optional: specific branch assignment
+  isStaff?: boolean; // Works here: taps for hours, no days or payment
   // Legacy fields for backward compatibility
   membershipPlanId?: string;
   gymMembershipPlanId?: string;

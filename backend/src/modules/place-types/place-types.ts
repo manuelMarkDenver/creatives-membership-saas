@@ -47,6 +47,8 @@ export interface PlaceFeatures {
   hours: boolean;
   /** Activity buttons on the tablet (Meeting, Sleep...). */
   activities: boolean;
+  /** Staff tap in and out for their hours, apart from the place's own people. Needs `hours`. */
+  staffHours: boolean;
 }
 
 /**
@@ -111,6 +113,7 @@ const PASSES: PlaceFeatures = {
   hours: true,
   // People who pay to get in just tap in and out. A super admin can switch activities on for a place.
   activities: false,
+  staffHours: true,
 };
 const PASSES_WALK_INS: PlaceFeatures = { ...PASSES, walkIns: true };
 const NO_MONEY: PlaceFeatures = {
@@ -120,7 +123,11 @@ const NO_MONEY: PlaceFeatures = {
   expiry: false,
   hours: true,
   activities: true,
+  // An office's own people are the staff already.
+  staffHours: false,
 };
+/** Places with staff besides the people they are for. */
+const NO_MONEY_STAFF: PlaceFeatures = { ...NO_MONEY, staffHours: true };
 
 const w = (person: string, people: string): PlaceWords => ({
   person,
@@ -183,12 +190,13 @@ const noMoney = (
   label: string,
   words: PlaceWords,
   notAvailable: string[] = [],
+  features = NO_MONEY,
 ): Entry => ({
   label,
   group,
   words,
   memberBilling: 'NONE',
-  features: NO_MONEY,
+  features,
   dashboard: PRESENCE_DASHBOARD,
   notAvailable,
 });
@@ -269,24 +277,35 @@ const ENTRIES: [string, Entry][] = [
   // Homes
   [
     'dorm',
-    noMoney('home-and-dorm', 'Dorm / boarding house', RESIDENTS, [
-      'Visitor log',
-    ]),
+    noMoney(
+      'home-and-dorm',
+      'Dorm / boarding house',
+      RESIDENTS,
+      ['Visitor log'],
+      NO_MONEY_STAFF,
+    ),
   ],
   [
     'subdivision',
-    noMoney('home-and-dorm', 'Subdivision gate', RESIDENTS, [
-      GATE_HARDWARE,
-      'Vehicle readers',
-    ]),
+    noMoney(
+      'home-and-dorm',
+      'Subdivision gate',
+      RESIDENTS,
+      [GATE_HARDWARE, 'Vehicle readers'],
+      NO_MONEY_STAFF,
+    ),
   ],
   ['condo', payForAccess('Condo amenities', RESIDENTS)],
   // Schools
   [
     'school',
-    noMoney('attendance', 'Private school / daycare', STUDENTS, [
-      'Parent text messages',
-    ]),
+    noMoney(
+      'attendance',
+      'Private school / daycare',
+      STUDENTS,
+      ['Parent text messages'],
+      NO_MONEY_STAFF,
+    ),
   ],
   ['driving-school', classPacks('Driving school', STUDENTS, [VISIT_PACKS])],
   // Health
@@ -298,7 +317,13 @@ const ENTRIES: [string, Entry][] = [
   ],
   [
     'community-center',
-    noMoney('attendance', 'Senior / community center', MEMBERS),
+    noMoney(
+      'attendance',
+      'Senior / community center',
+      MEMBERS,
+      [],
+      NO_MONEY_STAFF,
+    ),
   ],
   // Leisure
   [
@@ -352,6 +377,7 @@ const ENTRIES: [string, Entry][] = [
       ...payForAccess('General', w('Person', 'People'), {
         ...PASSES_WALK_INS,
         activities: true, // could be any kind of place
+        staffHours: false,
       }),
       group: 'general',
     },
@@ -397,6 +423,7 @@ export const FEATURE_KEYS = [
   'expiry',
   'hours',
   'activities',
+  'staffHours',
 ] as const;
 export type FeatureKey = (typeof FEATURE_KEYS)[number];
 
@@ -454,9 +481,12 @@ export function resolvePlaceConfig(
   const features: PlaceFeatures = { ...type.features, ...overrides };
   if (type.memberBilling === 'NONE')
     for (const k of MONEY_FEATURES) features[k] = false;
+  if (!features.hours) features.staffHours = false;
   const effective: FeatureOverrides = {};
-  for (const k of FEATURE_KEYS)
+  for (const k of FEATURE_KEYS) {
+    if (k === 'staffHours' && !features.hours) continue; // off because hours are, not by its own switch
     if (features[k] !== type.features[k]) effective[k] = features[k];
+  }
   return {
     ...type,
     features,

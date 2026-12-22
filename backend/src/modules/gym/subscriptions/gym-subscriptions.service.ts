@@ -167,10 +167,15 @@ export class GymSubscriptionsService {
   ) {
     const member = await this.prisma.user.findFirst({
       where: { id: memberId, tenantId, role: 'CLIENT' },
-      include: { gymMemberProfile: { select: { primaryBranchId: true } } },
+      include: {
+        gymMemberProfile: { select: { primaryBranchId: true, isStaff: true } },
+      },
     });
     if (!member) {
       throw new NotFoundException('Gym member not found');
+    }
+    if (member.gymMemberProfile?.isStaff) {
+      throw new BadRequestException("Staff don't need a pass");
     }
     return this.prisma.$transaction(async (tx) => {
       await lockMember(tx, memberId);

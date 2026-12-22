@@ -71,6 +71,7 @@ export function fakeHoursPrisma(opts: {
           .map((b) => ({ id: b.id, name: b.name })),
       ),
     },
+    tenant: { findUnique: async () => ({ placeType: 'home' }) },
     gymMemberProfile: {
       findMany: jest.fn(async ({ where }: any) =>
         Object.entries(opts.members)

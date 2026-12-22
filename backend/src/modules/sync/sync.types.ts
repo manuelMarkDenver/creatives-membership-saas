@@ -31,6 +31,8 @@ export type SyncMember = {
   avatar: string | null;
   /** Changes with every new photo: ask GET /sync/photos for it. null = no photo. */
   photoVersion: string | null;
+  /** Works here: never needs a pass. New: tablets before 0.1.33 ignore it. */
+  isStaff: boolean;
 };
 
 /** GET /sync/photos. `data` is base64; null = nothing to show for this version. */

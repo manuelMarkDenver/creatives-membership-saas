@@ -13,6 +13,7 @@ function hoursPrisma(seed: Parameters<typeof fakeActivityPrisma>[0], activityEve
   const prisma = {
     ...act,
     branch: { findMany: jest.fn(async () => [{ id: 'b1', name: 'Main' }]) },
+    tenant: { findUnique: async () => ({ placeType: 'home' }) },
     gymMemberProfile: {
       findMany: jest.fn(async () => [{ userId: 'ana', profileMetadata: {}, user: { firstName: 'Test', lastName: 'Person' } }]),
     },

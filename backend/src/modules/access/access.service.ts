@@ -487,7 +487,7 @@ export class AccessService {
       // Deleted or suspended people stay out, as on the tablets.
       const profile = await this.prisma.gymMemberProfile.findUnique({
         where: { userId: operationalCard.memberId! },
-        select: { deletedAt: true, status: true },
+        select: { deletedAt: true, status: true, isStaff: true },
       });
       if (
         operationalCard.member.deletedAt ||
@@ -521,7 +521,7 @@ export class AccessService {
           orderBy: { endDate: 'desc' },
         }));
 
-      // Places with no money (office, home...): people never expire, so no pass is needed.
+      // Places with no money (office, home...) and staff: they never expire, so no pass is needed.
       const tenantId = operationalCard.gym?.tenantId;
       const tenant = tenantId
         ? await this.prisma.tenant.findUnique({
@@ -530,7 +530,8 @@ export class AccessService {
           })
         : null;
       const noExpiry =
-        !!tenant && ignoresExpiry(tenant.placeType, tenant.featureOverrides);
+        !!profile?.isStaff ||
+        (!!tenant && ignoresExpiry(tenant.placeType, tenant.featureOverrides));
 
       if (
         noExpiry ||

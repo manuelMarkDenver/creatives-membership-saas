@@ -5,6 +5,7 @@ import { HttpException, Injectable, Logger } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { localDateOf, localDayStart } from '../access/hours-report';
+import { isAtWork, worksShifts } from '../access/shift-days';
 import { createActivity, updateActivity } from '../activities/activities.service';
 import { finishPendingCard } from '../access/pending-card-tap';
 import { ActivityPayload, ActivitySavedPayload, MAX_PUSH_BATCH, OutboxEvent, PushResult, TapPayload } from './sync.types';
@@ -236,15 +237,7 @@ export class SyncPushService {
 
     // Handing in their card while still in is also their time out, or that day would miss one.
     if (cardJob?.type === 'CARD_RECLAIMED' && member && p.result === 'ALLOW') {
-      const tapsToday = await tx.event.count({
-        where: {
-          type: 'ACCESS_ALLOW',
-          memberId: member.userId,
-          gym: { tenantId: ctx.tenantId },
-          createdAt: { gte: localDayStart(localDateOf(tappedAt)), lt: tappedAt },
-        },
-      });
-      if (tapsToday % 2 === 1) {
+      if (await this.isIn(tx, ctx, member, tappedAt)) {
         await tx.event.create({
           data: {
             gymId: branchId,
@@ -268,6 +261,20 @@ export class SyncPushService {
         },
       });
     }
+  }
+
+  private async isIn(tx: Tx, ctx: Ctx, member: { userId: string; isStaff: boolean }, at: Date): Promise<boolean> {
+    const place = await tx.tenant.findUnique({ where: { id: ctx.tenantId }, select: { placeType: true } });
+    if (worksShifts(place?.placeType, member.isStaff)) return isAtWork(tx, ctx.tenantId, member.userId, at);
+    const tapsToday = await tx.event.count({
+      where: {
+        type: 'ACCESS_ALLOW',
+        memberId: member.userId,
+        gym: { tenantId: ctx.tenantId },
+        createdAt: { gte: localDayStart(localDateOf(at)), lt: at },
+      },
+    });
+    return tapsToday % 2 === 1;
   }
 
   /**
@@ -410,6 +417,7 @@ export class SyncPushService {
           userId: m.id,
           tenantId: ctx.tenantId,
           role: 'GYM_MEMBER',
+          isStaff: m.isStaff === true,
           status: m.disabled ? 'SUSPENDED' : 'ACTIVE',
           primaryBranchId: homeBranchId,
           accessLevel: scope,
@@ -445,6 +453,7 @@ export class SyncPushService {
       throw new Rejection('INVALID_EVENT', 'Malformed payment');
     }
     const profile = await this.memberProfile(tx, ctx, p.memberId);
+    if (profile.isStaff) throw new Rejection('INVALID_EVENT', "Staff don't need a pass");
     const branchId = await this.assertBranch(tx, ctx, p.branchId);
     if (await tx.memberPayment.findUnique({ where: { id: p.id } })) return; // already recorded
 

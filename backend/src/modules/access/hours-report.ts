@@ -6,6 +6,7 @@
  * - Within one person's day, taps alternate IN, OUT, IN, OUT, starting with IN.
  * - Total time is the sum of closed IN -> OUT pairs; a trailing IN adds nothing.
  * - An odd number of taps in a day means a missing tap out.
+ * - For people who work shifts a day can run past midnight: see shift-days.ts.
  *
  * Activities (Settings → Activities) are separate events, never IN/OUT taps:
  * - ACTIVITY START while IN opens an activity; the person stays IN, so its time is inside the total.
@@ -13,6 +14,8 @@
  * - An activity still open at the end of the day adds nothing (like a trailing IN) and is flagged.
  * - START while OUT, or END with nothing open, is ignored.
  */
+
+import { SHIFT_MAX_MS, shiftDays } from './shift-days';
 
 /** The Philippines has no daylight saving, so a fixed offset is exact. */
 export const HOURS_TIMEZONE = 'Asia/Manila';
@@ -259,9 +262,33 @@ function activityTime(
 export function buildHoursDays(
   taps: HoursTapInput[],
   activityEvents: HoursActivityInput[] = [],
+  worksShifts: (memberId: string) => boolean = () => false,
 ): HoursDay[] {
   const groups = new Map<string, HoursTapInput[]>();
+  const shifts = new Map<string, HoursTapInput[]>();
   for (const tap of taps) {
+    if (!worksShifts(tap.memberId)) continue;
+    const list = shifts.get(tap.memberId);
+    if (list) list.push(tap);
+    else shifts.set(tap.memberId, [tap]);
+  }
+  for (const [memberId, own] of shifts) {
+    for (const [date, list] of shiftDays(own).days) groups.set(`${memberId}|${date}`, list);
+  }
+  /** The day of an activity event: that of the shift it is in, else its own. */
+  const dayOf = (ev: HoursActivityInput) => {
+    const own = localDateOf(ev.at);
+    if (!shifts.has(ev.memberId)) return own;
+    const before = localDateOf(new Date(ev.at.getTime() - SHIFT_MAX_MS));
+    const during = (date: string) => {
+      const list = groups.get(`${ev.memberId}|${date}`);
+      const inBefore = list?.filter((t) => t.at <= ev.at).length ?? 0;
+      return inBefore % 2 === 1;
+    };
+    return before !== own && !during(own) && during(before) ? before : own;
+  };
+  for (const tap of taps) {
+    if (shifts.has(tap.memberId)) continue;
     const key = `${tap.memberId}|${localDateOf(tap.at)}`;
     const list = groups.get(key);
     if (list) list.push(tap);
@@ -270,7 +297,7 @@ export function buildHoursDays(
   // Activity events only matter on days with taps (a START needs an IN the same day).
   const activityGroups = new Map<string, HoursActivityInput[]>();
   for (const ev of activityEvents) {
-    const key = `${ev.memberId}|${localDateOf(ev.at)}`;
+    const key = `${ev.memberId}|${dayOf(ev)}`;
     if (!groups.has(key)) continue;
     const list = activityGroups.get(key);
     if (list) list.push(ev);

@@ -178,6 +178,7 @@ export class SyncPullService {
         updatedAt: Math.max(ms(p.updatedAt), ms(p.user.updatedAt)),
         avatar: p.avatar,
         photoVersion: p.photoVersion,
+        isStaff: p.isStaff,
       };
     });
   }

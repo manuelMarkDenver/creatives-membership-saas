@@ -19,6 +19,8 @@ import {
 } from './hours-corrections';
 import { HOURS_TIMEZONE, localDateOf, localDayStart } from './hours-report';
 import { Caller, visibleBranches } from './hours.service';
+import { addDays } from './presence-dashboard';
+import { worksShifts } from './shift-days';
 
 export interface CreatedCorrection {
   id: string;
@@ -43,6 +45,10 @@ interface TargetState {
   at: Date;
   cancelled: boolean;
 }
+
+/** The row being corrected. `nextMorning`: the day after, for people whose shift can end then. */
+type ShiftDay = { date: string; nextMorning: string | null };
+const NOON_MS = 12 * 60 * 60 * 1000;
 
 /**
  * Hours corrections (web only, OWNER / MANAGER of the caller's tenant; managers only in their branches).
@@ -72,9 +78,13 @@ export class HoursCorrectionsService {
     );
     const profile = await this.prisma.gymMemberProfile.findFirst({
       where: { userId: dto.memberId, tenantId },
-      select: { userId: true },
+      select: { userId: true, isStaff: true, tenant: { select: { placeType: true } } },
     });
     if (!profile) throw new NotFoundException('Person not found in this place');
+    const days: ShiftDay = {
+      date: dto.date,
+      nextMorning: worksShifts(profile.tenant?.placeType, profile.isStaff) ? addDays(dto.date, 1) : null,
+    };
 
     const targets = dto.items
       .filter((i) => i.target)
@@ -103,7 +113,7 @@ export class HoursCorrectionsService {
           const data = await this.addData(
             tx,
             tenantId,
-            dto.date,
+            days,
             item,
             branchIds,
             now,
@@ -120,13 +130,14 @@ export class HoursCorrectionsService {
           dto,
           item,
           branchIds,
+          days,
         );
         let newAt: Date | null = null;
         if (item.action === 'CANCEL') {
           if (target.cancelled)
             throw new BadRequestException('That event is already cancelled');
         } else {
-          newAt = this.checkTime(item.at, dto.date, now);
+          newAt = this.checkTime(item.at, days, now);
           if (!target.cancelled && newAt.getTime() === target.at.getTime()) {
             throw new BadRequestException(
               'The new time is the same as the current one',
@@ -152,17 +163,20 @@ export class HoursCorrectionsService {
     });
   }
 
-  /** A new time: valid, on the row's local day, and not in the future. */
-  private checkTime(at: string | undefined, date: string, now: Date): Date {
+  /** A new time: valid, on the row's day (a shift may end the next morning), and not in the future. */
+  private checkTime(at: string | undefined, days: ShiftDay, now: Date): Date {
     if (!at) throw new BadRequestException('A time is required');
     const when = new Date(at);
     if (Number.isNaN(when.getTime()))
       throw new BadRequestException('Invalid time');
     if (when.getTime() > now.getTime())
       throw new BadRequestException('The time can’t be in the future');
-    if (localDateOf(when) !== date) {
+    const nextMorning =
+      localDateOf(when) === days.nextMorning &&
+      when.getTime() < localDayStart(days.nextMorning).getTime() + NOON_MS;
+    if (localDateOf(when) !== days.date && !nextMorning) {
       throw new BadRequestException(
-        `The time must be on ${date} (${HOURS_TIMEZONE}); a correction can't move an event to another day`,
+        `The time must be on ${days.date} (${HOURS_TIMEZONE}); a correction can't move an event to another day`,
       );
     }
     return when;
@@ -171,7 +185,7 @@ export class HoursCorrectionsService {
   private async addData(
     tx: Tx,
     tenantId: string,
-    date: string,
+    days: ShiftDay,
     item: HoursCorrectionItemDto,
     branchIds: Set<string>,
     now: Date,
@@ -200,7 +214,7 @@ export class HoursCorrectionsService {
       branchId: item.branchId,
       activityId,
       oldAt: null,
-      newAt: this.checkTime(item.at, date, now),
+      newAt: this.checkTime(item.at, days, now),
     };
   }
 
@@ -211,6 +225,7 @@ export class HoursCorrectionsService {
     dto: CreateHoursCorrectionsDto,
     item: HoursCorrectionItemDto,
     branchIds: Set<string>,
+    days: ShiftDay,
   ): Promise<TargetState> {
     const parsed = item.target ? parseRef(item.target) : null;
     if (!parsed)
@@ -257,6 +272,7 @@ export class HoursCorrectionsService {
         localDateOf(event.createdAt),
         dto,
         branchIds,
+        days,
       );
     } else {
       const added = await tx.eventCorrection.findFirst({
@@ -284,6 +300,7 @@ export class HoursCorrectionsService {
         added.date,
         dto,
         branchIds,
+        days,
       );
     }
 
@@ -311,12 +328,13 @@ export class HoursCorrectionsService {
     eventDate: string,
     dto: CreateHoursCorrectionsDto,
     branchIds: Set<string>,
+    days: ShiftDay,
   ) {
     if (!branchIds.has(branchId))
       throw new ForbiddenException('Access denied to requested branch');
     if (memberId !== dto.memberId)
       throw new BadRequestException('That event belongs to someone else');
-    if (eventDate !== dto.date)
+    if (eventDate !== days.date && eventDate !== days.nextMorning)
       throw new BadRequestException(`That event is not on ${dto.date}`);
   }
 }

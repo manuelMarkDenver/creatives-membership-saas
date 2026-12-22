@@ -307,9 +307,15 @@ export class GymMembersService {
         where: { id: tenantId },
         select: { placeType: true, featureOverrides: true },
       });
-      const sellsPasses =
-        resolvePlaceConfig(place?.placeType, place?.featureOverrides)
-          .memberBilling === 'PASSES';
+      const config = resolvePlaceConfig(
+        place?.placeType,
+        place?.featureOverrides,
+      );
+      const isStaff = data.isStaff === true;
+      if (isStaff && !config.features.staffHours) {
+        throw new BadRequestException('Staff hours are off for this place');
+      }
+      const sellsPasses = config.memberBilling === 'PASSES' && !isStaff;
 
       // Create user, gym member profile, branch assignment, and subscription in a transaction
       const result = await this.prisma.$transaction(async (tx) => {
@@ -344,6 +350,7 @@ export class GymMembersService {
             userId: user.id,
             tenantId: tenantId,
             role: 'GYM_MEMBER',
+            isStaff,
             status: 'ACTIVE',
             primaryBranchId: branch.id, // Set the primary branch
             accessLevel: 'SINGLE_BRANCH', // Cross-branch is opt-in (tenant add-on + per-member setting)

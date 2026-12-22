@@ -200,6 +200,7 @@ export class BranchesService {
         where: {
           primaryBranchId: { in: branchIds },
           deletedAt: null,
+          isStaff: false,
           user: {
             deletedAt: null,
             role: 'CLIENT', // Only count CLIENT role users (gym members)
@@ -300,6 +301,7 @@ export class BranchesService {
         where: {
           primaryBranchId: { in: branchIds },
           deletedAt: null,
+          isStaff: false,
           user: {
             deletedAt: null,
             role: 'CLIENT', // Only count CLIENT role users (gym members)
