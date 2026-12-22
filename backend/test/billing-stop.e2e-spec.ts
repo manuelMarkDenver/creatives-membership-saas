@@ -452,7 +452,7 @@ describe('Places that do not pay (e2e)', () => {
     }
     const sides: Record<string, string[]> = { refused: [], superAdminOnly: [], open: [] };
     for (const route of [...routes].sort()) {
-      if (/ \/(auth|billing|sync|access|notifications|cron|pay|webhooks)\//.test(route)) {
+      if (/ \/(auth|billing|sync|access|notifications|cron|pay|webhooks|leave-page)\//.test(route)) {
         sides.open.push(route);
         continue;
       }
@@ -468,7 +468,7 @@ describe('Places that do not pay (e2e)', () => {
     }
     if (process.env.LIST_ROUTES) console.log(JSON.stringify(sides, null, 1));
     // cron, pay and webhooks have no login: a secret, the page's own token and a signature guard them, and
-    // a stopped place must be able to pay.
+    // a stopped place must be able to pay. leave-page has no login either and closes itself: the test after this one.
     // A new route outside these controllers is refused by itself. One added here needs a decision.
     expect(sides.open).toEqual([
       'post /access/check',
@@ -487,11 +487,38 @@ describe('Places that do not pay (e2e)', () => {
       'post /billing/renewal',
       'post /billing/renewal/quote',
       'post /cron/billing',
+      'post /leave-page/preview',
+      'post /leave-page/requests',
+      'post /leave-page/requests/:id/cancel',
+      'post /leave-page/set-pin',
+      'post /leave-page/sign-in',
       'post /pay/:token/checkout',
       'post /sync/push',
       'post /webhooks/payments/:provider',
       'put /billing/next-blocks',
     ]);
     expect(sides.refused.length).toBeGreaterThan(60);
+  });
+
+  it('the page to ask for leave, which has no login, is closed', async () => {
+    const routes: [Method, string, object][] = [
+      ['get', '', {}],
+      ['get', '/mine', {}],
+      ['post', '/sign-in', { code: 'E-1', pin: '482615' }],
+      ['post', '/set-pin', { code: 'E-1', oneTimeCode: 'ABCD-2345', pin: '482615' }],
+      ['post', '/preview', { kindId: randomUUID(), from: '2027-01-04', to: '2027-01-04', half: false }],
+      ['post', '/requests', { kindId: randomUUID(), from: '2027-01-04', to: '2027-01-04', half: false }],
+      ['post', `/requests/${randomUUID()}/cancel`, {}],
+    ];
+    for (const [daysAgo, closed] of [[7, true], [6, false]] as const) {
+      const place = await makePlace('office', daysAgo);
+      const link = randomUUID().replace(/-/g, '').repeat(2);
+      await prisma.leavePage.create({ data: { tenantId: place.id, token: link, isOn: true } });
+      for (const [method, path, body] of routes) {
+        const { status } = await request(app.getHttpServer())[method](`/api/v1/leave-page${path}`).set('x-leave-link', link).send(body);
+        // Open, only the first one works without signing in
+        expect([path, status]).toEqual([path, closed ? 404 : path === '' ? 200 : 401]);
+      }
+    }
   });
 });
