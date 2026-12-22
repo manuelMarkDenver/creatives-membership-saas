@@ -18,14 +18,20 @@ import type { DemoPay } from './demo-pay';
 type Tx = Prisma.TransactionClient;
 
 export interface DemoMeta {
-  /** A sample member of a gym. */
-  demo?: boolean;
+  /** true: a sample member of a gym. DOOR_STATUS: see there. */
+  demo?: boolean | string;
   sample?: boolean;
   /** Made by the reset: which one. */
   demoKey?: string;
   jobTitle?: string | null;
   demoPay?: DemoPay;
 }
+/**
+ * Members made by prisma/seed-demo-statuses.js, one per door status, for our test cards: expired, frozen, never
+ * bought... A reset leaves them and their passes alone and makes no visits for them, or the door would say
+ * something else than they are there to show.
+ */
+export const DOOR_STATUS = 'door-status';
 export const metaOf = (value: Prisma.JsonValue | undefined): DemoMeta =>
   value && typeof value === 'object' && !Array.isArray(value) ? (value as DemoMeta) : {};
 
@@ -88,7 +94,7 @@ export interface SamplePlace {
 /** Null for a demo place without sample members or sample pay, such as a home: it stays as it is. */
 export async function ensureDemoPeople(tx: Tx, tenantId: string, now: Date): Promise<SamplePlace | null> {
   const profiles = await profilesOf(tx, tenantId);
-  const hasMembers = profiles.some((p) => p.meta.demo);
+  const hasMembers = profiles.some((p) => p.meta.demo === true);
   const hasPay = profiles.some((p) => p.meta.demoPay);
   if (!hasMembers && !hasPay) return null;
 
@@ -137,14 +143,14 @@ const liveBranches = (tx: Tx, tenantId: string) =>
 
 /** Who has which kind of pass. The seeded ones keep the kind prisma/seed-demo.js gave them, by their place in the list. */
 function sampleMembers(profiles: Profile[], mainBranchId: string | undefined): SampleMember[] {
-  const seeded = profiles.filter((p) => p.meta.demo && !p.meta.demoKey);
+  const seeded = profiles.filter((p) => p.meta.demo === true && !p.meta.demoKey);
   const kindOf = (p: Profile): MemberKind => {
     if (p.meta.demoKey) return EXTRA_MEMBERS.find((m) => m.key === p.meta.demoKey)?.kind ?? 'active';
     const i = seeded.indexOf(p);
     return i < 20 ? 'active' : i < 25 ? 'ending' : 'expired';
   };
   return profiles
-    .filter((p) => p.meta.demo && !p.isStaff && !p.deletedAt)
+    .filter((p) => p.meta.demo === true && !p.isStaff && !p.deletedAt)
     .flatMap((p) => {
       const branchId = p.primaryBranchId ?? mainBranchId;
       return branchId ? [{ id: p.userId, branchId, kind: kindOf(p) }] : [];
@@ -162,7 +168,7 @@ async function ensureGym(tx: Tx, tenantId: string, profiles: Profile[], now: Dat
   });
 
   // Sample members deleted while showing the app come back. Never someone who was added by hand.
-  const gone = profiles.filter((p) => p.meta.demo && !p.isStaff && p.deletedAt).map((p) => p.userId);
+  const gone = profiles.filter((p) => p.meta.demo === true && !p.isStaff && p.deletedAt).map((p) => p.userId);
   if (gone.length) {
     await tx.gymMemberProfile.updateMany({
       where: { tenantId, userId: { in: gone } },
@@ -244,7 +250,7 @@ async function freeCards(tx: Tx, uids: string[]): Promise<Set<string>> {
 /** Cancelling a pass or turning a card off while showing the app: their own card works again, if it is still theirs. */
 async function giveCardsBack(tx: Tx, tenantId: string) {
   const without = (await profilesOf(tx, tenantId)).filter(
-    (p) => p.meta.demo && !p.isStaff && !p.deletedAt && p.cardStatus !== 'ACTIVE' && EXTRA_MEMBERS.find((m) => m.key === p.meta.demoKey)?.card !== false,
+    (p) => p.meta.demo === true && !p.isStaff && !p.deletedAt && p.cardStatus !== 'ACTIVE' && EXTRA_MEMBERS.find((m) => m.key === p.meta.demoKey)?.card !== false,
   );
   if (!without.length) return;
   const cards = await tx.card.findMany({

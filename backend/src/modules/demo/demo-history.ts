@@ -22,7 +22,7 @@ import { addDays, periodOf, DEFAULT_SETTING } from '../pay/pay-periods';
 import { resolvePlaceConfig } from '../place-types/place-types';
 import type { DemoMoney } from './demo-money';
 import { demoPayStart } from './demo-pay';
-import type { SamplePlace } from './demo-people';
+import { DOOR_STATUS, metaOf, type SamplePlace } from './demo-people';
 import { seededRandom } from './demo-random';
 import { generateShifts, generateVisits, Visitor, WorkerPerson } from './demo-shifts';
 import { plainWork, resetDemoWork } from './demo-work';
@@ -279,12 +279,13 @@ export async function rebuildDemoHistory(
   const profiles = await db.gymMemberProfile.findMany({
     where: { tenantId, deletedAt: null, status: 'ACTIVE' },
     orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-    select: { userId: true, cardUid: true, primaryBranchId: true, isStaff: true, flexibleHours: true },
+    select: { userId: true, cardUid: true, primaryBranchId: true, isStaff: true, flexibleHours: true, profileMetadata: true },
   });
   const liveIds = new Set(live.map((b) => b.id));
   const people: DemoPerson[] = [];
   const workers: WorkerPerson[] = [];
   for (const p of profiles) {
+    if (metaOf(p.profileMetadata).demo === DOOR_STATUS) continue;
     const branchId =
       p.primaryBranchId && liveIds.has(p.primaryBranchId)
         ? p.primaryBranchId

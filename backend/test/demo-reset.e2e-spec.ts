@@ -291,6 +291,44 @@ describe('Reset demo data (e2e)', () => {
       });
   }, 600_000);
 
+  it('leaves the members for the test cards as they are, each with their own door status', async () => {
+    const { id, branchId } = await gym(true);
+    const plan = await prisma.gymMembershipPlan.create({ data: { tenantId: id, name: 'Monthly', price: 1_000, duration: 30, type: 'MONTHLY' } });
+    const day = (n: number) => new Date(Date.now() + n * 86_400_000);
+    const people = [
+      { firstName: 'Active', status: 'ACTIVE', ends: 25 }, { firstName: 'Expired', status: 'EXPIRED', ends: -5 },
+      { firstName: 'Suspended', status: 'SUSPENDED', ends: 25 }, { firstName: 'Never bought', status: 'ACTIVE', ends: null },
+      { firstName: 'Frozen', status: 'ACTIVE', ends: 20, frozen: true },
+    ] as const;
+    const ids: string[] = [];
+    for (const p of people) {
+      const user = await prisma.user.create({
+        data: {
+          firstName: p.firstName, lastName: 'Door', role: 'CLIENT', tenantId: id,
+          gymMemberProfile: { create: { tenantId: id, primaryBranchId: branchId, status: p.status, profileMetadata: { demo: 'door-status' } } },
+        },
+      });
+      ids.push(user.id);
+      if (p.ends === null) continue;
+      await prisma.gymMemberSubscription.create({
+        data: {
+          tenantId: id, branchId, memberId: user.id, gymMembershipPlanId: plan.id, startDate: day(p.ends - 30), endDate: day(p.ends), price: 1_000,
+          ...('frozen' in p ? { status: 'CANCELLED', cancelledAt: new Date(), cancellationReason: 'Pass frozen' } : { status: p.ends < 0 ? 'EXPIRED' : 'ACTIVE' }),
+        },
+      });
+    }
+    const theirs = async () => ({
+      profiles: await prisma.gymMemberProfile.findMany({ where: { userId: { in: ids } }, orderBy: { id: 'asc' } }),
+      passes: await prisma.gymMemberSubscription.findMany({ where: { memberId: { in: ids } }, orderBy: { id: 'asc' } }),
+    });
+    const before = await theirs();
+    expect(before.passes).toHaveLength(4);
+    await reset(id).expect(200);
+    await reset(id).expect(200);
+    expect(await theirs()).toEqual(before);
+    expect(await prisma.event.count({ where: { memberId: { in: ids } } })).toBe(0);
+  });
+
   it('refuses a place that is not a demo, and leaves its taps and pay alone', async () => {
     const { id, branchId } = await office(false);
     await prisma.event.create({ data: { gymId: branchId, type: 'ACCESS_ALLOW' } });
