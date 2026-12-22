@@ -15,6 +15,7 @@ import { GetUser } from '../../core/auth/decorators/get-user.decorator';
 import { RBACGuard, RequiredRoles } from '../../core/guard/rbac.guard';
 import type { AuthenticatedUser } from '../../core/guard/rbac.guard';
 import { BillingService } from './billing.service';
+import { PaymentsService } from './payments/payments.service';
 import {
   ExtendPeriodDto,
   MarkPaidDto,
@@ -26,7 +27,10 @@ import {
 @UseGuards(AuthGuard, RBACGuard)
 @RequiredRoles(Role.SUPER_ADMIN)
 export class BillingAdminController {
-  constructor(private billing: BillingService) {}
+  constructor(
+    private billing: BillingService,
+    private payments: PaymentsService,
+  ) {}
 
   @Get()
   list() {
@@ -61,7 +65,7 @@ export class BillingAdminController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Body() body: MarkPaidDto,
   ) {
-    return this.billing.markInvoicePaid(id, {
+    return this.payments.markPaidByHand(id, {
       method: body.method,
       reference: body.reference,
       paidById: user.id,

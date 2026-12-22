@@ -108,7 +108,7 @@ export type PeriodState = 'trial' | 'active' | 'warning' | 'grace' | 'ended';
 
 /**
  * warning: the last 7 days of the period (or trial). grace: the first 7 days after it.
- * Only shown, never enforced.
+ * ended: taps are refused and the website is view-only (place-stop.ts).
  */
 export function periodState(
   t: Pick<BillingTerms, 'periodEnd' | 'trialEndsOn'>,

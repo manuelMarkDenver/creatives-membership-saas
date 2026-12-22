@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { PayInvoice } from '@/components/billing/pay-invoice'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -53,6 +54,7 @@ export function UnpaidInvoice({
         </CardDescription>
       </CardHeader>
       <CardContent className="space-y-4">
+        <PayInvoice invoice={invoice} isSuperAdmin={isSuperAdmin} />
         {isSuperAdmin && (
           <div className="flex flex-wrap items-end gap-3">
             <div className="space-y-1">

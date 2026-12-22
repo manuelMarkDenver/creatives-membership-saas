@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { ensureDefaultActivities } from '../activities/activity-defaults';
 import {
@@ -16,6 +16,7 @@ import {
 } from './sync.types';
 import { endOfPassDate } from '../gym/passes/pass-dates';
 import { memberStandings } from '../gym/passes/member-standing';
+import { placeBilling } from '../billing/place-stop';
 import { resolvePlaceConfig } from '../place-types/place-types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -42,6 +43,8 @@ const ms = (d: Date | null | undefined) => (d ? d.getTime() : 0);
 
 @Injectable()
 export class SyncPullService {
+  private readonly logger = new Logger(SyncPullService.name);
+
   constructor(private prisma: PrismaService) {}
 
   /**
@@ -82,7 +85,7 @@ export class SyncPullService {
         dailyWalkInAmountCents: b.dailyWalkInAmount * 100,
       }));
 
-    const [members, cards, payments, staff, allActivities, plans, frozenMemberIds] = await Promise.all([
+    const [members, cards, payments, staff, allActivities, plans, frozenMemberIds, billing] = await Promise.all([
       this.members(tenantId, since, fallbackBranchId, crossBranchEnabled),
       this.cards(tenantId, branchIds, since),
       this.payments(tenantId, since, fallbackBranchId),
@@ -90,6 +93,7 @@ export class SyncPullService {
       this.activities(tenantId),
       this.plans(tenantId),
       this.frozen(tenantId),
+      this.billing(tenantId, serverTime),
     ]);
 
     return {
@@ -111,7 +115,19 @@ export class SyncPullService {
       policy: { ...DEFAULT_POLICY, crossBranchEnabled, ignoreExpiry: !placeType.features.expiry },
       // Words, features and billing of the kind of place, on every pull (tablets before 0.1.27 ignore it).
       placeType,
+      // Also after the plan ended, so a tablet learns about a payment. Older tablets ignore it.
+      placeBilling: billing,
     };
+  }
+
+  /** undefined leaves the field out: a billing problem must never stop a sync. */
+  private async billing(tenantId: string, now: number) {
+    try {
+      return await placeBilling(this.prisma, tenantId, new Date(now));
+    } catch (err) {
+      this.logger.error(`Sync pull without billing for tenant ${tenantId}: ${(err as Error).message}`);
+      return undefined;
+    }
   }
 
   private async members(

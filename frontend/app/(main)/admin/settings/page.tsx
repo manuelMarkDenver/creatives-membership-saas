@@ -6,6 +6,7 @@ import { EmailLogsViewer } from '@/components/admin/email-logs-viewer'
 import { EmailTemplateEditor } from '@/components/admin/email-template-editor'
 import { SuperOnly } from '@/components/admin/super-only'
 import { PasswordField } from '@/components/auth/password-fields'
+import { HowToPayEditor } from '@/components/billing/how-to-pay-editor'
 import { PageHeader } from '@/components/layout/page-header'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -44,6 +45,9 @@ function SystemSettingsList() {
         </Fold>
         <Fold title="Notices to Tap1k" about="Who hears about new places">
           {system.data ? <Notices settings={system.data} /> : broken}
+        </Fold>
+        <Fold title="How to pay" about="What places see on an unpaid invoice">
+          <HowToPayEditor />
         </Fold>
         <Fold title="Email texts" about="What the emails say">
           <EmailTemplateEditor />

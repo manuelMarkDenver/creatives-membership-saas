@@ -34,6 +34,7 @@ function setup(placeType: string, featureOverrides: unknown = null) {
         endDate: new Date(Date.now() - 24 * 3600 * 1000),
       }),
     },
+    tenantBilling: { findUnique: jest.fn().mockResolvedValue(null) },
     tenant: {
       findUnique: jest.fn().mockResolvedValue({ placeType, featureOverrides }),
     },

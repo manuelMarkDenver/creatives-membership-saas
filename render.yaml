@@ -49,6 +49,17 @@ services:
       - key: EMAIL_FROM_NAME
         value: GymBossLab
 
+      # ── Places paying Tap1k (docs/billing-payments.md, docs/billing-events.md) ──
+      # All may be missing: then payments are collected by hand and no billing emails go out.
+      - key: PAYMONGO_SECRET_KEY
+        sync: false
+      - key: PAYMONGO_WEBHOOK_SECRET
+        sync: false   # of Tap1k's own webhook; the PayMongo account is shared
+      - key: BILLING_EVENTS_URL
+        sync: false
+      - key: CRON_SECRET
+        sync: false
+
       # ── Member photos (Cloudflare R2, private bucket) ─────────────────────
       - key: R2_ACCOUNT_ID
         value: fa31dc473b22587636d1f7ee865ff004

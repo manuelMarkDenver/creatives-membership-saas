@@ -1,9 +1,11 @@
+import { NotFoundException } from '@nestjs/common';
 import type { Prisma, TenantBilling } from '@prisma/client';
 import {
   PRICE_GROUPS,
   PriceGroupKey,
   priceGroupForPlaceType,
 } from '../place-types/price-groups';
+import { countBillablePeople } from './billable-people';
 import {
   addDays,
   BillingTerms,
@@ -60,6 +62,36 @@ export function newBillingRecord(
     ),
     blocks: blocksFor(priceGroup, options.people ?? 0),
   };
+}
+
+/** The place's record. Made here only for a place created without one (seeders). */
+export async function ensureBilling(
+  db: Prisma.TransactionClient,
+  tenantId: string,
+  now: Date,
+): Promise<TenantBilling> {
+  const existing = await db.tenantBilling.findUnique({ where: { tenantId } });
+  if (existing) return existing;
+  const tenant = await db.tenant.findUnique({
+    where: { id: tenantId },
+    select: { placeType: true, trialDurationDays: true, isDemo: true },
+  });
+  if (!tenant) throw new NotFoundException('Place not found');
+  await db.tenantBilling.createMany({
+    data: [
+      {
+        ...newBillingRecord(tenant.placeType, {
+          trialDays: tenant.trialDurationDays,
+          people: await countBillablePeople(db, tenantId, now),
+          now,
+        }),
+        tenantId,
+        complimentary: tenant.isDemo,
+      },
+    ],
+    skipDuplicates: true,
+  });
+  return db.tenantBilling.findUniqueOrThrow({ where: { tenantId } });
 }
 
 /** The record as the billing rules read it. */

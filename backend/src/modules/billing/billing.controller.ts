@@ -18,6 +18,7 @@ import { GetUser } from '../../core/auth/decorators/get-user.decorator';
 import { RBACGuard, RequiredRoles } from '../../core/guard/rbac.guard';
 import type { AuthenticatedUser } from '../../core/guard/rbac.guard';
 import { BillingService } from './billing.service';
+import { PaymentsService } from './payments/payments.service';
 import { AddBlocksDto, NextBlocksDto, RenewalDto } from './dto/billing.dto';
 
 const OptionalUuid = new ParseUUIDPipe({ optional: true });
@@ -30,7 +31,10 @@ const OptionalUuid = new ParseUUIDPipe({ optional: true });
 @UseGuards(AuthGuard, RBACGuard)
 @RequiredRoles(Role.OWNER, Role.SUPER_ADMIN)
 export class BillingController {
-  constructor(private billing: BillingService) {}
+  constructor(
+    private billing: BillingService,
+    private payments: PaymentsService,
+  ) {}
 
   @Get()
   overview(
@@ -41,6 +45,16 @@ export class BillingController {
       this.placeOf(user, tenantId),
       user.role === Role.SUPER_ADMIN,
     );
+  }
+
+  /** For the banner managers and staff see too: state and dates, no amounts. */
+  @Get('status')
+  @RequiredRoles(Role.OWNER, Role.MANAGER, Role.STAFF, Role.SUPER_ADMIN)
+  status(
+    @GetUser() user: AuthenticatedUser,
+    @Query('tenantId', OptionalUuid) tenantId?: string,
+  ) {
+    return this.billing.status(this.placeOf(user, tenantId));
   }
 
   /** The exact amount for adding blocks today, before asking for them. */
@@ -114,7 +128,7 @@ export class BillingController {
     @Param('id', new ParseUUIDPipe()) id: string,
     @Query('tenantId', OptionalUuid) tenantId?: string,
   ) {
-    return this.billing.cancelInvoice(
+    return this.payments.cancelInvoice(
       this.placeOf(user, tenantId),
       id,
       user.id,

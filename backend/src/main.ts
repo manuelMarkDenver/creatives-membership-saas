@@ -11,7 +11,10 @@ async function bootstrap() {
   getJwtSecret();
   const isProduction = process.env.NODE_ENV === 'production';
   const PORT = process.env.PORT || 5000;
-  const app = await NestFactory.create(AppModule);
+  const app = await NestFactory.create(AppModule, {
+    // Payment webhooks are signed over the exact bytes that were sent.
+    rawBody: true,
+  });
   // Enable CORS
   app.enableCors({
     origin: true,

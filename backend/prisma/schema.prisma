@@ -12,6 +12,8 @@ model Tenant {
   name                            String
   slug                            String                  @unique
   category                        BusinessCategory
+  /// ISO country code. Decides who takes the place's payments (billing/payments/provider-registry.ts).
+  country                         String                  @default("PH")
   /// Kind of place (src/modules/place-types/place-types.ts): words, features and dashboard.
   /// Set by a super admin on the Tenants page. Unknown keys behave as "general".
   placeType                       String                  @default("general")
@@ -175,6 +177,8 @@ model SystemSettings {
   systemAlertsEnabled        Boolean               @default(true)
   securityAlertsEnabled      Boolean               @default(true)
   tenantNotificationsEnabled Boolean               @default(true)
+  /// How places can pay Tap1k by hand (GCash, bank). Plain text, shown on unpaid invoices.
+  billingHowToPay            String?
   updatedAt                  DateTime              @updatedAt
   updatedBy                  String?
 }
@@ -1050,25 +1054,25 @@ model TenantBilling {
 
 /// A charge from Tap1k to a place, in whole pesos. A super admin marks it paid by hand for now.
 model TenantInvoice {
-  id             String              @id @default(uuid())
+  id             String                  @id @default(uuid())
   tenantId       String
   billingId      String
   /// 1, 2, 3... per place.
   number         Int
   type           TenantInvoiceType
-  status         TenantInvoiceStatus @default(PENDING)
+  status         TenantInvoiceStatus     @default(PENDING)
   amount         Int
   cycle          TenantBillingCycle
   previousBlocks Int
   blocks         Int
   branches       Int
   /// RENEWAL: the period it pays for. ADD_BLOCKS: the first day charged and the end of the period.
-  periodStart    DateTime            @db.Date
-  periodEnd      DateTime            @db.Date
+  periodStart    DateTime                @db.Date
+  periodEnd      DateTime                @db.Date
   daysLeft       Int?
   daysInPeriod   Int?
   createdById    String?
-  createdAt      DateTime            @default(now())
+  createdAt      DateTime                @default(now())
   paidAt         DateTime?
   paymentMethod  String?
   paymentRef     String?
@@ -1076,11 +1080,103 @@ model TenantInvoice {
   paidById       String?
   cancelledAt    DateTime?
   cancelledById  String?
-  tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  billing        TenantBilling       @relation(fields: [billingId], references: [id], onDelete: Cascade)
+  currency       String                  @default("PHP")
+  /// The unguessable part of the public pay page's address: /pay/<payToken>. Made by the database.
+  payToken       String                  @unique @default(dbgenerated("replace(((gen_random_uuid())::text || (gen_random_uuid())::text), '-'::text, ''::text)"))
+  /// A payment link a super admin pasted. Used instead of the provider's checkout.
+  paymentLink    String?
+  checkouts      TenantInvoiceCheckout[]
+  tenant         Tenant                  @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  billing        TenantBilling           @relation(fields: [billingId], references: [id], onDelete: Cascade)
 
   @@unique([tenantId, number])
   @@index([status])
+}
+
+/// A payment page a provider (PayMongo...) made for an invoice.
+model TenantInvoiceCheckout {
+  id         String                      @id @default(uuid())
+  invoiceId  String
+  provider   String
+  /// The invoice's id while this checkout is being made or can be paid, null after. Unique, so an
+  /// invoice never has two checkouts that can be paid.
+  activeFor  String?                     @unique
+  status     TenantInvoiceCheckoutStatus @default(CREATING)
+  /// The provider's own id. Null while it is being made.
+  externalId String?
+  url        String?
+  createdAt  DateTime                    @default(now())
+  updatedAt  DateTime                    @updatedAt
+  invoice    TenantInvoice               @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, externalId])
+  @@index([invoiceId])
+}
+
+enum TenantInvoiceCheckoutStatus {
+  CREATING
+  OPEN
+  PAID
+  CLOSED
+}
+
+/// A payment a provider told us about. One row per payment, however often it is reported. No foreign
+/// keys: money that came in stays on record.
+model ProviderPayment {
+  id           String                 @id @default(uuid())
+  provider     String
+  /// The provider's payment id.
+  externalId   String
+  checkoutId   String?
+  invoiceId    String?
+  tenantId     String?
+  /// In the smallest unit (centavos), as the provider sends it.
+  amountMinor  Int
+  currency     String
+  method       String?
+  outcome      ProviderPaymentOutcome @default(RECEIVED)
+  /// Why it was not applied, for a super admin.
+  problem      String?
+  resolvedAt   DateTime?
+  resolvedById String?
+  createdAt    DateTime               @default(now())
+  updatedAt    DateTime               @updatedAt
+
+  @@unique([provider, externalId])
+  @@index([outcome, resolvedAt])
+}
+
+enum ProviderPaymentOutcome {
+  RECEIVED
+  APPLIED
+  PROBLEM
+}
+
+/// Outbox of billing events for the email tool (GoHighLevel). Written with the change itself, sent after.
+model BillingEvent {
+  id            String             @id @default(uuid())
+  type          String
+  tenantId      String
+  /// Stops the same event from being made twice.
+  dedupeKey     String             @unique
+  payload       Json
+  status        BillingEventStatus @default(PENDING)
+  attempts      Int                @default(0)
+  nextAttemptAt DateTime           @default(now())
+  lastError     String?
+  createdAt     DateTime           @default(now())
+  sentAt        DateTime?
+
+  @@index([status, nextAttemptAt])
+}
+
+enum BillingEventStatus {
+  PENDING
+  SENT
+  /// No longer true when it was about to be sent.
+  SKIPPED
+  /// Gave up after the last try.
+  DEAD
 }
 
 enum TenantBillingCycle {
