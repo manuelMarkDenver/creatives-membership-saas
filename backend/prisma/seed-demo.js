@@ -113,7 +113,7 @@ async function main() {
 
   const tenant = await prisma.tenant.create({
     data: {
-      name: 'Tap1k Demo Gym',
+      name: 'Muscle Mania',
       slug: SLUG,
       category: 'GYM',
       placeType: 'gym',
@@ -248,7 +248,7 @@ async function main() {
 
   fs.writeFileSync(loginFile, JSON.stringify({ email: ownerEmail, password: ownerPassword }, null, 2), { mode: 0o600 });
   const counts = members.reduce((a, m) => ((a[m.kind] = (a[m.kind] || 0) + 1), a), {});
-  console.log(`\n🏋️  Tap1k Demo Gym ${PRODUCTION ? '(LIVE)' : '(local)'} rebuilt`);
+  console.log(`\n🏋️  Muscle Mania (demo) ${PRODUCTION ? '(LIVE)' : '(local)'} rebuilt`);
   console.log(`   Members: ${counts.active} active, ${counts.expiring} expiring this week, ${counts.expired} expired`);
   console.log(`   Walk-ins (30 days): ${walkIns}   Door taps today: ${taps}   Spare cards: 10`);
   console.log(`\n🔑 Web login: ${ownerEmail}  (password in ${loginFile})`);

@@ -62,6 +62,9 @@ const OFFICE_PAY = [
   month(21_000), hour(115, { philhealthCentavos: 253_00 }), day(750, { philhealthCentavos: 206_25 }),
 ];
 
+// Shown to customers with made-up pay, so the first person doesn't keep the name in the file.
+const FIRST = { firstName: 'Helen', lastName: 'Reyes' };
+
 async function addWorker(tx, tenantId, branchId, i, p) {
   const uid = p.uid;
   const user = await tx.user.create({ data: { firstName: p.firstName, lastName: p.lastName, role: 'CLIENT', tenantId } });
@@ -135,7 +138,7 @@ async function office() {
         data: DEFAULT_STAFF_BREAKS.map((b, i) => ({ ...b, tenantId: id, kind: 'CUSTOM', forStaff: true, sortOrder: i })),
       });
       for (const [i, p] of OFFICE.people.entries())
-        await addWorker(tx, id, branch.id, i, { ...p, uid: cards[i], flexible: i < 2, pay: OFFICE_PAY[i] ?? month(18_000) });
+        await addWorker(tx, id, branch.id, i, { ...p, ...(i === 0 && FIRST), uid: cards[i], flexible: i < 2, pay: OFFICE_PAY[i] ?? month(18_000) });
       await ensureBilling(tx, id, new Date()); // demo places are free
       return id;
     },
