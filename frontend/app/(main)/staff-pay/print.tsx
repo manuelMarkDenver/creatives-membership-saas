@@ -381,7 +381,7 @@ function Summary({ view, sheet }: { view: PayPeriodView; sheet: PaySheet }) {
               <thead>
                 <tr>
                   <th colSpan={2} className="border-b pb-1 text-left font-bold">
-                    The office also pays
+                    The employer also pays
                     <span className="quiet block font-normal">On top of the pay, not taken from anyone</span>
                   </th>
                 </tr>
