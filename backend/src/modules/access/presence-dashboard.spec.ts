@@ -13,7 +13,7 @@ function row(
     firstIn: null,
     lastOut: null,
     totalSeconds: 0,
-    paidSeconds: 0,
+    paidSeconds: p.totalSeconds ?? 0, // no unpaid breaks
     tapCount: 0,
     missingTapOut: false,
     atWork: false,
