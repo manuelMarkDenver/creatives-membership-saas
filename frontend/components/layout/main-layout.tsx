@@ -224,7 +224,10 @@ export default function MainLayout({ children }: MainLayoutProps) {
               aria-current={current ? 'page' : undefined}
               className={cn(BAR_ITEM, current && 'bg-accent font-semibold text-accent-foreground')}
             >
-              <item.icon className="h-5 w-5 shrink-0" />
+              <span className="relative">
+                <item.icon className="h-5 w-5 shrink-0" />
+                {!!item.count && <Count n={item.count} className="absolute -top-2 left-5" />}
+              </span>
               <span className="line-clamp-2 max-w-full text-center leading-tight">{item.name}</span>
             </Link>
           )
@@ -240,7 +243,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
             >
               <span className="relative">
                 <MoreHorizontal className="h-5 w-5 shrink-0" />
-                {moreCount > 0 && <Count n={moreCount} className="absolute -top-2 left-3" />}
+                {moreCount > 0 && <Count n={moreCount} className="absolute -top-2 left-5" />}
               </span>
               More
             </SheetTrigger>

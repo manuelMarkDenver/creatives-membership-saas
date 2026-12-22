@@ -88,7 +88,7 @@ export function LeavePageSettings({ tenantId }: { tenantId: string }) {
                 </p>
               </div>
               <Choice
-                id="leave-page-email" name="Email about a new request" about="To who gets the emails of this place"
+                id="leave-page-email" name="Email about a new request" about="Goes to whoever gets the emails of this place"
                 checked={data.sendEmail} disabled={!data.canChange || change.isPending} onChange={(sendEmail) => change.mutate({ sendEmail })}
               />
             </>

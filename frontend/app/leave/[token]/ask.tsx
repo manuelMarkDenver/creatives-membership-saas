@@ -85,7 +85,7 @@ export function AskForLeave(props: {
         </Select>
         {kind?.askAfterwards && <p className="text-sm text-muted-foreground">You can also ask for the last {mine.daysAfterwards} days.</p>}
       </div>
-      <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2">
+      <div className="grid grid-cols-1 gap-3 min-[440px]:grid-cols-2">
         <div className="min-w-0 space-y-1.5">
           <Label htmlFor="ask-from">First day</Label>
           <Input

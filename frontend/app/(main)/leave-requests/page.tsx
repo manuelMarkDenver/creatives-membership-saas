@@ -109,7 +109,7 @@ function Request({ tenantId, request: r, canAnswer }: { tenantId: string; reques
       </p>
       <p className="break-words text-sm text-muted-foreground">
         {r.kind} · {daysText(r.days)}
-        {r.half && ', half days'} · asked {manilaDate(r.askedAt)}
+        {r.half && (r.from === r.to ? ', half day' : ', half days')} · asked {manilaDate(r.askedAt)}
       </p>
       {r.note && <p className="break-words text-sm">&quot;{r.note}&quot;</p>}
       {isWaiting ? (
@@ -157,7 +157,9 @@ function Answer({ tenantId, request: r, canAnswer }: { tenantId: string; request
           <p>
             {look.others.length
               ? `Also on leave: ${names(look.others, found?.dates.length ?? -1)}`
-              : 'Nobody else you can see is on leave on these days.'}
+              : look.seesAll
+                ? 'Nobody else is on leave on these days.'
+                : 'Nobody else at your branches is on leave on these days.'}
           </p>
           {changed && <Look>This takes {daysText(found.days)} now, not {daysText(look.askedDays)} as when they asked. The schedule or holidays changed.</Look>}
           {found?.warnings.map((w) => <Look key={w}>{w}{canAnswer && !look.problem && ' You can still approve it.'}</Look>)}

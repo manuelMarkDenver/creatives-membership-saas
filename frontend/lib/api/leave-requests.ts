@@ -27,6 +27,8 @@ export interface RequestLook {
   problem: string | null
   askedDays: number
   others: { name: string; dates: string[] }[]
+  /** False: `others` only has people of this manager's branches. */
+  seesAll: boolean
 }
 export interface LeavePageSettings {
   canChange: boolean

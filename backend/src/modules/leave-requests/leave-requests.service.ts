@@ -76,7 +76,7 @@ export class LeaveRequestsService {
       problem = e.message;
     }
     return {
-      found, problem, askedDays: request.dayCount,
+      found, problem, askedDays: request.dayCount, seesAll: reach.all,
       others: await this.othersOff(tenantId, reach, request.memberId, found?.dates ?? datesBetween(request.from, request.to)),
     };
   }

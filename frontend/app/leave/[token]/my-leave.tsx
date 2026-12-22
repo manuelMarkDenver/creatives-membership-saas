@@ -172,7 +172,7 @@ function Request({ request: r, cancel }: { request: MyRequest; cancel: () => Pro
       </div>
       <p className="break-words text-sm text-muted-foreground">
         {r.kind} · {daysText(r.days)}
-        {r.half && ', half days'}
+        {r.half && (r.from === r.to ? ', half day' : ', half days')}
         {r.note && ` · ${r.note}`}
       </p>
       {r.reason && <p className="break-words text-sm">Why: {r.reason}</p>}

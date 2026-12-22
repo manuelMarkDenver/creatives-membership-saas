@@ -170,7 +170,7 @@ export function useRoleNavigation(
     const phone =
       (userRole as string) === 'SUPER_ADMIN'
         ? all.filter((item) => ['/tenants', '/dashboard', '/members', '/locations'].includes(item.href))
-        : (visible[0]?.items ?? []).filter((item) => !item.staffPage && item.href !== LEAVE_REQUESTS.href).slice(0, 4) // Staff and leave requests are under More
+        : (visible[0]?.items ?? []).filter((item) => !item.staffPage && (item.href !== LEAVE_REQUESTS.href || (userRole as string) === 'ACCOUNTANT')).slice(0, 4) // Staff and leave requests are under More; an accountant has room
     return { groups: visible, phoneItems: phone, moreItems: all.filter((item) => !phone.includes(item)) }
   }, [userRole, place, placeName, hasStaffPage, mayPay, hasRequests, waiting])
 
