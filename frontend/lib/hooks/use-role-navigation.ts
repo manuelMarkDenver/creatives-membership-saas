@@ -1,6 +1,7 @@
 import { useMemo } from 'react'
 import {
   Building2,
+  CalendarCheck,
   CalendarClock,
   CalendarDays,
   Clock,
@@ -36,6 +37,8 @@ export interface NavigationItem {
   workPlace?: boolean
   /** The name is the place's word for its people (Members, Employees, Family members...). */
   peopleWord?: boolean
+  /** How many wait for an answer. */
+  count?: number
   /** Other addresses that belong to this item, so it stays marked while they are open. */
   also?: string[]
 }
@@ -53,6 +56,8 @@ const WALK_INS: NavigationItem = { name: 'Walk-ins', href: '/daily', icon: Calen
 const HOURS: NavigationItem = { name: 'Hours', href: '/hours', icon: Clock, feature: 'hours' }
 /** An add-on, only for logins that may see pay (lib/pay-access.ts). */
 const STAFF_PAY: NavigationItem = { name: 'Staff pay', href: '/staff-pay', icon: Wallet, feature: 'staffPay', addOn: true }
+/** Only where people can ask for leave on a page. */
+const LEAVE_REQUESTS: NavigationItem = { name: 'Leave requests', href: '/leave-requests', icon: CalendarCheck, workPlace: true }
 const ACTIVITIES: NavigationItem = {
   name: 'Activities',
   href: '/settings/activities',
@@ -113,14 +118,14 @@ function groupsFor(role: Role, placeName?: string): NavigationGroup[] {
       return [
         { title: 'All places', items: ALL_PLACES },
         // The rest works on one place, so it needs one to be picked.
-        ...(placeName ? [{ title: placeName, items: [PEOPLE, STAFF, HOURS, STAFF_PAY, WORK_DAYS, ACTIVITIES, BRANCHES, BILLING] }] : []),
+        ...(placeName ? [{ title: placeName, items: [PEOPLE, STAFF, HOURS, LEAVE_REQUESTS, STAFF_PAY, WORK_DAYS, ACTIVITIES, BRANCHES, BILLING] }] : []),
       ]
     case 'OWNER':
-      return [{ items: [OVERVIEW, PEOPLE, STAFF, WALK_INS, HOURS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
+      return [{ items: [OVERVIEW, PEOPLE, STAFF, WALK_INS, HOURS, LEAVE_REQUESTS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
     case 'MANAGER':
-      return [{ items: [OVERVIEW, PEOPLE, STAFF, WALK_INS, HOURS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
+      return [{ items: [OVERVIEW, PEOPLE, STAFF, WALK_INS, HOURS, LEAVE_REQUESTS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
     case 'ACCOUNTANT':
-      return [{ items: [HOURS, STAFF_PAY, WORK_DAYS] }]
+      return [{ items: [HOURS, LEAVE_REQUESTS, STAFF_PAY, WORK_DAYS] }]
     case 'STAFF':
       return [{ items: [OVERVIEW, PEOPLE, STAFF, WALK_INS, BRANCHES] }]
     default:
@@ -139,7 +144,9 @@ export function useRoleNavigation(
   placeName?: string,
   hasStaffPage = false,
   mayPay = false,
+  leaveRequests = { isOn: false, waiting: 0 },
 ) {
+  const { isOn: hasRequests, waiting } = leaveRequests
   const { groups, phoneItems, moreItems } = useMemo(() => {
     const visible = (userRole ? groupsFor(userRole, placeName) : [])
       .map((group) => ({
@@ -147,10 +154,12 @@ export function useRoleNavigation(
         items: group.items
           .filter((item) => !item.staffPage || hasStaffPage)
           .filter((item) => item !== STAFF_PAY || mayPay)
+          .filter((item) => item !== LEAVE_REQUESTS || hasRequests)
           .filter((item) => !item.workPlace || (!!place && hasStaffBreaks(place)))
           .filter((item) => !item.feature || (place ? hasPageFor(place, item.feature) : !item.addOn))
           .map((item) => {
             if (place && item.peopleWord) return { ...item, name: place.words.people }
+            if (item === LEAVE_REQUESTS) return { ...item, count: waiting }
             if (place && item === ACTIVITIES) return { ...item, name: activitiesPageName(place) }
             return item
           }),
@@ -161,9 +170,9 @@ export function useRoleNavigation(
     const phone =
       (userRole as string) === 'SUPER_ADMIN'
         ? all.filter((item) => ['/tenants', '/dashboard', '/members', '/locations'].includes(item.href))
-        : (visible[0]?.items ?? []).filter((item) => !item.staffPage).slice(0, 4) // Staff is under More
+        : (visible[0]?.items ?? []).filter((item) => !item.staffPage && item.href !== LEAVE_REQUESTS.href).slice(0, 4) // Staff and leave requests are under More
     return { groups: visible, phoneItems: phone, moreItems: all.filter((item) => !phone.includes(item)) }
-  }, [userRole, place, placeName, hasStaffPage, mayPay])
+  }, [userRole, place, placeName, hasStaffPage, mayPay, hasRequests, waiting])
 
   return {
     groups,

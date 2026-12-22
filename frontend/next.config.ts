@@ -19,6 +19,21 @@ const nextConfig: NextConfig = {
     ];
   },
 
+  // The leave page works without a login, so no other site may show it in a frame
+  async headers() {
+    return [
+      {
+        source: '/leave/:path*',
+        headers: [
+          { key: 'X-Frame-Options', value: 'DENY' },
+          { key: 'Content-Security-Policy', value: "frame-ancestors 'none'" },
+          { key: 'Referrer-Policy', value: 'no-referrer' },
+          { key: 'X-Robots-Tag', value: 'noindex, nofollow' },
+        ],
+      },
+    ];
+  },
+
   // Environment variables validation
   env: {
     NEXT_PUBLIC_API_URL: process.env.NEXT_PUBLIC_API_URL,

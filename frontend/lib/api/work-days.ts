@@ -69,9 +69,11 @@ export interface LeaveKind {
   name: string
   paid: boolean
   daysPerYear: number | null
+  /** On the leave page: also for up to a week afterwards. */
+  askAfterwards: boolean
   archived: boolean
 }
-export type LeaveKindForm = Pick<LeaveKind, 'name' | 'paid' | 'daysPerYear'>
+export type LeaveKindForm = Pick<LeaveKind, 'name' | 'paid' | 'daysPerYear'> & { askAfterwards?: boolean }
 export interface LeaveBalance extends LeaveKind {
   used: number
   left: number | null

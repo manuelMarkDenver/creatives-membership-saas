@@ -6,6 +6,7 @@ import { usePathname, useRouter } from 'next/navigation'
 import { MoreHorizontal } from 'lucide-react'
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { useProfile } from '@/lib/hooks/use-gym-users'
+import { useLeaveRequestCount } from '@/lib/hooks/use-leave-requests'
 import { useHasStaffPage } from '@/lib/hooks/use-people'
 import { useTenantContext } from '@/lib/providers/tenant-context'
 import { setTenantContext } from '@/lib/api'
@@ -46,7 +47,18 @@ function MenuLink({ item, current, onClick }: { item: NavigationItem; current: b
     >
       <item.icon className="h-5 w-5 shrink-0" />
       <span className="truncate">{item.name}</span>
+      {!!item.count && <Count n={item.count} className="ml-auto" />}
     </Link>
+  )
+}
+
+/** How many wait. */
+function Count({ n, className }: { n: number; className?: string }) {
+  return (
+    <span className={cn('min-w-5 rounded-full bg-primary px-1.5 text-center text-xs font-bold leading-5 text-primary-foreground', className)}>
+      {n > 99 ? '99+' : n}
+      <span className="sr-only"> waiting</span>
+    </span>
   )
 }
 
@@ -77,17 +89,20 @@ export default function MainLayout({ children }: MainLayoutProps) {
   const { config: place, isLoaded: placeLoaded } = usePlaceConfig()
   const canSeePeople = ['SUPER_ADMIN', 'OWNER', 'MANAGER', 'STAFF'].includes(profile?.role as string)
   const { has: hasStaffPage } = useHasStaffPage(canSeePeople)
+  const leaveRequests = useLeaveRequestCount()
   const { groups, phoneItems, moreItems } = useRoleNavigation(
     profile?.role,
     placeLoaded ? place : undefined,
     currentTenant?.name,
     hasStaffPage,
     canUsePay(profile),
+    leaveRequests,
   )
-  // An accountant only has Hours, Staff pay and the schedules, so any other address goes to Hours. The server refuses the rest.
+  const moreCount = moreItems.reduce((n, item) => n + (item.count ?? 0), 0)
+  // An accountant only has Hours, leave requests, Staff pay and the schedules, so any other address goes to Hours. The server refuses the rest.
   const router = useRouter()
   const isAccountant = profile?.role === 'ACCOUNTANT'
-  const elsewhere = isAccountant && !['/hours', '/staff-pay', '/settings/work-days'].some((p) => pathname === p || pathname.startsWith(`${p}/`))
+  const elsewhere = isAccountant && !['/hours', '/leave-requests', '/staff-pay', '/settings/work-days'].some((p) => pathname === p || pathname.startsWith(`${p}/`))
   useEffect(() => {
     if (elsewhere) router.replace('/hours')
   }, [elsewhere, router])
@@ -223,7 +238,10 @@ export default function MainLayout({ children }: MainLayoutProps) {
                   'bg-accent font-semibold text-accent-foreground',
               )}
             >
-              <MoreHorizontal className="h-5 w-5 shrink-0" />
+              <span className="relative">
+                <MoreHorizontal className="h-5 w-5 shrink-0" />
+                {moreCount > 0 && <Count n={moreCount} className="absolute -top-2 left-3" />}
+              </span>
               More
             </SheetTrigger>
             <SheetContent

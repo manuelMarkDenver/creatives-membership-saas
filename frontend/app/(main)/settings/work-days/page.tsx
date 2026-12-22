@@ -6,6 +6,7 @@ import { useProfile } from '@/lib/hooks/use-gym-users'
 import { canUsePay } from '@/lib/pay-access'
 import { hasStaffBreaks, usePlaceConfig } from '@/lib/place-types'
 import { PlaceHolidayList } from './holidays'
+import { LeavePageSettings } from './leave-page'
 import { LeaveKinds } from './leave-kinds'
 import { Schedules } from './schedules'
 
@@ -48,6 +49,7 @@ export default function WorkDaysPage() {
       <Schedules tenantId={tenantId} readOnly={readOnly} />
       <PlaceHolidayList tenantId={tenantId} readOnly={readOnly} />
       <LeaveKinds tenantId={tenantId} readOnly={readOnly} />
+      {!readOnly && <LeavePageSettings tenantId={tenantId} />}
     </div>
   )
 }

@@ -15,6 +15,7 @@ import { useWorkDaysAction, workDaysKey } from '@/lib/hooks/use-work-days'
 
 const SIL: LeaveKindForm = { name: 'Service incentive leave', paid: true, daysPerYear: 5 }
 const about = (k: LeaveKindForm) => `${k.paid ? 'Paid' : 'Not paid'} · ${k.daysPerYear === null ? 'no limit' : `${daysText(k.daysPerYear)} a year`}`
+const AFTERWARDS = 'can be asked for up to 7 days afterwards'
 
 /** The place's own kinds of leave. Nothing is there by default. */
 export function LeaveKinds({ tenantId, readOnly }: { tenantId: string; readOnly: boolean }) {
@@ -49,7 +50,10 @@ export function LeaveKinds({ tenantId, readOnly }: { tenantId: string; readOnly:
                 <li key={k.id} className="flex items-center justify-between gap-2 px-4 py-2">
                   <span className="min-w-0">
                     <span className="block break-words font-semibold">{k.name}</span>
-                    <span className="block text-sm text-muted-foreground">{about(k)}</span>
+                    <span className="block text-sm text-muted-foreground">
+                      {about(k)}
+                      {k.askAfterwards && ` · ${AFTERWARDS}`}
+                    </span>
                   </span>
                   {mayChange && (
                     <span className="flex shrink-0">
@@ -111,11 +115,12 @@ function KindDialog({ kind, onClose }: { kind: LeaveKind | null; onClose: () => 
   const [name, setName] = useState(kind?.name ?? '')
   const [paid, setPaid] = useState(kind?.paid ?? true)
   const [days, setDays] = useState(kind?.daysPerYear == null ? '' : String(kind.daysPerYear))
+  const [askAfterwards, setAskAfterwards] = useState(kind?.askAfterwards ?? false)
   const limit = days.trim() ? Number(days) : null
   const isWrong = limit !== null && !(limit >= 0.5 && limit <= 366 && Number.isInteger(limit * 2))
   const save = useWorkDaysAction(
     () => {
-      const form = { name: name.trim(), paid, daysPerYear: limit }
+      const form = { name: name.trim(), paid, daysPerYear: limit, askAfterwards }
       return kind ? workDaysApi.changeLeaveKind(kind.id, form) : workDaysApi.addLeaveKind(form)
     },
     'Saved',
@@ -149,6 +154,13 @@ function KindDialog({ kind, onClose }: { kind: LeaveKind | null; onClose: () => 
             <Label htmlFor="kind-days">Days a year</Label>
             <Input id="kind-days" inputMode="decimal" placeholder="No limit" value={days} aria-invalid={isWrong} onChange={(e) => setDays(e.target.value)} />
             {isWrong && <p className="text-sm text-destructive">Type whole or half days, such as 5 or 7.5.</p>}
+          </div>
+          <div className="flex min-h-11 items-center justify-between gap-4">
+            <Label htmlFor="kind-afterwards" className="block min-w-0 flex-1 leading-normal">
+              Can be asked for afterwards
+              <span className="block text-sm font-normal text-muted-foreground">On the leave page, for up to 7 days back. Good for sick days.</span>
+            </Label>
+            <Switch id="kind-afterwards" checked={askAfterwards} onCheckedChange={setAskAfterwards} />
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" disabled={save.isPending} onClick={onClose}>

@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Plus, X } from 'lucide-react'
+import { LeaveAccessSection } from '@/components/members/leave-access-section'
 import { Section } from '@/components/members/section'
 import { Button } from '@/components/ui/button'
 import { daysText, dayText, scheduleName, weekLines } from '@/components/work-days/format'
@@ -22,6 +23,7 @@ export function WorkDaysSection({ person, canChange }: { person: Person; canChan
     <>
       <PersonSchedule tenantId={tenantId} person={person} canChange={canChange} />
       <PersonLeave key={person.id} tenantId={tenantId} person={person} canChange={canChange} />
+      <LeaveAccessSection key={`access-${person.id}`} tenantId={tenantId} person={person} canChange={canChange} />
     </>
   )
 }

@@ -275,6 +275,7 @@ describe('Staff pay access (e2e)', () => {
       'GET /admin/work-days/schedules', 'GET /admin/work-days/people/:memberId/schedule', 'GET /admin/work-days/holidays',
       'GET /admin/work-days/marks', 'GET /admin/work-days/leave-kinds', 'GET /admin/work-days/people/:memberId/leave',
       'POST /admin/work-days/leave/preview', 'POST /admin/work-days/leave',
+      'GET /admin/leave-requests', 'GET /admin/leave-requests/count', 'GET /admin/leave-requests/:id/look',
     ];
 
     /** Every route that asks for a sign-in, read from the server itself, so new ones are tried too. */
