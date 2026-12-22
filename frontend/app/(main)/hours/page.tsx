@@ -33,6 +33,14 @@ function csvCell(value: string | number): string {
   return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s
 }
 
+/** The days in the address (?from=2026-12-01&to=2026-12-15), as Staff pay links to them. */
+function askedDays(): { from: string; to: string } | null {
+  if (typeof window === 'undefined') return null
+  const p = new URLSearchParams(window.location.search)
+  const [from, to] = [p.get('from') ?? '', p.get('to') ?? '']
+  return [from, to].every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)) && from <= to ? { from, to } : null
+}
+
 export default function HoursPage() {
   const { tenantId, config } = usePlaceConfig()
   // A super admin picks the place in the menu. The filters belong to one place, so they start over.
@@ -65,7 +73,7 @@ function Hours({
 }) {
   const [view, setView] = useState<'person' | 'day'>('person')
   const [wantStaff, setWantStaff] = useState(staffFirst)
-  const [range, setRange] = useState(() => lastSevenDays(DEFAULT_TIMEZONE))
+  const [range, setRange] = useState(() => askedDays() ?? lastSevenDays(DEFAULT_TIMEZONE))
   const [branchFilter, setBranchFilter] = useState('all')
   const [personFilter, setPersonFilter] = useState('all')
   const [expanded, setExpanded] = useState<Set<string>>(new Set())

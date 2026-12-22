@@ -1,3 +1,4 @@
+import { worksShifts } from '../../modules/access/shift-days';
 import { NotificationsService } from '../notifications/notifications.service';
 import type { StorageProvider } from '../storage/storage-provider.interface';
 import {
@@ -442,6 +443,21 @@ export class UsersService {
 
       if (!existingUser) {
         throw new NotFoundException(`User with ID '${id}' not found`);
+      }
+
+      // Employers must keep work records for years. Removing someone from the list keeps them.
+      const profile = await this.prisma.gymMemberProfile.findUnique({
+        where: { userId: id },
+        select: { isStaff: true, tenant: { select: { placeType: true } } },
+      });
+      if (
+        profile &&
+        worksShifts(profile.tenant.placeType, profile.isStaff) &&
+        (await this.prisma.event.count({ where: { memberId: id } })) > 0
+      ) {
+        throw new BadRequestException(
+          'They have work hours on record, so they can only be removed from the list',
+        );
       }
 
       // Hard delete the user

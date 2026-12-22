@@ -21,6 +21,7 @@ import { HOURS_TIMEZONE, localDateOf, localDayStart } from './hours-report';
 import { Caller, visibleBranches } from './hours.service';
 import { addDays } from './presence-dashboard';
 import { worksShifts } from './shift-days';
+import { assertHoursOpen } from '../pay/pay-lock';
 
 export interface CreatedCorrection {
   id: string;
@@ -97,6 +98,7 @@ export class HoursCorrectionsService {
 
     const now = new Date();
     return this.prisma.$transaction(async (tx) => {
+      const assertStillOpen = await assertHoursOpen(tx, tenantId, dto.memberId, dto.date);
       const created: CreatedCorrection[] = [];
       for (const [i, item] of dto.items.entries()) {
         // Explicit, increasing times: corrections apply in this order (one transaction has one now()).
@@ -159,6 +161,7 @@ export class HoursCorrectionsService {
         });
         created.push(view(row, target.ref));
       }
+      await assertStillOpen();
       return created;
     });
   }
