@@ -94,7 +94,7 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
   })
   const refresh = () => queryClient.invalidateQueries({ queryKey: ['staff-pay', tenantId] })
 
-  const download = async (kind: 'people' | 'days' | 'excel') => {
+  const download = async (kind: 'people' | 'days' | 'premiums' | 'excel') => {
     try {
       const version = recordId ?? undefined
       const file = kind === 'excel' ? staffPayApi.xlsx(period, version) : staffPayApi.csv(kind, period, version)
@@ -142,6 +142,9 @@ function PayPage({ tenantId, overview }: { tenantId: string; overview: PayOvervi
                 <DropdownMenuItem onClick={() => download('excel')}>Excel file</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => download('people')}>CSV, one row per person</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => download('days')}>CSV, one row per day</DropdownMenuItem>
+                {view?.people.some((p) => p.premiums) && (
+                  <DropdownMenuItem onClick={() => download('premiums')}>CSV, overtime, holidays and leave</DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
