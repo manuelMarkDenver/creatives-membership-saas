@@ -23,8 +23,8 @@ function apiError(error: unknown, fallback: string): string {
 
 /**
  * "Reset demo data" for a demo place (Tenant.isDemo). Super admins only; renders nothing otherwise.
- * Wipes the place's taps, activity times, Hours corrections and payroll and makes fresh ones.
- * People, cards, staff and other settings stay as they are. The server refuses non-demo places too.
+ * Fills every page of the place again with made-up data, up to this moment. People added by hand, given
+ * cards and logins stay. The server refuses non-demo places too.
  */
 export function DemoResetButton({ tenant, role }: { tenant: Tenant | null; role?: string }) {
   const [open, setOpen] = useState(false)
@@ -34,7 +34,14 @@ export function DemoResetButton({ tenant, role }: { tenant: Tenant | null; role?
     mutationFn: () => demoApi.reset(tenant!.id),
     onSuccess: (r) => {
       toast.success(
-        `Demo data reset: ${r.created.taps} taps and ${r.created.activityEvents} activity events for ${r.people} people (${r.from} to ${r.to}).`,
+        [
+          `Demo data is fresh: ${r.created.taps} taps of ${r.people} people`,
+          r.passes ? `${r.passes} passes sold` : '',
+          r.walkIns ? `${r.walkIns} walk-ins` : '',
+          r.lockedPeriods ? `${r.lockedPeriods} pay periods locked` : '',
+        ]
+          .filter(Boolean)
+          .join(', ') + '.',
       )
       // Everything on screen may show the old history (Hours, dashboard, members' last visit).
       queryClient.invalidateQueries()
@@ -56,9 +63,9 @@ export function DemoResetButton({ tenant, role }: { tenant: Tenant | null; role?
           <DialogHeader>
             <DialogTitle>Reset demo data?</DialogTitle>
             <DialogDescription>
-              This deletes every tap, activity time, Hours edit and pay record of {tenant.name} and makes new
-              made-up ones for its people. Sample pay rates and benefits go back to how they were. People, cards
-              and staff stay as they are.
+              This fills {tenant.name} with fresh made-up data up to now: taps, passes, payments, walk-ins, schedules,
+              leave and pay. Changes to those are lost. People you added, cards you gave and logins stay. Do it shortly
+              before you show it, so today has taps too. It can take a minute.
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

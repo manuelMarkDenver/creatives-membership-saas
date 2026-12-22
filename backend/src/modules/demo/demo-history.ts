@@ -20,8 +20,12 @@ import { localDateOf, localDayStart } from '../access/hours-report';
 import { worksShifts } from '../access/shift-days';
 import { periodOf, DEFAULT_SETTING } from '../pay/pay-periods';
 import { resolvePlaceConfig } from '../place-types/place-types';
+import type { DemoMoney } from './demo-money';
 import { demoPayStart } from './demo-pay';
-import { generateShifts, generateVisits, WorkerPerson } from './demo-shifts';
+import type { SamplePlace } from './demo-people';
+import { seededRandom } from './demo-random';
+import { generateShifts, generateVisits, Visitor, WorkerPerson } from './demo-shifts';
+import { plainWork, resetDemoWork } from './demo-work';
 
 export const DEMO_HISTORY_DAYS = 14;
 export const DEMO_MISSING_TAP_OUTS = 2;
@@ -63,18 +67,6 @@ export interface DemoEvent {
   memberId: string;
   createdAt: Date;
   meta: Record<string, string>;
-}
-
-/** Small seeded PRNG (mulberry32): numbers in [0, 1). */
-export function seededRandom(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 /** Saturday or Sunday (of a local YYYY-MM-DD date). */
@@ -215,6 +207,13 @@ type Db = Pick<
   | 'tapCooldown'
 >;
 
+/** What the reset made before the taps, so they agree with it. */
+export interface DemoSample {
+  tx: Prisma.TransactionClient;
+  place: SamplePlace;
+  money: DemoMoney | null;
+}
+
 export interface DemoRebuildResult {
   deleted: { events: number; corrections: number };
   created: { taps: number; activityEvents: number };
@@ -228,13 +227,14 @@ export interface DemoRebuildResult {
  * Wipes a place's history (taps, activity events, all other door events, corrections, tap cooldowns)
  * and writes a fresh `days` of it for the people and activities it already has: visits at a gym, shifts
  * with breaks for people at work (from the first of last month where Staff pay is on, so there are
- * whole pay periods), days at home anywhere else. People, cards, staff, plans and settings are never touched. Does NOT check Tenant.isDemo: callers do that.
- * Run it in a transaction.
+ * whole pay periods), days at home anywhere else. With `sample`, schedules, leave and the place's own holidays are
+ * made again too, and members only come on days their pass was good. Does NOT check Tenant.isDemo: callers do
+ * that. Run it in a transaction.
  */
 export async function rebuildDemoHistory(
   db: Db,
   tenantId: string,
-  opts: { now?: Date; seed?: number; days?: number } = {},
+  opts: { now?: Date; seed?: number; days?: number; sample?: DemoSample } = {},
 ): Promise<DemoRebuildResult> {
   const now = opts.now ?? new Date();
   const days = opts.days ?? DEMO_HISTORY_DAYS;
@@ -259,6 +259,7 @@ export async function rebuildDemoHistory(
   }
 
   await ensureDefaultActivities(db, tenantId);
+  if (opts.sample && !opts.sample.place.isGym) await ensureOfficeActivities(db, tenantId);
   const listed = await db.activity.findMany({
     where: { tenantId, kind: 'CUSTOM', archivedAt: null },
     orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
@@ -274,7 +275,7 @@ export async function rebuildDemoHistory(
   const { features, memberBilling } = resolvePlaceConfig(place?.placeType, place?.featureOverrides);
   const profiles = await db.gymMemberProfile.findMany({
     where: { tenantId, deletedAt: null, status: 'ACTIVE' },
-    orderBy: { createdAt: 'asc' },
+    orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
     select: { userId: true, cardUid: true, primaryBranchId: true, isStaff: true, flexibleHours: true },
   });
   const liveIds = new Set(live.map((b) => b.id));
@@ -298,26 +299,51 @@ export async function rebuildDemoHistory(
     new Date(localDayStart(today).getTime() - (days - 1) * DAY + 12 * 60 * MIN),
   );
   const workFrom = features.staffPay ? demoPayStart(now) : firstDay;
+  // Never missing in a period that is over: it couldn't be locked.
+  const openFrom = features.staffPay ? periodOf(DEFAULT_SETTING, today)!.from : firstDay;
+  const { sample } = opts;
+  const work = sample
+    ? await resetDemoWork(sample.tx, sample.place, workers, { from: workFrom, openFrom, now })
+    : plainWork(workers, workFrom, openFrom, now);
+  const shifts = generateShifts({
+    ...work,
+    flexible: workers.filter((w) => w.flexible),
+    breaks: only(true),
+    activities: sample && !sample.place.isGym ? activities : [],
+    from: workFrom,
+    to: today,
+    now,
+    seed: seed + 1,
+  });
+  const visitFrom = sample?.money ? demoPayStart(now) : firstDay;
   const events = [
     ...(memberBilling === 'PASSES'
-      ? generateVisits({ people, from: firstDay, to: today, now, seed })
+      ? generateVisits({ people: visitors(people, sample), from: visitFrom, to: today, now, seed })
       : generateDemoHistory({ people, activities, now, days, seed })),
-    ...generateShifts({
-      people: workers,
-      breaks: only(true),
-      from: workFrom,
-      to: today,
-      now,
-      seed: seed + 1,
-      // Never in a period that is over: it couldn't be locked.
-      forgetFrom: features.staffPay ? periodOf(DEFAULT_SETTING, today)!.from : firstDay,
-    }),
+    ...shifts.events,
   ];
   if (events.length) {
     await db.event.createMany({
       data: events.map((e) => ({
         ...e,
         meta: e.meta as Prisma.InputJsonObject,
+      })),
+    });
+  }
+  if (shifts.fixed.length) {
+    await db.eventCorrection.createMany({
+      data: shifts.fixed.map((f) => ({
+        tenantId,
+        branchId: f.branchId,
+        memberId: f.memberId,
+        date: f.date,
+        action: 'ADD' as const,
+        kind: 'TAP' as const,
+        newAt: f.at,
+        reason: 'Forgot to tap out',
+        createdById: sample?.place.owner?.id ?? null,
+        // Noticed the next morning, or just now
+        createdAt: new Date(Math.min(now.getTime(), f.at.getTime() + 16 * 60 * MIN)),
       })),
     });
   }
@@ -332,4 +358,37 @@ export async function rebuildDemoHistory(
     from: workers.length ? workFrom : firstDay,
     to: today,
   };
+}
+
+/** Sample members only on days their pass was good. Someone added by hand comes like anyone. */
+function visitors(people: DemoPerson[], sample: DemoSample | undefined): Visitor[] {
+  if (!sample?.money) return people;
+  const known = new Set(sample.place.members.map((m) => m.id));
+  const { passes } = sample.money;
+  return people.map((p) =>
+    known.has(p.memberId)
+      ? {
+          ...p,
+          good: passes
+            .filter((pass) => pass.memberId === p.memberId)
+            .map((pass) => ({
+              from: pass.start,
+              to: pass.stopped ? localDateOf(new Date(pass.stopped.at.getTime() - DAY)) : pass.end,
+            })),
+        }
+      : p,
+  );
+}
+
+/** What people at an office can pick besides their breaks. Left alone once the place has any, also removed ones. */
+async function ensureOfficeActivities(db: Db, tenantId: string) {
+  if (await db.activity.count({ where: { tenantId, kind: 'CUSTOM', forStaff: false } })) return;
+  await db.activity.createMany({
+    data: [
+      { code: 'meeting', name: 'Meeting' },
+      { code: 'client-visit', name: 'Client visit' },
+      { code: 'training', name: 'Training' },
+    ].map((a, i) => ({ ...a, tenantId, kind: 'CUSTOM' as const, sortOrder: i })),
+    skipDuplicates: true,
+  });
 }

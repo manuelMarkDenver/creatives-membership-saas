@@ -8,11 +8,16 @@ import { payPlace } from '../pay/pay-hours';
 import { holdForLocking } from '../pay/pay-lock';
 import { PayService } from '../pay/pay.service';
 import { DemoRebuildResult, rebuildDemoHistory } from './demo-history';
+import { resetDemoMoney } from './demo-money';
 import { lockDemoPeriods, resetDemoPay } from './demo-pay';
+import { ensureDemoPeople } from './demo-people';
 
 export interface DemoResetResult extends DemoRebuildResult {
   /** Pay periods locked again. */
   lockedPeriods: number;
+  /** Passes sold and walk-ins, at a sample gym. */
+  passes: number;
+  walkIns: number;
 }
 
 @Injectable()
@@ -23,9 +28,10 @@ export class DemoService {
   ) {}
 
   /**
-   * Resets a demo place's history and payroll (Reset demo data). Refuses any place not flagged isDemo, so a
-   * real customer's taps and pay records can never be wiped this way. Taps, rates and benefits are all or
-   * nothing; locking the finished pay periods comes after, and running it again puts everything right.
+   * Fills a demo place so that no page is empty, the same way every time (Reset demo data): people and passes,
+   * payments and walk-ins, schedules and leave, taps, and payroll. Refuses any place not flagged isDemo, so
+   * nothing of a real customer can ever be wiped this way. All of it or nothing; only locking the finished pay
+   * periods comes after, and running it again puts everything right.
    */
   async reset(
     tenantId: string,
@@ -49,11 +55,18 @@ export class DemoService {
           select: { isDemo: true },
         });
         if (!still?.isDemo) throw new ForbiddenException('Only demo places can be reset');
+        const place = await ensureDemoPeople(tx, tenantId, now);
+        const money = place?.isGym ? await resetDemoMoney(tx, place, now) : null;
         await resetDemoPay(tx, tenantId, now);
-        return rebuildDemoHistory(tx, tenantId, { ...opts, now });
+        const history = await rebuildDemoHistory(tx, tenantId, {
+          ...opts,
+          now,
+          ...(place && { sample: { tx, place, money } }),
+        });
+        return { ...history, passes: money?.passes.length ?? 0, walkIns: money?.walkIns ?? 0 };
       },
       {
-        timeout: 60_000,
+        timeout: 120_000,
         maxWait: 10_000,
       },
     );

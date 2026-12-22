@@ -9,12 +9,15 @@ export interface DemoResetResult {
   to: string
   /** Pay periods locked again. Missing on an older server. */
   lockedPeriods?: number
+  /** Passes sold and walk-ins, at a sample gym. Missing on an older server. */
+  passes?: number
+  walkIns?: number
 }
 
 /** Demo / sample places (Tenant.isDemo). Super admins only; the server refuses any other place. */
 export const demoApi = {
   reset: async (tenantId: string): Promise<DemoResetResult> => {
-    const res = await apiClient.post(`/admin/demo/${tenantId}/reset`)
+    const res = await apiClient.post(`/admin/demo/${tenantId}/reset`, undefined, { timeout: 180_000 })
     return res.data
   },
 }
