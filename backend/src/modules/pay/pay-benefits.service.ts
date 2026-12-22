@@ -20,6 +20,8 @@ const monthBefore = (month: string) => addDays(`${month}-01`, -1).slice(0, 7);
 export interface PlaceBenefit extends BenefitSetup {
   isOn: boolean;
   forEveryone: boolean;
+  /** An addition that is basic pay for the 13th month at this place. */
+  partOfBasic: boolean;
   /** Who differs from `forEveryone`. */
   people: { memberId: string; on: boolean }[];
 }
@@ -132,6 +134,7 @@ export class PayBenefitsService {
       rules,
       isOn: b.isOn,
       forEveryone: b.forEveryone,
+      partOfBasic: b.direction === 'ADD' && b.partOfBasic,
       people: b.people.map(({ memberId, on }) => ({ memberId, on })),
     });
     const official = await Promise.all(
@@ -149,6 +152,7 @@ export class PayBenefitsService {
           rules,
           isOn: false,
           forEveryone: true,
+          partOfBasic: false,
           people: [],
         };
       }),
@@ -234,7 +238,7 @@ export class PayBenefitsService {
         name: dto.name,
         takes: dto.takes,
         forEveryone: dto.forEveryone,
-        ...(benefit.direction === 'ADD' && { countsAsPay: dto.countsAsPay }),
+        ...(benefit.direction === 'ADD' && { countsAsPay: dto.countsAsPay, partOfBasic: dto.partOfBasic }),
       },
     });
     return this.list(tenantId);

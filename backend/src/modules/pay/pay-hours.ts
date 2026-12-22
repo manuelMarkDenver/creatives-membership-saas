@@ -78,18 +78,8 @@ export async function payPlace(db: Db, tenantId: string) {
   };
 }
 
-export async function readHours(
-  db: Db,
-  tenantId: string,
-  period: Period,
-  memberId?: string,
-): Promise<PayHours> {
-  const { isPaid } = await payPlace(db, tenantId);
-  // It only reads, so a transaction does as well.
-  const report = await new HoursService(db as PrismaService).getHours(
-    { id: '', role: Role.OWNER, tenantId },
-    { ...period, memberId },
-  );
+/** Everyone with a profile here, removed ones too. Without nicknames: those come with the hours. */
+async function readProfiles(db: Db, tenantId: string, memberId?: string): Promise<{ person: PayPerson; isStaff: boolean }[]> {
   const profiles = await db.gymMemberProfile.findMany({
     where: { tenantId, ...(memberId && { userId: memberId }) },
     select: {
@@ -103,35 +93,57 @@ export async function readHours(
       user: { select: { firstName: true, lastName: true } },
     },
   });
-  const nicknames = new Map(report.people.map((p) => [p.id, p.nickname]));
-  const known = new Map<string, PayPerson>(
-    profiles.map((p) => [
-      p.userId,
-      {
-        memberId: p.userId,
-        name: `${p.user.firstName ?? ''} ${p.user.lastName ?? ''}`.trim() || 'Unknown',
-        nickname: nicknames.get(p.userId) ?? null,
-        employeeCode: p.externalMemberId,
-        startsOn: p.joinedDate ? localDateOf(p.joinedDate) : null,
-        endsOn: p.endedOn ?? (p.deletedAt ? localDateOf(p.deletedAt) : null),
-        isRemoved: !p.endedOn && !!p.deletedAt,
-        flexible: p.flexibleHours,
-      },
-    ]),
+  return profiles.map((p) => ({
+    isStaff: p.isStaff,
+    person: {
+      memberId: p.userId,
+      name: `${p.user.firstName ?? ''} ${p.user.lastName ?? ''}`.trim() || 'Unknown',
+      nickname: null,
+      employeeCode: p.externalMemberId,
+      startsOn: p.joinedDate ? localDateOf(p.joinedDate) : null,
+      endsOn: p.endedOn ?? (p.deletedAt ? localDateOf(p.deletedAt) : null),
+      isRemoved: !p.endedOn && !!p.deletedAt,
+      flexible: p.flexibleHours,
+    },
+  }));
+}
+
+/** On any day of a period. A last day before the first one is a mistake: they are on no day then. */
+const employedIn = (person: PayPerson, period: Period) => {
+  const { startsOn, endsOn } = person;
+  return (
+    (!startsOn || startsOn <= period.to) &&
+    (!endsOn || endsOn >= period.from) &&
+    (!startsOn || !endsOn || employedOn(person, startsOn))
   );
+};
+
+/** Who is or was paid here on any day of a period, without reading any hours. */
+export async function readPeople(db: Db, tenantId: string, period: Period): Promise<PayPerson[]> {
+  const { isPaid } = await payPlace(db, tenantId);
+  return (await readProfiles(db, tenantId)).filter((p) => isPaid(p) && employedIn(p.person, period)).map((p) => p.person);
+}
+
+export async function readHours(
+  db: Db,
+  tenantId: string,
+  period: Period,
+  memberId?: string,
+): Promise<PayHours> {
+  const { isPaid } = await payPlace(db, tenantId);
+  // It only reads, so a transaction does as well.
+  const report = await new HoursService(db as PrismaService).getHours(
+    { id: '', role: Role.OWNER, tenantId },
+    { ...period, memberId },
+  );
+  const nicknames = new Map(report.people.map((p) => [p.id, p.nickname]));
+  const profiles = (await readProfiles(db, tenantId, memberId)).map(({ person, isStaff }) => ({
+    person: { ...person, nickname: nicknames.get(person.memberId) ?? null },
+    isStaff,
+  }));
+  const known = new Map<string, PayPerson>(profiles.map(({ person }) => [person.memberId, person]));
   const people = new Map<string, PayPerson>();
-  for (const p of profiles) {
-    const person = known.get(p.userId)!;
-    const { startsOn, endsOn } = person;
-    if (
-      isPaid(p) &&
-      (!startsOn || startsOn <= period.to) &&
-      (!endsOn || endsOn >= period.from) &&
-      // A last day before the first one is a mistake: they are on no day then
-      (!startsOn || !endsOn || employedOn(person, startsOn))
-    )
-      people.set(p.userId, person);
-  }
+  for (const p of profiles) if (isPaid(p) && employedIn(p.person, period)) people.set(p.person.memberId, p.person);
   const days: PayDay[] = [];
   for (const r of report.rows) {
     if (r.tapCount === 0) continue; // all its taps were cancelled

@@ -46,9 +46,9 @@ const ratesText = (rates: Rate[]) =>
     .join('; ');
 
 /** Not known stays empty: a 0 would look like an amount. */
-const amount = (centavos: number | null | undefined): Cell =>
+export const amount = (centavos: number | null | undefined): Cell =>
   centavos === null || centavos === undefined ? '' : { centavos };
-const date = (value: string | null): Cell => (value ? { date: value } : '');
+export const date = (value: string | null): Cell => (value ? { date: value } : '');
 
 /** Every benefit anyone in the period has, in the order they are on the payslip. */
 function benefitsIn(view: PeriodView): (PayItem & { hasEmployer: boolean })[] {

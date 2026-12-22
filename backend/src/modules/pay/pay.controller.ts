@@ -14,8 +14,10 @@ import {
 import type { User } from '@prisma/client';
 import { GetUser } from '../../core/auth/decorators/get-user.decorator';
 import { placeOf } from '../../core/guard/tenant-scope';
-import { daysCsv, peopleCsv, premiumsCsv } from './pay-csv';
-import { periodXlsx } from './pay-xlsx';
+import { daysCsv, peopleCsv, premiumsCsv, toCsv } from './pay-csv';
+import { basicPayTable, PREPARED_YEAR, thirteenthTable } from './pay-thirteenth-tables';
+import { PayThirteenthService } from './pay-thirteenth.service';
+import { periodXlsx, toXlsx } from './pay-xlsx';
 import {
   AcceptDto,
   AmountDto,
@@ -27,13 +29,18 @@ import {
   LastOfMonthDto,
   LockDto,
   OfficialSwitchDto,
+  OnOffDto,
   OvertimeTickDto,
   PeriodDto,
   PremiumSettingsDto,
   RateDto,
   ReopenDto,
   SettingsDto,
+  ThirteenthFileDto,
+  ThirteenthLockDto,
   VersionDto,
+  YearAmountDto,
+  YearDto,
 } from './pay.dto';
 import { PayBenefitsService } from './pay-benefits.service';
 import { PayAccess, PlaceOnly } from './pay.guard';
@@ -50,6 +57,7 @@ export class PayController {
   constructor(
     private pay: PayService,
     private benefits: PayBenefitsService,
+    private thirteenth: PayThirteenthService,
   ) {}
 
   @Get()
@@ -156,6 +164,82 @@ export class PayController {
   @Put('overtime')
   tickOvertime(@Body() body: OvertimeTickDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
     return this.pay.tickOvertime(user.id, placeOf(user, picked), body);
+  }
+
+  // ── 13th month. A super admin only looks ──
+
+  @Get('thirteenth')
+  thirteenthView(@Query() query: YearDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.thirteenth.view(placeOf(user, picked), query.year);
+  }
+
+  @Put('thirteenth/switch')
+  @PlaceOnly()
+  switchThirteenth(@Body() body: OnOffDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.thirteenth.switch(placeOf(user, picked), body.isOn);
+  }
+
+  /** Basic pay from before their first pay period here. */
+  @Put('thirteenth/earlier')
+  @PlaceOnly()
+  saveEarlierBasic(@Body() body: YearAmountDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.thirteenth.saveEarlier(user.id, placeOf(user, picked), body);
+  }
+
+  @Put('thirteenth/amounts')
+  @PlaceOnly()
+  saveThirteenth(@Body() body: YearAmountDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.thirteenth.saveAmount(user.id, placeOf(user, picked), body);
+  }
+
+  @Post('thirteenth/lock')
+  @PlaceOnly()
+  lockThirteenth(@Body() body: ThirteenthLockDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.thirteenth.lock(user.id, placeOf(user, picked), body);
+  }
+
+  @Get('thirteenth/payments/:id')
+  thirteenthPayment(@Param('id') id: string, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    return this.thirteenth.payment(placeOf(user, picked), id);
+  }
+
+  @Post('thirteenth/payments/:id/reopen')
+  @PlaceOnly()
+  reopenThirteenth(
+    @Param('id') id: string,
+    @Body() body: ReopenDto,
+    @GetUser() user: User,
+    @Headers('x-tenant-id') picked?: string,
+  ) {
+    return this.thirteenth.reopen(user.id, placeOf(user, picked), id, body.reason);
+  }
+
+  @Get('thirteenth/csv')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  async thirteenthCsv(@Query() query: ThirteenthFileDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    const { tables, lines } = await this.thirteenthFile(placeOf(user, picked), query);
+    return toCsv(tables[0], lines);
+  }
+
+  @Get('thirteenth/xlsx')
+  async thirteenthXlsx(@Query() query: ThirteenthFileDto, @GetUser() user: User, @Headers('x-tenant-id') picked?: string) {
+    const { tables, lines } = await this.thirteenthFile(placeOf(user, picked), query);
+    return new StreamableFile(toXlsx(tables, lines), {
+      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+    });
+  }
+
+  private async thirteenthFile(tenantId: string, { year, paymentId }: ThirteenthFileDto) {
+    if (!paymentId) {
+      const { people, notIncluded } = await this.thirteenth.view(tenantId, year);
+      return { tables: [thirteenthTable(people, year, null), basicPayTable(people)], lines: [PREPARED_YEAR, notIncluded] };
+    }
+    const payment = await this.thirteenth.payment(tenantId, paymentId);
+    const status = `${payment.status === 'APPROVED' ? 'Locked' : 'Reopened'}, payment ${payment.number}`;
+    return {
+      tables: [thirteenthTable(payment.lines, payment.year, { paidOn: payment.paidOn, status }), basicPayTable(payment.lines)],
+      lines: [PREPARED_YEAR, payment.notIncluded],
+    };
   }
 
   // ── Benefits and deductions ──

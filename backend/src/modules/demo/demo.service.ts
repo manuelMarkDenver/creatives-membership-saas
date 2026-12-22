@@ -8,6 +8,7 @@ import { payPlace } from '../pay/pay-hours';
 import { holdForLocking } from '../pay/pay-lock';
 import { PayPremiumsService } from '../pay/pay-premiums.service';
 import { PayService } from '../pay/pay.service';
+import { PayThirteenthService } from '../pay/pay-thirteenth.service';
 import { countingLists } from '../work-days/holidays';
 import { DemoRebuildResult, rebuildDemoHistory } from './demo-history';
 import { resetDemoMoney } from './demo-money';
@@ -30,13 +31,14 @@ export class DemoService {
     private prisma: PrismaService,
     readonly pay: PayService,
     readonly premiums: PayPremiumsService,
+    readonly thirteenth: PayThirteenthService,
   ) {}
 
   /**
    * Fills a demo place so that no page is empty, the same way every time (Reset demo data): people and passes,
    * payments and walk-ins, schedules and leave, taps, and payroll. Refuses any place not flagged isDemo, so
    * nothing of a real customer can ever be wiped this way. All of it or nothing; only the ticks, typed
-   * amounts and locks of a payday come after, and running it again puts everything right.
+   * amounts and locks of a payday, and a 13th month payment, come after, and running it again puts everything right.
    */
   async reset(
     tenantId: string,

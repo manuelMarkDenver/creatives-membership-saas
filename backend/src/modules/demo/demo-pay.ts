@@ -3,7 +3,8 @@ import { localDateOf } from '../access/hours-report';
 import type { PremiumItem } from '../pay/pay-premiums';
 import type { PayPremiumsService } from '../pay/pay-premiums.service';
 import type { PayService } from '../pay/pay.service';
-import { addDays, DEFAULT_SETTING, Period, periodOf, recentPeriods } from '../pay/pay-periods';
+import type { PayThirteenthService } from '../pay/pay-thirteenth.service';
+import { addDays, dayNumber, DEFAULT_SETTING, Period, periodOf, recentPeriods } from '../pay/pay-periods';
 import type { SamplePlace } from './demo-people';
 
 /**
@@ -52,19 +53,25 @@ export async function resetDemoPay(tx: Tx, tenantId: string, now: Date, place: S
   await tx.payAcceptedDay.deleteMany({ where: { tenantId } });
   await tx.payAmount.deleteMany({ where: { tenantId } });
   await tx.payOvertimeTick.deleteMany({ where: { tenantId } });
+  await tx.payThirteenthLine.deleteMany({ where: { payment: { tenantId } } });
+  await tx.payThirteenthPayment.deleteMany({ where: { tenantId } });
+  await tx.payThirteenthAmount.deleteMany({ where: { tenantId } });
+  await tx.payThirteenthEarlier.deleteMany({ where: { tenantId } });
 
   const profiles = await tx.gymMemberProfile.findMany({
     where: { tenantId, deletedAt: null },
-    select: { userId: true, profileMetadata: true },
+    select: { userId: true, profileMetadata: true, joinedDate: true },
+    orderBy: { userId: 'asc' },
   });
   const paid = profiles.flatMap((p) => {
     const pay = demoPayOf(p.profileMetadata);
-    return pay ? [{ memberId: p.userId, ...pay }] : [];
+    return pay ? [{ memberId: p.userId, startsOn: p.joinedDate ? localDateOf(p.joinedDate) : null, ...pay }] : [];
   });
   if (!paid.length) return;
 
   await tx.payPeriodChoice.deleteMany({ where: { tenantId } });
   await tx.paySettings.deleteMany({ where: { tenantId } });
+  await tx.paySettings.create({ data: { tenantId, thirteenthMonth: true } });
   await tx.payRate.deleteMany({ where: { tenantId } });
   await tx.payBenefit.deleteMany({ where: { tenantId } });
   await tx.payPremiumSettings.deleteMany({ where: { tenantId } });
@@ -117,6 +124,44 @@ export async function resetDemoPay(tx: Tx, tenantId: string, now: Date, place: S
       ...advances.flatMap((p) => typed([...ended, current], p.memberId, advance.id, p.cashAdvanceCentavos!, 0)),
     ],
   });
+  await typeEarlierBasic(tx, tenantId, from, paid, daysPerYear(!!place?.isGym), { id: place?.owner?.id ?? 'demo', name: place?.owner?.name ?? 'Sample' });
+}
+
+/**
+ * 13th month: what they earned in the year before the first period here, typed for all but one, so that is to be
+ * seen too. As if they had worked every working day.
+ */
+async function typeEarlierBasic(
+  tx: Tx,
+  tenantId: string,
+  before: string,
+  paid: { memberId: string; startsOn: string | null; unit: PayUnit; centavos: number }[],
+  perYear: number,
+  by: { id: string; name: string },
+): Promise<void> {
+  const first = `${before.slice(0, 4)}-01-01`;
+  const earlier = paid.flatMap(({ memberId, startsOn, unit, centavos }) => {
+    const from = startsOn && startsOn > first ? startsOn : first;
+    if (from >= before) return [];
+    const year = unit === 'MONTH' ? centavos * 12 : centavos * (unit === 'HOUR' ? 8 : 1) * perYear;
+    const share = (dayNumber(before) - dayNumber(from)) / 365;
+    return [{ memberId, centavos: Math.round((year * share) / 100) * 100 }];
+  });
+  await tx.payThirteenthEarlier.createMany({
+    data: earlier.slice(0, Math.max(earlier.length - 1, 1)).map((e) => ({
+      ...e, tenantId, year: Number(before.slice(0, 4)), before, typedById: by.id, typedByName: by.name,
+    })),
+  });
+}
+
+/** Half of it, paid on the last payday that is over. The rest is still to pay. */
+async function payHalfThirteenth(thirteenth: PayThirteenthService, userId: string, tenantId: string, paidOn: string): Promise<void> {
+  const year = Number(paidOn.slice(0, 4));
+  for (const p of (await thirteenth.view(tenantId, year)).people)
+    if (p.now.calculatedCentavos)
+      await thirteenth.saveAmount(userId, tenantId, { year, memberId: p.memberId, centavos: Math.round(p.now.calculatedCentavos / 200) * 100 });
+  const view = await thirteenth.view(tenantId, year);
+  if (view.totals.nowCentavos > 0) await thirteenth.lock(userId, tenantId, { year, paidOn, fingerprint: view.fingerprint });
 }
 
 /** Shorter than this is somebody packing up, not overtime anyone would tick. */
@@ -129,7 +174,7 @@ const WORTH_TICKING = 60;
  */
 export async function finishDemoPay(
   prisma: Pick<Tx, 'gymMemberProfile' | 'user'>,
-  { pay, premiums }: { pay: PayService; premiums: PayPremiumsService },
+  { pay, premiums, thirteenth }: { pay: PayService; premiums: PayPremiumsService; thirteenth: PayThirteenthService },
   tenantId: string,
   now: Date,
 ): Promise<number> {
@@ -173,6 +218,7 @@ export async function finishDemoPay(
     const { fingerprint } = await pay.period(tenantId, period);
     await pay.lock(id, tenantId, period, { fingerprint });
   }
+  if (ended.length) await payHalfThirteenth(thirteenth, id, tenantId, ended.at(-1)!.to);
   return ended.length;
 }
 

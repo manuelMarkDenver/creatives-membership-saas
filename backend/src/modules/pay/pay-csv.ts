@@ -24,11 +24,11 @@ export function csvCell(cell: Cell): string {
 }
 
 /** The mark in front tells Excel it is UTF-8 (names with ñ). */
-function toCsv(table: Table, view: PeriodView): string {
-  const rows = [table.head, ...table.rows, [], ...footer(view).map((line) => [line])];
+export function toCsv(table: Table, lines: string[]): string {
+  const rows = [table.head, ...table.rows, [], ...lines.map((line) => [line])];
   return `\uFEFF${rows.map((r) => r.map(csvCell).join(',')).join('\r\n')}\r\n`;
 }
 
-export const peopleCsv = (view: PeriodView) => toCsv(peopleTable(view), view);
-export const premiumsCsv = (view: PeriodView) => toCsv(premiumsTable(view), view);
-export const daysCsv = (view: PeriodView) => toCsv(daysTable(view), view);
+export const peopleCsv = (view: PeriodView) => toCsv(peopleTable(view), footer(view));
+export const premiumsCsv = (view: PeriodView) => toCsv(premiumsTable(view), footer(view));
+export const daysCsv = (view: PeriodView) => toCsv(daysTable(view), footer(view));

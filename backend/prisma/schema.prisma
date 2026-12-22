@@ -76,6 +76,9 @@ model Tenant {
   payRates                        PayRate[]
   payAcceptedDays                 PayAcceptedDay[]
   payRecords                      PayRecord[]
+  payThirteenthEarlier            PayThirteenthEarlier[]
+  payThirteenthAmounts            PayThirteenthAmount[]
+  payThirteenthPayments           PayThirteenthPayment[]
   payBenefits                     PayBenefit[]
   payAmounts                      PayAmount[]
   payPeriodChoices                PayPeriodChoice[]
@@ -1309,12 +1312,14 @@ enum PayRecordStatus {
 
 /// How a place cuts its days into pay periods. No row = twice a month.
 model PaySettings {
-  tenantId  String      @id
-  schedule  PaySchedule @default(TWICE_A_MONTH)
+  tenantId        String      @id
+  schedule        PaySchedule @default(TWICE_A_MONTH)
   /// WEEKLY and TWO_WEEKS: a day (YYYY-MM-DD) a period starts on.
-  firstDay  String?
-  updatedAt DateTime    @updatedAt
-  tenant    Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  firstDay        String?
+  /// The place uses the 13th month page (src/modules/pay/pay-thirteenth.service.ts).
+  thirteenthMonth Boolean     @default(false)
+  updatedAt       DateTime    @updatedAt
+  tenant          Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
 }
 
 /// What overtime, night work, holidays, leave, late and absent do to pay (src/modules/pay/premiums.ts). No row,
@@ -1445,6 +1450,78 @@ model PayRecordLine {
   @@index([memberId])
 }
 
+/// 13th month: basic pay someone earned in a year before their first pay period here. Typed.
+model PayThirteenthEarlier {
+  tenantId    String
+  year        Int
+  memberId    String
+  centavos    Int
+  /// The day it was typed for, YYYY-MM-DD: everything before it. When their first period changes it is asked again.
+  before      String
+  typedById   String
+  typedByName String
+  typedAt     DateTime @default(now())
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, year, memberId])
+}
+
+/// 13th month: an amount typed for the payment that is being prepared. Replaces the calculated one.
+model PayThirteenthAmount {
+  tenantId    String
+  year        Int
+  memberId    String
+  centavos    Int
+  typedById   String
+  typedByName String
+  typedAt     DateTime @default(now())
+  tenant      Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@id([tenantId, year, memberId])
+}
+
+/// A locked payment of the 13th month, whole or in part. Never changed; reopening marks it, and it no longer
+/// counts as paid. A place that has any can't be deleted for good.
+model PayThirteenthPayment {
+  id             String              @id @default(uuid())
+  tenantId       String
+  /// The year it is for.
+  year           Int
+  /// Counts up within a year, reopened ones included.
+  number         Int
+  /// Manila day, YYYY-MM-DD.
+  paidOn         String
+  status         PayRecordStatus     @default(APPROVED)
+  lockedAt       DateTime            @default(now())
+  lockedById     String
+  lockedByName   String
+  reopenedAt     DateTime?
+  reopenedById   String?
+  reopenedByName String?
+  reopenReason   String?
+  /// Place name and the sentences under it (PaymentDetail in pay-thirteenth.ts).
+  detail         Json
+  tenant         Tenant              @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  lines          PayThirteenthLine[]
+
+  @@unique([tenantId, year, number])
+}
+
+model PayThirteenthLine {
+  id           String               @id @default(uuid())
+  paymentId    String
+  memberId     String
+  name         String
+  employeeCode String?
+  centavos     Int
+  /// What it was worked out from (LineDetail in pay-thirteenth.ts).
+  detail       Json
+  payment      PayThirteenthPayment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@unique([paymentId, memberId])
+  @@index([memberId])
+}
+
 // ── Official rates of SSS, PhilHealth and Pag-IBIG (src/modules/official-rates): one list for all places.
 
 enum OfficialBenefit {
@@ -1540,6 +1617,8 @@ model PayBenefit {
   forEveryone Boolean            @default(true)
   /// An addition that counts as pay for the benefits that go by what someone earned.
   countsAsPay Boolean            @default(true)
+  /// An addition this place counts as basic pay for the 13th month. The law leaves additions out.
+  partOfBasic Boolean            @default(false)
   /// The official three are always on the list, switched off until the place turns them on.
   isOn        Boolean            @default(true)
   /// Taken off the list (a place's own only). Locked periods keep their own copy.

@@ -50,11 +50,11 @@ const MAIN = 'http://schemas.openxmlformats.org/spreadsheetml/2006/main';
 const DOC = 'http://schemas.openxmlformats.org/officeDocument/2006';
 const PACKAGE = 'http://schemas.openxmlformats.org/package/2006';
 
-function sheetXml(table: Table, view: PeriodView): string {
+function sheetXml(table: Table, lines: string[]): string {
   const rows = [
     rowXml(table.head, 1, STYLE.head),
     ...table.rows.map((r, i) => rowXml(r, i + 2)),
-    ...footer(view).map((line, i) => rowXml([line], table.rows.length + 3 + i)),
+    ...lines.map((line, i) => rowXml([line], table.rows.length + 3 + i)),
   ];
   const widths = table.head.map((h, i) => {
     const longest = Math.max(
@@ -68,13 +68,16 @@ function sheetXml(table: Table, view: PeriodView): string {
 
 const STYLES = `${XML}<styleSheet xmlns="${MAIN}"><numFmts count="1"><numFmt numFmtId="164" formatCode="yyyy\\-mm\\-dd"/></numFmts><fonts count="2"><font><sz val="11"/><name val="Calibri"/></font><font><b/><sz val="11"/><name val="Calibri"/></font></fonts><fills count="2"><fill><patternFill patternType="none"/></fill><fill><patternFill patternType="gray125"/></fill></fills><borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders><cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs><cellXfs count="5"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/><xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/><xf numFmtId="4" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="2" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/><xf numFmtId="164" fontId="0" fillId="0" borderId="0" xfId="0" applyNumberFormat="1"/></cellXfs><cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles></styleSheet>`;
 
-export function periodXlsx(view: PeriodView): Buffer {
-  const tables = [
+export const periodXlsx = (view: PeriodView): Buffer =>
+  toXlsx([
     peopleTable(view),
     daysTable(view),
     ...(hasPremiums(view) ? [premiumsTable(view)] : []),
     ...(view.people.some((p) => p.items.length) ? [amountsTable(view)] : []),
-  ];
+  ], footer(view));
+
+/** A sheet per table, each with the same lines under it. */
+export function toXlsx(tables: Table[], lines: string[]): Buffer {
   const each = (part: (n: number, t: Table) => string) => tables.map((t, i) => part(i + 1, t)).join('');
   return zip([
     ['[Content_Types].xml', `${XML}<Types xmlns="${PACKAGE}/content-types"><Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/><Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>${each((n) => `<Override PartName="/xl/worksheets/sheet${n}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`)}</Types>`],
@@ -83,7 +86,7 @@ export function periodXlsx(view: PeriodView): Buffer {
     ['xl/workbook.xml', `${XML}<workbook xmlns="${MAIN}" xmlns:r="${DOC}/relationships"><sheets>${each((n, t) => `<sheet name="${escaped(t.name.slice(0, 31))}" sheetId="${n}" r:id="rId${n}"/>`)}</sheets></workbook>`],
     ['xl/_rels/workbook.xml.rels', `${XML}<Relationships xmlns="${PACKAGE}/relationships">${each((n) => `<Relationship Id="rId${n}" Type="${DOC}/relationships/worksheet" Target="worksheets/sheet${n}.xml"/>`)}<Relationship Id="rId${tables.length + 1}" Type="${DOC}/relationships/styles" Target="styles.xml"/></Relationships>`],
     ['xl/styles.xml', STYLES],
-    ...tables.map((t, i): [string, string] => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(t, view)]),
+    ...tables.map((t, i): [string, string] => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(t, lines)]),
   ]);
 }
 

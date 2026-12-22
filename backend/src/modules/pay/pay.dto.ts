@@ -13,6 +13,7 @@ import {
   MaxLength,
   Min,
   Validate,
+  ValidateIf,
   ValidateNested,
   ValidatorConstraint,
   ValidatorConstraintInterface,
@@ -127,6 +128,10 @@ class BenefitSettingsDto {
 }
 
 export class BenefitChangeDto extends BenefitSettingsDto {
+  @IsOptional()
+  @IsBoolean()
+  partOfBasic?: boolean;
+
   @IsOptional()
   @Transform(trim)
   @IsString(NAME)
@@ -272,4 +277,51 @@ export class OvertimeTickDto {
 export class LastOfMonthDto extends PeriodDto {
   @IsBoolean()
   isLastOfMonth!: boolean;
+}
+
+const YEAR = { message: 'Pick a year' };
+const YEAR_AMOUNT = { message: 'Type an amount from ₱0 to ₱20,000,000' };
+
+export class YearDto {
+  @Type(() => Number)
+  @IsInt(YEAR)
+  @Min(2020, YEAR)
+  @Max(2100, YEAR)
+  year!: number;
+}
+
+export class OnOffDto {
+  @IsBoolean()
+  isOn!: boolean;
+}
+
+/** Null = take back what was typed. */
+export class YearAmountDto extends YearDto {
+  @IsString()
+  @MaxLength(80)
+  memberId!: string;
+
+  @ValidateIf((o: YearAmountDto) => o.centavos !== null)
+  @IsInt(YEAR_AMOUNT)
+  @Min(0, YEAR_AMOUNT)
+  @Max(20 * HIGHEST_AMOUNT, YEAR_AMOUNT)
+  centavos!: number | null;
+}
+
+export class ThirteenthLockDto extends YearDto {
+  @Validate(IsDay)
+  paidOn!: string;
+
+  /** ThirteenthView.fingerprint: what was on the page is what gets locked. */
+  @IsString()
+  @MaxLength(80)
+  fingerprint!: string;
+}
+
+export class ThirteenthFileDto extends YearDto {
+  /** One locked payment instead of the year as it is now. */
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  paymentId?: string;
 }

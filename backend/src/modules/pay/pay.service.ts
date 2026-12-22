@@ -60,7 +60,7 @@ export const NOT_INCLUDED =
   'Not included: tax, overtime, night and holiday pay, 13th month.';
 
 /** Kept with a locked period. */
-interface RecordDetail {
+export interface RecordDetail {
   placeName: string;
   month: string;
   isLastOfMonth: boolean;
@@ -152,6 +152,18 @@ const viewOfRecord = (r: StoredRecord): RecordView => ({
   reopenReason: r.reopenReason,
 });
 
+/**
+ * Periods with a record, one each, by its last version. A reopened one stays until it is locked again
+ * or a locked period with other dates has taken its days. `records`: newest first, then the last version first.
+ */
+export function takenRecords<T extends Period & { status: PayRecordStatus }>(records: T[]): T[] {
+  const locked = records.filter((r) => r.status === 'APPROVED');
+  const reopened: T[] = [];
+  for (const r of records)
+    if (r.status === 'REOPENED' && ![...locked, ...reopened].some((other) => overlaps(other, r))) reopened.push(r);
+  return [...locked, ...reopened];
+}
+
 const totalsOf = (people: PayLine[]): PeriodView['totals'] => ({
   daysWorked: people.reduce((n, p) => n + p.daysWorked, 0),
   paidSeconds: people.reduce((n, p) => n + p.paidSeconds, 0),
@@ -214,9 +226,10 @@ export class PayService {
 
   async overview(tenantId: string) {
     await this.assertOn(tenantId);
-    const [setting, records] = await Promise.all([
+    const [setting, records, uses] = await Promise.all([
       this.setting(tenantId),
       this.records(tenantId),
+      this.prisma.paySettings.findUnique({ where: { tenantId }, select: { thirteenthMonth: true } }),
     ]);
     const today = todayInManila();
     const taken = this.taken(records);
@@ -234,6 +247,8 @@ export class PayService {
       suggested: this.suggested(setting, periods, today),
       maxDays: HOURS_MAX_RANGE_DAYS,
       price: PRICE,
+      /** Switched on in the settings. */
+      thirteenthMonth: uses?.thirteenthMonth ?? false,
     };
   }
 
@@ -258,7 +273,7 @@ export class PayService {
     return pick(ended && ended.status !== 'APPROVED' ? ended : (now ?? ended ?? periods[0]));
   }
 
-  private async setting(tenantId: string): Promise<PeriodSetting> {
+  async setting(tenantId: string): Promise<PeriodSetting> {
     const row = await this.prisma.paySettings.findUnique({
       where: { tenantId },
       select: { schedule: true, firstDay: true },
@@ -291,24 +306,8 @@ export class PayService {
     });
   }
 
-  /**
-   * Periods with a record, one each, by its last version. A reopened one stays until it is locked again
-   * or a locked period with other dates has taken its days.
-   */
   private taken(records: StoredRecord[]): PeriodItem[] {
-    const locked = records.filter((r) => r.status === 'APPROVED');
-    const reopened: StoredRecord[] = [];
-    for (const r of records)
-      if (
-        r.status === 'REOPENED' &&
-        ![...locked, ...reopened].some((other) => overlaps(other, r))
-      )
-        reopened.push(r);
-    return [...locked, ...reopened].map(({ from, to, status }) => ({
-      from,
-      to,
-      status,
-    }));
+    return takenRecords(records).map(({ from, to, status }) => ({ from, to, status }));
   }
 
   // ── One period ──
@@ -1017,7 +1016,7 @@ export class PayService {
       );
   }
 
-  private async nameOf(userId: string): Promise<string> {
+  async nameOf(userId: string): Promise<string> {
     const user = await this.prisma.user.findUnique({
       where: { id: userId },
       select: { firstName: true, lastName: true },

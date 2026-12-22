@@ -4,7 +4,7 @@ import { DemoService as RealDemoService } from './demo.service';
 /** Places here have no Staff pay, so nothing may be locked. */
 class DemoService extends RealDemoService {
   constructor(prisma: any) {
-    super(prisma, { lock: () => { throw new Error('locked'); } } as any, {} as any);
+    super(prisma, { lock: () => { throw new Error('locked'); } } as any, {} as any, {} as any);
   }
 }
 
@@ -53,6 +53,10 @@ function fakePrisma(tenants: { id: string; isDemo: boolean; placeType?: string }
     payAcceptedDay: { deleteMany: write('payAcceptedDay.deleteMany') },
     payAmount: { deleteMany: write('payAmount.deleteMany') },
     payOvertimeTick: { deleteMany: write('payOvertimeTick.deleteMany') },
+    payThirteenthLine: { deleteMany: write('payThirteenthLine.deleteMany') },
+    payThirteenthPayment: { deleteMany: write('payThirteenthPayment.deleteMany') },
+    payThirteenthAmount: { deleteMany: write('payThirteenthAmount.deleteMany') },
+    payThirteenthEarlier: { deleteMany: write('payThirteenthEarlier.deleteMany') },
     holidayList: { findMany: jest.fn(async () => []) },
     gymMemberProfile: {
       findMany: jest.fn(async () => [
@@ -117,6 +121,10 @@ describe('DemoService.reset', () => {
       'payAcceptedDay.deleteMany',
       'payAmount.deleteMany',
       'payOvertimeTick.deleteMany',
+      'payThirteenthLine.deleteMany',
+      'payThirteenthPayment.deleteMany',
+      'payThirteenthAmount.deleteMany',
+      'payThirteenthEarlier.deleteMany',
       'eventCorrection.deleteMany',
       'event.deleteMany',
       'tapCooldown.deleteMany',
