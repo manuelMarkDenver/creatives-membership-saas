@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { authManager, AuthUser } from '@/lib/auth/auth-utils'
 
+/** How long to wait before asking again when the server gave no answer. */
+const ASK_AGAIN_MS = 10_000
+
 interface AuthValidationState {
   user: AuthUser | null
   isAuthenticated: boolean
@@ -47,8 +50,17 @@ export function useAuthValidation() {
         }
 
         // Comprehensive validation - will auto-logout on invalid tenant
-        const validationResult = await authManager.validateUserAccess()
-        
+        let validationResult = await authManager.validateUserAccess()
+
+        // No answer (the page is being left, no network): stay signed in, and keep asking until there is one
+        while (validationResult.unknown) {
+          if (!mounted) return
+          setState({ user, isAuthenticated: true, isValidating: false, hasValidTenant: true, error: null })
+          await new Promise((done) => setTimeout(done, ASK_AGAIN_MS))
+          if (!mounted) return
+          validationResult = await authManager.validateUserAccess()
+        }
+
         if (!validationResult.isValid) {
           console.warn(`Access validation failed: ${validationResult.reason}`)
           

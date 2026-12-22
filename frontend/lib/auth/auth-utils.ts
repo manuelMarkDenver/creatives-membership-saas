@@ -53,6 +53,20 @@ export interface AuthUser {
   } | null
 }
 
+/**
+ * Whether the server still accepts the sign-in. `unknown`: it gave no answer about it (the page was left
+ * before it came, no network, a server fault), which is no reason to sign anyone out.
+ */
+export interface AccessCheck {
+  isValid: boolean
+  unknown?: boolean
+  reason?: string
+}
+
+const noAnswer = (reason: string): AccessCheck => ({ isValid: false, unknown: true, reason })
+/** Too many requests, or the server is in trouble: says nothing about the sign-in. */
+const isServerTrouble = (status: number) => status === 429 || status >= 500
+
 export class AuthManager {
   private static instance: AuthManager
   
@@ -230,7 +244,7 @@ export class AuthManager {
   /**
    * Validate if user's authentication and tenant access are still valid
    */
-  async validateUserAccess(): Promise<{ isValid: boolean; reason?: string }> {
+  async validateUserAccess(): Promise<AccessCheck> {
     const user = this.getCurrentUser()
     const token = this.getAuthToken()
     
@@ -256,7 +270,7 @@ export class AuthManager {
   /**
    * Validate just the authentication token
    */
-  private async validateTokenOnly(token: string): Promise<{ isValid: boolean; reason?: string }> {
+  private async validateTokenOnly(token: string): Promise<AccessCheck> {
     try {
       const response = await fetch(`${API_URL}/auth/me`, {
         headers: {
@@ -269,18 +283,20 @@ export class AuthManager {
         return { isValid: true }
       } else if (response.status === 401) {
         return { isValid: false, reason: 'Token expired or invalid' }
+      } else if (isServerTrouble(response.status)) {
+        return noAnswer(`Auth validation got ${response.status}`)
       } else {
         return { isValid: false, reason: `Auth validation failed: ${response.status}` }
       }
     } catch (error) {
-      return { isValid: false, reason: 'Network error during auth validation' }
+      return noAnswer('Network error during auth validation')
     }
   }
   
   /**
    * Validate both token and tenant access for role-based users
    */
-  private async validateTokenAndTenant(token: string, tenantId: string, role: string): Promise<{ isValid: boolean; reason?: string }> {
+  private async validateTokenAndTenant(token: string, tenantId: string, role: string): Promise<AccessCheck> {
     try {
       // First validate the token
       const tokenResult = await this.validateTokenOnly(token)
@@ -293,14 +309,14 @@ export class AuthManager {
       return tenantValidation
       
     } catch (error) {
-      return { isValid: false, reason: 'Error during comprehensive validation' }
+      return noAnswer('Error during comprehensive validation')
     }
   }
   
   /**
    * Validate tenant access for different user roles
    */
-  private async validateTenantAccess(token: string, tenantId: string, role: string): Promise<{ isValid: boolean; reason?: string }> {
+  private async validateTenantAccess(token: string, tenantId: string, role: string): Promise<AccessCheck> {
     try {
       let validationEndpoint: string
       
@@ -336,11 +352,13 @@ export class AuthManager {
         return { isValid: false, reason: 'Access denied - insufficient permissions' }
       } else if (response.status === 404) {
         return { isValid: false, reason: 'Tenant no longer exists or access revoked' }
+      } else if (isServerTrouble(response.status)) {
+        return noAnswer(`Tenant validation got ${response.status}`)
       } else {
         return { isValid: false, reason: `Tenant validation failed: ${response.status}` }
       }
     } catch (error) {
-      return { isValid: false, reason: 'Network error during tenant validation' }
+      return noAnswer('Network error during tenant validation')
     }
   }
   
