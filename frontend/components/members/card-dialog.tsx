@@ -12,8 +12,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import { activitiesApi } from '@/lib/api/activities'
 import { membersApi } from '@/lib/api/gym-members'
-import { nameOf, Person, usePersonAction } from '@/lib/hooks/use-people'
+import { nameOf, Person, usePeopleRights, usePersonAction } from '@/lib/hooks/use-people'
 import { apiError } from '@/lib/hooks/use-staff'
 import { usePlaceConfig } from '@/lib/place-types'
 
@@ -46,7 +47,16 @@ const clock = (ms: number) => {
 export function CardDialog({ person, job, onClose }: { person: Person; job: CardJob; onClose: () => void }) {
   const branchId = person.gymMemberProfile?.primaryBranchId ?? ''
   const { config } = usePlaceConfig()
+  const { canManage } = usePeopleRights()
   const action = usePersonAction()
+  // The tablet's Out button has the name the place gave it (a home may call it Sleep)
+  const { data: activities } = useQuery({
+    queryKey: ['activities'],
+    queryFn: activitiesApi.list,
+    enabled: job === 'RECLAIM' && config.features.activities && canManage, // the server refuses staff
+    retry: false,
+  })
+  const outName = activities?.find((a) => a.kind === 'DEFAULT' && a.code === 'out')?.name
   const seen = useRef<{ expiresAt: number; card?: string | null } | null>(null)
   const [now, setNow] = useState(Date.now())
 
@@ -125,7 +135,7 @@ export function CardDialog({ person, job, onClose }: { person: Person; job: Card
           <DialogDescription>
             {text.about}
             {/* Someone who is in gets the activity menu first; without a choice the tablet sends nothing */}
-            {kind === 'RECLAIM' && config.features.activities && ` If the tablet shows a list, choose ${config.words.out}.`}
+            {kind === 'RECLAIM' && config.features.activities && ` If the tablet shows a list, choose ${outName ? `“${outName}”` : 'the green button for leaving'}.`}
           </DialogDescription>
         </DialogHeader>
 
