@@ -13,7 +13,8 @@ import {
 /**
  * The PayMongo account is shared with another product. Every checkout of ours says so in its
  * metadata, which comes back in the webhook. This file only ever touches checkouts it made: never
- * list, change or delete anything else in that account, its webhooks included.
+ * list, change or delete anything else in that account, its webhooks included. And never put a
+ * `tenantId` in the metadata: the other product takes that as a payment of its own.
  */
 const APP = 'tap1k';
 
