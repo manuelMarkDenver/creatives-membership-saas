@@ -42,8 +42,8 @@ This account is shared with our other product, and the same person can be a cont
 - Never overwrite a contact's first or last name. Use `contact.ownerName` from the event in the email.
 
 **The workflow already exists**, as a draft named `Tap1k — Billing emails` in the folder Tap1k. All five emails were
-tested end to end on December 22, 2026. Don't build a second one. Left to do: set the sender, publish, then set
-`BILLING_EVENTS_URL`. The steps below are for building it again from nothing.
+tested end to end on December 22, 2026. Don't build a second one. Left to do: put the sender address in the
+custom value `Tap1k From Email`, publish, then set `BILLING_EVENTS_URL`. The steps below are for building it again from nothing.
 
 Steps:
 
@@ -64,8 +64,10 @@ Steps:
    `tap1k.taps.stopping`. Everything else ends there.
 6. In each branch **add action, Send Email.** Put in the fields with the picker, from the Inbound Webhook
    trigger. For a button, use `data.payUrl` as its link: it is never empty.
-7. In the workflow's settings, **allow re-entry**, or each person gets only one email ever. Set the **sender name
-   and address** there too. The address must be on a domain that is verified in GoHighLevel.
+7. In the workflow's settings, **allow re-entry**, or each person gets only one email ever. The addresses
+   are GoHighLevel custom values: `Tap1k From Email` (the sender), `Tap1k BCC Emails` and `Tap1k Team Emails` (the
+   alerts). Use them in every email and alert step. The sender's domain must be verified in GoHighLevel. A sender
+   name without an address is ignored: the alert then shows "reply" as its sender.
 8. **Save and Publish.** Then set `BILLING_EVENTS_URL` on the server.
 
 Billing emails are not marketing, so don't put them behind a marketing opt-in.
