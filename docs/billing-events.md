@@ -72,6 +72,10 @@ Steps:
 
 Billing emails are not marketing, so don't put them behind a marketing opt-in.
 
+GoHighLevel adds an unsubscribe link to every email, and an owner who uses it gets no more billing emails. A
+second workflow, `Tap1k — Owner unsubscribed alert`, tells the team when that happens. Publish it together with
+the billing emails.
+
 ### Which fields to use
 
 | Field | Meaning | Filled in |
