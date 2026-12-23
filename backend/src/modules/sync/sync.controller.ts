@@ -58,8 +58,17 @@ export class SyncController {
   }
 
   @Get('pull')
-  pull(@Req() req: any, @Query('cursor') cursor?: string): Promise<PullResult> {
-    return this.pullService.pull(terminalTenantId(req.terminal), cursor || null);
+  async pull(@Req() req: any, @Query('cursor') cursor?: string, @Query('others') others?: string): Promise<PullResult> {
+    const tenantId = terminalTenantId(req.terminal);
+    const res = await this.pullService.pull(tenantId, cursor || null);
+    if (others === undefined) return res; // older tablets
+    const branchId = req.terminal.gymId;
+    // Extras: a problem with them must never stop a sync. Left out, the tablet asks again next time.
+    const [otherTaps, cardWaitUntil] = await Promise.all([
+      this.historyService.others(tenantId, branchId, req.terminalId, String(others)).catch(() => undefined),
+      this.historyService.cardWaitUntil(branchId).catch(() => undefined),
+    ]);
+    return { ...res, others: otherTaps, cardWaitUntil };
   }
 
   /** Asked once after pairing. Only the branch this terminal belongs to. */

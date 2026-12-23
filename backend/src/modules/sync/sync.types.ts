@@ -152,7 +152,14 @@ export type PullResult = {
   placeBilling?: PlaceBilling | null;
   /** The place shows photos on its tablets. false: they delete their copies. Missing on older servers. */
   showPhotos?: boolean;
+  /** What the branch's other tablets uploaded. Only for tablets that ask (`others`). */
+  others?: OtherTaps;
+  /** The website waits for a card tap at this branch until then (ms). null = it doesn't. */
+  cardWaitUntil?: number | null;
 };
+
+/** `next` goes back as `others` with the next pull. */
+export type OtherTaps = { taps: HistoryTap[]; activities: HistoryActivity[]; next: string };
 
 export type TapPayload = {
   id: string;
