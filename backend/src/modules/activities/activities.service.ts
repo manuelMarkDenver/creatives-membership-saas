@@ -199,7 +199,14 @@ export class ActivitiesService {
 
 /** Staff breaks only. Minutes: null = no limit. */
 export type BreakRules = { paid?: boolean; minMinutes?: number | null; maxMinutes?: number | null };
-export type ActivityPatch = { name?: string; archived?: boolean; icon?: string | null; color?: string | null } & BreakRules;
+/** `picture: null` takes the picture away (from the tablet; the file stays in the private storage until the next one). */
+export type ActivityPatch = {
+  name?: string;
+  archived?: boolean;
+  icon?: string | null;
+  color?: string | null;
+  picture?: null;
+} & BreakRules;
 
 /**
  * `id`: made by the tablet. `staffRules`: makes a staff break, in that list, instead of a normal one.
@@ -236,7 +243,7 @@ export async function updateActivity(db: Db, tenantId: string, id: string, patch
   if (current.kind === 'DEFAULT' && patch.archived !== undefined) {
     throw new BadRequestException(`"${current.name}" is a default and can't be removed`);
   }
-  if ((patch.icon !== undefined || patch.color !== undefined) && (current.kind === 'DEFAULT' || current.forStaff)) {
+  if ((patch.icon !== undefined || patch.color !== undefined || patch.picture === null) && (current.kind === 'DEFAULT' || current.forStaff)) {
     throw new BadRequestException(`"${current.name}" can't have an icon or a color`);
   }
   const rules = {
@@ -266,7 +273,8 @@ export async function updateActivity(db: Db, tenantId: string, id: string, patch
     where: { id },
     data: {
       ...rules,
-      ...(patch.icon !== undefined && { icon: patch.icon, ...(patch.icon && { pictureVersion: null }) }),
+      ...(patch.icon !== undefined && { icon: patch.icon }),
+      ...((patch.icon || patch.picture === null) && { pictureVersion: null }),
       ...(patch.color !== undefined && { color: patch.color }),
       ...(patch.name !== undefined ? { name: patch.name } : {}),
       ...(patch.archived === undefined ? {} : { archivedAt: patch.archived ? (current.archivedAt ?? new Date()) : null }),

@@ -124,6 +124,10 @@ describe('Activities from the tablet, and their pictures (e2e)', () => {
       by(p.owner.id, { name: '  ' }),
       by(p.owner.id, { isNew: false, name: undefined }),
       by(p.owner.id, { archived: 'yes' }),
+      by(p.owner.id, { id: inId, isNew: false, name: undefined, color: 'blue' }),
+      by(p.owner.id, { icon: 'not-an-icon' }),
+      by(p.owner.id, { color: '#ff0000' }),
+      by(p.owner.id, { picture: 'v1' }),
     ];
     const good = by(p.owner.id, { name: 'Meeting' });
     const res = await p.push(...bad, good);
@@ -190,5 +194,24 @@ describe('Activities from the tablet, and their pictures (e2e)', () => {
     await patch({ icon: 'not-an-icon' }).expect(400);
     await patch({ color: '#ff0000' }).expect(400);
     expect((await patch({ color: null }).expect(200)).body.color).toBeNull();
+  });
+
+  it('an icon and a color picked on the tablet reach the website, and take a picture away', async () => {
+    const p = await makePlace();
+    const { id } = (await http().post('/api/v1/admin/activities').set(p.web).send({ name: 'Watch TV' }).expect(201)).body;
+    const save = (more: object) => p.event('ACTIVITY_SAVED', { id, isNew: false, staffId: p.manager.id, ...more });
+    const onWeb = async () => (await http().get('/api/v1/admin/activities').set(p.web).expect(200)).body.find((a: any) => a.id === id);
+    const picture = () =>
+      http().post(`/api/v1/admin/activities/${id}/picture`).set(p.web).attach('picture', PNG, { filename: 'a.png', contentType: 'image/png' }).expect(201);
+
+    await picture();
+    expect((await p.push(save({ color: 'blue' }))).rejected).toEqual([]);
+    expect(await onWeb()).toMatchObject({ name: 'Watch TV', color: 'blue', icon: null, pictureUrl: expect.any(String) });
+    await p.push(save({ icon: 'tv' }));
+    expect(await onWeb()).toMatchObject({ color: 'blue', icon: 'tv', pictureUrl: null });
+    await picture();
+    await p.push(save({ picture: null }), save({ color: null }));
+    expect(await onWeb()).toMatchObject({ color: null, icon: null, pictureUrl: null });
+    expect((await p.push(p.event('ACTIVITY_SAVED', { id, isNew: false, staffId: p.staff.id, icon: 'tv' }))).rejected).toHaveLength(1);
   });
 });

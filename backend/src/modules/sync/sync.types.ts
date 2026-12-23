@@ -208,6 +208,11 @@ export type ActivitySavedPayload = {
   name?: string;
   /** true = removed, false = brought back. */
   archived?: boolean;
+  /** Names from activity-looks.ts; null = none. Since tablet 0.1.43. An icon takes the picture's place. */
+  icon?: string | null;
+  color?: string | null;
+  /** Only null: take the picture away. */
+  picture?: null;
   staffId: string;
 };
 

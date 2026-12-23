@@ -8,6 +8,7 @@ import { leaveReasonOf, localDateOf, localDayStart } from '../access/hours-repor
 import { nextCode } from '../access/employee-codes';
 import { isAtWork, worksShifts } from '../access/shift-days';
 import { createActivity, updateActivity } from '../activities/activities.service';
+import { ACTIVITY_COLORS, ACTIVITY_ICONS } from '../activities/activity-looks';
 import { finishPendingCard } from '../access/pending-card-tap';
 import { ActivityPayload, ActivitySavedPayload, MAX_PUSH_BATCH, OutboxEvent, PushResult, TapPayload } from './sync.types';
 
@@ -339,8 +340,10 @@ export class SyncPushService {
     const name = typeof p.name === 'string' ? p.name.trim() : undefined;
     const badName = p.name !== undefined && (!name || name.length > 40);
     const badArchived = p.archived !== undefined && typeof p.archived !== 'boolean';
-    const nothing = p.isNew ? !name : name === undefined && p.archived === undefined;
-    if (!isStr(p.id) || p.id.length > 100 || badName || badArchived || nothing) {
+    const oneOf = (list: readonly string[], v: unknown) => v === undefined || v === null || (list as readonly unknown[]).includes(v);
+    const badLook = !oneOf(ACTIVITY_ICONS, p.icon) || !oneOf(ACTIVITY_COLORS, p.color) || (p.picture !== undefined && p.picture !== null);
+    const nothing = p.isNew ? !name : [name, p.archived, p.icon, p.color, p.picture].every((v) => v === undefined);
+    if (!isStr(p.id) || p.id.length > 100 || badName || badArchived || badLook || nothing) {
       throw new Rejection('INVALID_EVENT', 'Malformed activity change');
     }
     const staff = isStr(p.staffId)
@@ -358,7 +361,7 @@ export class SyncPushService {
       const current = await tx.activity.findFirst({ where: { id: p.id, tenantId: ctx.tenantId }, select: { kind: true, forStaff: true } });
       if (current?.kind === 'DEFAULT') throw new Rejection('INVALID_EVENT', 'IN and OUT are changed on the website');
       if (current?.forStaff) throw new Rejection('INVALID_EVENT', 'Staff breaks are changed on the website');
-      await updateActivity(tx, ctx.tenantId, p.id, { name, archived: p.archived });
+      await updateActivity(tx, ctx.tenantId, p.id, { name, archived: p.archived, icon: p.icon, color: p.color, picture: p.picture });
     } catch (e) {
       if (e instanceof HttpException) throw new Rejection('INVALID_EVENT', e.message);
       throw e;
