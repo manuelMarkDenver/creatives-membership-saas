@@ -821,6 +821,27 @@ describe('Tenant isolation (e2e)', () => {
     ).expect(403);
   });
 
+  it("a place's subscription with its payments is only for that place and super admins", async () => {
+    const plan = await prisma.plan.create({
+      data: { name: `Plan ${randomUUID()}`, price: 499, billingCycle: 'MONTHLY' },
+    });
+    const { id } = await prisma.subscription.create({
+      data: {
+        branchId: a.branchId,
+        planId: plan.id,
+        status: 'ACTIVE',
+        startDate: new Date(),
+        endDate: new Date(Date.now() + 30 * DAY),
+      } as any,
+    });
+    await call('get', `/subscriptions/${id}`, b.owner).expect(404);
+    await call('get', `/subscriptions/${id}`, b.manager).expect(404);
+    await call('get', `/subscriptions/${id}`, b.owner, undefined, a.tenantId).expect(404);
+    await call('get', `/subscriptions/${id}`, a.owner).expect(200);
+    await call('get', `/subscriptions/${id}`, a.manager).expect(200);
+    await call('get', `/subscriptions/${id}`, admin).expect(200);
+  });
+
   describe('sign-in tokens over HTTP', () => {
     const me = (token: string) => call('get', '/auth/me', token);
 

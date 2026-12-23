@@ -291,4 +291,44 @@ describe('Website card jobs finished by tablet taps (e2e)', () => {
     expect(await prisma.card.count({ where: { memberId } })).toBe(1);
     expect((await Promise.all(cards.map(stock))).sort()).toEqual(['ASSIGNED', 'AVAILABLE']);
   });
+
+  describe('several tablets at one branch', () => {
+    type Headers = Record<string, string>;
+    const tablet = async (branchId = branch): Promise<Headers> => {
+      const t = await app.get(TerminalsService).createTerminal({ tenantId, branchId, name: 'Extra' });
+      return {
+        'x-terminal-id-encoded': Buffer.from(t.id).toString('base64'),
+        'x-terminal-secret-encoded': Buffer.from(t.secret).toString('base64'),
+      };
+    };
+    const pull = async (h: Headers, query: Record<string, string>) =>
+      (await request(app.getHttpServer()).get('/api/v1/sync/pull').query(query).set(h).expect(200)).body;
+
+    it("brings the other tablet's taps once uploaded, also ones made long before; never its own or another branch's", async () => {
+      const [back, elsewhere] = [await tablet(), await tablet(otherBranch)];
+      const { memberId, uid } = await withCard();
+      const first = await pull(back, { others: '' });
+      const old = Date.now() - 3 * 24 * 60 * MIN; // that tablet was offline for days
+      const tap = tapEvent(uid, { memberId, result: 'ALLOW', reason: 'OK', tappedAt: old });
+      tap.createdAt = old;
+      await push(tap);
+
+      const next = await pull(back, { others: first.others.next });
+      expect(next.others.taps).toContainEqual({ id: tap.payload.id, cardUid: uid, memberId, result: 'ALLOW', reason: 'OK', at: old });
+      const seen = (r: any) => r.others.taps.some((t: any) => t.id === tap.payload.id);
+      expect(seen(await pull(headers, { others: first.others.next }))).toBe(false);
+      expect(seen(await pull(elsewhere, { others: first.others.next }))).toBe(false);
+      expect(seen(await pull(back, { others: String(Date.now() + MIN) }))).toBe(false);
+      expect(await pull(back, {})).not.toHaveProperty('others'); // older tablets
+    });
+
+    it('says whether the website waits for a card', async () => {
+      const fresh = await tablet(); // the shared one is near its limit of requests a minute
+      expect((await pull(fresh, { others: '' })).cardWaitUntil).toBeNull();
+      const row = await wait(await newMember());
+      expect((await pull(fresh, { others: '' })).cardWaitUntil).toBe(row.expiresAt.getTime());
+      await prisma.pendingMemberAssignment.update({ where: { gymId: branch }, data: { expiresAt: new Date(Date.now() - 1000) } });
+      expect((await pull(fresh, { others: '' })).cardWaitUntil).toBeNull();
+    });
+  });
 });

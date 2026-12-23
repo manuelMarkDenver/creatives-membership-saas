@@ -14,6 +14,7 @@ import {
 } from '@nestjs/common';
 import { SubscriptionsService } from './subscriptions.service';
 import { RBACGuard, RequiredRoles } from '../../core/guard/rbac.guard';
+import { assertSameTenant, type TenantCaller } from '../../core/guard/tenant-scope';
 import { AuthGuard } from '../../core/auth/auth.guard';
 import { Role } from '@prisma/client';
 import { Request } from 'express';
@@ -99,8 +100,13 @@ export class SubscriptionsController {
 
   @Get(':id')
   @RequiredRoles(Role.SUPER_ADMIN, Role.OWNER, Role.MANAGER)
-  async getSubscriptionById(@Param('id') id: string) {
-    return this.subscriptionsService.getSubscriptionById(id);
+  async getSubscriptionById(
+    @Param('id') id: string,
+    @Req() req: { user?: TenantCaller },
+  ) {
+    const subscription = await this.subscriptionsService.getSubscriptionById(id);
+    assertSameTenant(req.user, subscription.branch.tenant.id, 'Subscription not found');
+    return subscription;
   }
 
   @Post()
