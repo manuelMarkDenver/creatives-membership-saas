@@ -90,12 +90,12 @@ const ICONS = Object.assign({}, ...ICON_GROUPS.map((g) => g.icons)) as (typeof I
 /** null for none, or one this page doesn't know yet. */
 export const activityIcon = (key: string | null | undefined): LucideIcon | null => (key && ICONS[key]?.Icon) || null
 
-/** The device's shades: white text is easy to read on each. */
+/** The device's shades: white text is easy to read on each. Exact values: this site's theme turns sky, pink and the like green. */
 export const ACTIVITY_COLORS: { key: string | null; name: string; className: string }[] = [
-  { key: null, name: 'Usual', className: 'bg-indigo-600' },
-  { key: 'blue', name: 'Blue', className: 'bg-sky-700' },
-  { key: 'purple', name: 'Purple', className: 'bg-fuchsia-800' },
-  { key: 'pink', name: 'Pink', className: 'bg-pink-700' },
+  { key: null, name: 'Usual', className: 'bg-[#4f46e5]' },
+  { key: 'blue', name: 'Blue', className: 'bg-[#0369a1]' },
+  { key: 'purple', name: 'Purple', className: 'bg-[#86198f]' },
+  { key: 'pink', name: 'Pink', className: 'bg-[#be185d]' },
   { key: 'brown', name: 'Brown', className: 'bg-[#7a4b2a]' },
   { key: 'olive', name: 'Olive', className: 'bg-[#5b6b16]' },
 ]
