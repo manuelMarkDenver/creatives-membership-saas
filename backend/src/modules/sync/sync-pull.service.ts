@@ -347,6 +347,8 @@ export class SyncPullService {
       archived: !!a.archivedAt,
       updatedAt: ms(a.updatedAt),
       pictureVersion: a.pictureVersion,
+      icon: a.icon,
+      color: a.color,
     });
     const normal = rows.filter((a) => !a.forStaff);
     return {

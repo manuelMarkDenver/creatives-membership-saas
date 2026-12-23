@@ -4,6 +4,7 @@ import { ChevronDown, Pencil, Plus, RotateCcw, Timer, X } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { HoursRow } from '@/lib/api/hours'
+import { activityColor } from '@/lib/activity-looks'
 import { cn } from '@/lib/utils'
 import { EditSpec } from './corrections'
 import { MarkBadges } from './marks'
@@ -25,6 +26,8 @@ export interface DayRowProps {
   onToggle: () => void
   /** Activities to show the time of. */
   activities: { id: string; name: string }[]
+  /** The activity's color, null when none was picked. */
+  colorOf: (activityId: string) => string | null
   timeZone: string
   tapLabel: (direction: 'IN' | 'OUT') => string
   branchLabel: (branchId: string) => string
@@ -38,8 +41,13 @@ export interface DayRowProps {
   onAddTime: (() => void) | null
 }
 
+/** Nothing for an activity without a color of its own. */
+function ColorDot({ color }: { color: string | null }) {
+  return color && <span aria-hidden className={cn('h-2.5 w-2.5 shrink-0 rounded-full', activityColor(color))} />
+}
+
 /** One person's day. Open, it shows the taps and what can be fixed. */
-export function DayRow({ row, title, open, onToggle, activities, hideHolidays, onAddTime, ...details }: DayRowProps) {
+export function DayRow({ row, title, open, onToggle, activities, colorOf, hideHolidays, onAddTime, ...details }: DayRowProps) {
   const { timeZone, tapLabel } = details
   const done = activities
     .map((a) => ({ ...a, seconds: activitySeconds(row, a.id) }))
@@ -104,6 +112,7 @@ export function DayRow({ row, title, open, onToggle, activities, hideHolidays, o
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm text-muted-foreground">
               {done.map((a) => (
                 <span key={a.id} className="inline-flex flex-wrap items-center gap-x-1.5">
+                  <ColorDot color={colorOf(a.id)} />
                   {a.name} {formatDuration(a.seconds)}
                   {marksOf(a.id).map((m) => (
                     <Badge key={m} className={NEEDS_A_LOOK}>
@@ -166,7 +175,7 @@ function DayDetails({
   canAdd,
   onEdit,
   onHistory,
-}: Omit<DayRowProps, 'title' | 'open' | 'onToggle' | 'activities' | 'hideHolidays' | 'onAddTime'>) {
+}: Omit<DayRowProps, 'title' | 'open' | 'onToggle' | 'activities' | 'colorOf' | 'hideHolidays' | 'onAddTime'>) {
   const time = (iso: string) => formatTime(iso, timeZone)
   const periods = row.activityPeriods ?? []
   const openPeriod = periods.find((p) => p.end === null)

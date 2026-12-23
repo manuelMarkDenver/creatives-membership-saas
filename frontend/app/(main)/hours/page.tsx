@@ -150,6 +150,8 @@ function Hours({
   const activities = (data?.activities ?? []).filter(
     (a) => !hasStaff || rows.some((r) => r.activityPeriods?.some((p) => p.activityId === a.id)),
   )
+  /** Colors chosen in Settings → Activities. */
+  const colorOf = (activityId: string) => activityList?.find((a) => a.id === activityId)?.color ?? null
   // The place's own names for IN / OUT (Settings → Activities → Defaults).
   const tapLabel = (direction: 'IN' | 'OUT') =>
     (direction === 'IN' ? data?.labels?.in : data?.labels?.out) || direction
@@ -248,6 +250,7 @@ function Hours({
     open: expanded.has(rowKey(row)),
     onToggle: () => toggle(rowKey(row)),
     activities,
+    colorOf,
     timeZone,
     tapLabel,
     branchLabel: (id: string) => (branches.length > 1 ? branchName.get(id) ?? '' : ''),

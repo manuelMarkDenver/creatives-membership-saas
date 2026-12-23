@@ -1,17 +1,11 @@
 'use client'
 
-import { useRef, useState } from 'react'
+import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'react-toastify'
-import { ArrowDown, ArrowUp, Check, ImagePlus, Pencil, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react'
+import { ArrowDown, ArrowUp, Check, Pencil, Plus, RotateCcw, Search, Trash2, X } from 'lucide-react'
 import { PageHeader } from '@/components/layout/page-header'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import {
   Dialog,
@@ -26,6 +20,7 @@ import { activitiesPageName, hasStaffBreaks, usePlaceConfig } from '@/lib/place-
 import { activitiesApi, Activity, isNameTaken } from '@/lib/api/activities'
 import { shrinkPhoto } from '@/lib/utils/shrink-photo'
 import { apiError, Section } from './shared'
+import { LookButton, LookDialog, type LookPatch } from './look-dialog'
 import { StaffBreaks } from './staff-breaks'
 
 /** Big enough for a button on the tablet. */
@@ -63,6 +58,8 @@ function Activities({ tenantId }: { tenantId: string }) {
   const [newName, setNewName] = useState('')
   const [search, setSearch] = useState('')
   const [editing, setEditing] = useState<{ id: string; name: string } | null>(null)
+  /** The one whose icon and color are open. */
+  const [lookId, setLookId] = useState<string | null>(null)
   /** A removed activity whose name is taken now: ask for a new one, then restore with it. */
   const [renameRestore, setRenameRestore] = useState<{ activity: Activity; name: string } | null>(null)
 
@@ -95,7 +92,7 @@ function Activities({ tenantId }: { tenantId: string }) {
   })
 
   const update = useMutation({
-    mutationFn: ({ id, patch }: { id: string; patch: { name?: string; archived?: boolean } }) =>
+    mutationFn: ({ id, patch }: { id: string; patch: { name?: string; archived?: boolean } & LookPatch }) =>
       activitiesApi.update(id, patch),
     onSuccess: () => {
       setEditing(null)
@@ -231,7 +228,7 @@ function Activities({ tenantId }: { tenantId: string }) {
                     key={a.id}
                     {...row(a)}
                     canMove={!wanted}
-                    onPicture={(file) => picture.mutate({ id: a.id, file })}
+                    onLook={() => setLookId(a.id)}
                     onUp={i > 0 ? () => move(i, -1) : undefined}
                     onDown={i < active.length - 1 ? () => move(i, 1) : undefined}
                     onRemove={() => update.mutate({ id: a.id, patch: { archived: true } })}
@@ -275,6 +272,14 @@ function Activities({ tenantId }: { tenantId: string }) {
           )}
         </>
       )}
+
+      <LookDialog
+        activity={active.find((a) => a.id === lookId) ?? null}
+        busy={busy}
+        onLook={(patch) => lookId && update.mutate({ id: lookId, patch })}
+        onPicture={(file) => lookId && picture.mutate({ id: lookId, file })}
+        onClose={() => setLookId(null)}
+      />
 
       <Dialog open={!!renameRestore} onOpenChange={(open) => !open && setRenameRestore(null)}>
         <DialogContent>
@@ -321,8 +326,8 @@ function ActivityRow(props: {
   onEditChange: (name: string) => void
   onEditSave: () => void
   onEditCancel: () => void
-  /** Custom ones only. null takes the picture away. */
-  onPicture?: (file: File | null) => void
+  /** Custom ones only: opens its icon and color. */
+  onLook?: () => void
   /** Not while only some of them are shown. */
   canMove?: boolean
   onUp?: () => void
@@ -364,7 +369,7 @@ function ActivityRow(props: {
   )
   return (
     <li className="flex flex-wrap items-center justify-between gap-x-2 px-4 py-2">
-      {props.onPicture && <Picture activity={activity} busy={busy} onChange={props.onPicture} />}
+      {props.onLook && <LookButton activity={activity} busy={busy} onClick={props.onLook} />}
       <span className="min-w-0 flex-1 break-words font-semibold">
         {activity.name}
         <Code code={activity.code} />
@@ -381,52 +386,5 @@ function ActivityRow(props: {
           : action(`Remove ${activity.name}`, <Trash2 />, props.onRemove)}
       </span>
     </li>
-  )
-}
-
-/** The picture on its button on the tablet. Without one, a click asks for a file. */
-function Picture(props: { activity: Activity; busy: boolean; onChange: (file: File | null) => void }) {
-  const { activity, busy } = props
-  const input = useRef<HTMLInputElement>(null)
-  const choose = () => input.current?.click()
-  const look = 'flex h-11 w-11 shrink-0 items-center justify-center overflow-hidden rounded-lg border bg-muted text-muted-foreground hover:opacity-80 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50'
-  return (
-    <>
-      {activity.pictureUrl ? (
-        <DropdownMenu>
-          <DropdownMenuTrigger disabled={busy} className={look} aria-label={`Picture of ${activity.name}`}>
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img src={activity.pictureUrl} alt="" className="h-full w-full object-cover" />
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="start">
-            <DropdownMenuItem onSelect={choose}>Change picture</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => props.onChange(null)}>Remove picture</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
-      ) : (
-        <button
-          type="button"
-          disabled={busy}
-          onClick={choose}
-          className={look}
-          aria-label={`Add a picture to ${activity.name}`}
-          title="Add picture"
-        >
-          <ImagePlus className="h-5 w-5" />
-        </button>
-      )}
-      <input
-        ref={input}
-        type="file"
-        accept="image/*"
-        aria-label={`Picture file for ${activity.name}`}
-        className="hidden"
-        onChange={(e) => {
-          const file = e.target.files?.[0]
-          if (file) props.onChange(file)
-          e.target.value = ''
-        }}
-      />
-    </>
   )
 }

@@ -93,6 +93,9 @@ export type SyncActivity = {
   updatedAt: number;
   /** Changes with every new picture: ask GET /sync/activity-pictures for it. null = none. New in tablet 0.1.32. */
   pictureVersion: string | null;
+  /** Names from activity-looks.ts; null = none. New in tablet 0.1.42. */
+  icon: string | null;
+  color: string | null;
 };
 
 /** A break for people who work here. Outside its minutes it is only marked on Hours. */

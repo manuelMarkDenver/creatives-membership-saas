@@ -174,4 +174,21 @@ describe('Activities from the tablet, and their pictures (e2e)', () => {
     const inId = (await http().get('/api/v1/admin/activities').set(p.web)).body[0].id;
     await http().post(`/api/v1/admin/activities/${inId}/picture`).set(p.web).attach('picture', PNG, { filename: 'a.png', contentType: 'image/png' }).expect(400);
   });
+
+  it('an icon and a color reach the tablet; an icon and a picture replace each other', async () => {
+    const p = await makePlace();
+    const { id } = (await http().post('/api/v1/admin/activities').set(p.web).send({ name: 'Watch TV' }).expect(201)).body;
+    const patch = (body: object) => http().patch(`/api/v1/admin/activities/${id}`).set(p.web).send(body);
+    const picture = () =>
+      http().post(`/api/v1/admin/activities/${id}/picture`).set(p.web).attach('picture', PNG, { filename: 'a.png', contentType: 'image/png' });
+
+    await picture().expect(201);
+    expect((await patch({ icon: 'tv', color: 'purple' }).expect(200)).body).toMatchObject({ icon: 'tv', color: 'purple', pictureUrl: null });
+    expect((await p.pull()).activities[0]).toMatchObject({ icon: 'tv', color: 'purple', pictureVersion: null });
+    await picture().expect(201);
+    expect((await p.pull()).activities[0]).toMatchObject({ icon: null, color: 'purple', pictureVersion: expect.any(String) });
+    await patch({ icon: 'not-an-icon' }).expect(400);
+    await patch({ color: '#ff0000' }).expect(400);
+    expect((await patch({ color: null }).expect(200)).body.color).toBeNull();
+  });
 });

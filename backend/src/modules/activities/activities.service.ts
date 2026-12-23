@@ -22,6 +22,10 @@ export interface ActivityView {
   archived: boolean;
   /** Address of its picture, good for a few days. Null = no picture. */
   pictureUrl: string | null;
+  /** One of ACTIVITY_ICONS. Never together with a picture. */
+  icon: string | null;
+  /** One of ACTIVITY_COLORS. Null = the usual one. */
+  color: string | null;
   updatedAt: string;
 }
 
@@ -108,7 +112,10 @@ export class ActivitiesService {
   }
 
   async update(tenantIdOrNull: string | null, id: string, patch: ActivityPatch): Promise<ActivityView> {
-    const saved = await updateActivity(this.prisma, this.tenantOf(tenantIdOrNull), id, patch);
+    const tenantId = this.tenantOf(tenantIdOrNull);
+    const saved = await updateActivity(this.prisma, tenantId, id, patch);
+    // The icon took its place. A file left behind is never shown, so a storage problem doesn't undo the change.
+    if (patch.icon) await this.storage.deleteMemberPhoto(picturePath(tenantId, id)).catch(() => undefined);
     return saved.forStaff ? this.staffView(saved) : this.view(saved);
   }
 
@@ -117,7 +124,7 @@ export class ActivitiesService {
     await this.storage.uploadMemberPhoto(storageName(id), tenantId, file);
     // Tablets ask for the picture again when this changes.
     const pictureVersion = Date.now().toString(36);
-    return this.view(await this.prisma.activity.update({ where: { id }, data: { pictureVersion } }));
+    return this.view(await this.prisma.activity.update({ where: { id }, data: { pictureVersion, icon: null } }));
   }
 
   async removePicture(tenantId: string, id: string): Promise<ActivityView> {
@@ -147,6 +154,8 @@ export class ActivitiesService {
       sortOrder: a.sortOrder,
       archived: !!a.archivedAt,
       pictureUrl,
+      icon: a.icon,
+      color: a.color,
       updatedAt: a.updatedAt.toISOString(),
     };
   }
@@ -190,7 +199,7 @@ export class ActivitiesService {
 
 /** Staff breaks only. Minutes: null = no limit. */
 export type BreakRules = { paid?: boolean; minMinutes?: number | null; maxMinutes?: number | null };
-export type ActivityPatch = { name?: string; archived?: boolean } & BreakRules;
+export type ActivityPatch = { name?: string; archived?: boolean; icon?: string | null; color?: string | null } & BreakRules;
 
 /**
  * `id`: made by the tablet. `staffRules`: makes a staff break, in that list, instead of a normal one.
@@ -227,6 +236,9 @@ export async function updateActivity(db: Db, tenantId: string, id: string, patch
   if (current.kind === 'DEFAULT' && patch.archived !== undefined) {
     throw new BadRequestException(`"${current.name}" is a default and can't be removed`);
   }
+  if ((patch.icon !== undefined || patch.color !== undefined) && (current.kind === 'DEFAULT' || current.forStaff)) {
+    throw new BadRequestException(`"${current.name}" can't have an icon or a color`);
+  }
   const rules = {
     ...(patch.paid !== undefined && { paid: patch.paid }),
     ...(patch.minMinutes !== undefined && { minMinutes: patch.minMinutes }),
@@ -254,6 +266,8 @@ export async function updateActivity(db: Db, tenantId: string, id: string, patch
     where: { id },
     data: {
       ...rules,
+      ...(patch.icon !== undefined && { icon: patch.icon, ...(patch.icon && { pictureVersion: null }) }),
+      ...(patch.color !== undefined && { color: patch.color }),
       ...(patch.name !== undefined ? { name: patch.name } : {}),
       ...(patch.archived === undefined ? {} : { archivedAt: patch.archived ? (current.archivedAt ?? new Date()) : null }),
     },

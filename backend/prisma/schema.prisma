@@ -1036,6 +1036,10 @@ model Activity {
   archivedAt  DateTime?
   /// Changes with every new picture (kept in photo storage). Null = no picture.
   pictureVersion String?
+  /// From ACTIVITY_ICONS (activity-looks.ts). Never together with a picture.
+  icon        String?
+  /// From ACTIVITY_COLORS. Null = the usual color.
+  color       String?
   /// A staff break: in a list of its own, only for people who work shifts (shift-days.ts).
   forStaff    Boolean      @default(false)
   /// Staff breaks: whether its time is paid, and how long it should last. Only marked on Hours, never cut.

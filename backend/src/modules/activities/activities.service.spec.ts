@@ -243,3 +243,40 @@ describe('staff breaks', () => {
     await expect(svc.createStaffBreak('t1', { name: 'one more' })).rejects.toBeInstanceOf(BadRequestException);
   });
 });
+
+describe('icons and colors', () => {
+  const withStorage = (seed: Parameters<typeof fakeActivityPrisma>[0]) => {
+    const fake = fakeActivityPrisma(seed);
+    const storage = { deleteMemberPhoto: jest.fn(async () => undefined), uploadMemberPhoto: jest.fn(async () => undefined) };
+    return { ...fake, storage, svc: new ActivitiesService(fake.prisma as any, storage as any) };
+  };
+
+  it('saves and clears them, and leaves the name alone', async () => {
+    const { svc } = withStorage([{ id: 'tv', code: 'watch-tv', name: 'Watch TV' }]);
+    expect(await svc.update('t1', 'tv', { icon: 'tv', color: 'purple' })).toMatchObject({ name: 'Watch TV', icon: 'tv', color: 'purple' });
+    expect(await svc.update('t1', 'tv', { name: 'TV' })).toMatchObject({ icon: 'tv', color: 'purple' });
+    expect(await svc.update('t1', 'tv', { icon: null, color: null })).toMatchObject({ icon: null, color: null });
+  });
+
+  it('has an icon or a picture, never both', async () => {
+    const { svc, rows, storage } = withStorage([{ id: 'tv', code: 'watch-tv', name: 'Watch TV', pictureVersion: 'v1' }]);
+    await svc.update('t1', 'tv', { color: 'blue' });
+    expect(rows[0].pictureVersion).toBe('v1');
+    await svc.update('t1', 'tv', { icon: 'tv' });
+    expect(rows[0]).toMatchObject({ icon: 'tv', pictureVersion: null });
+    expect(storage.deleteMemberPhoto).toHaveBeenCalledTimes(1);
+    await svc.setPicture('t1', 'tv', {} as any);
+    expect(rows[0]).toMatchObject({ icon: null, color: 'blue', pictureVersion: expect.any(String) });
+  });
+
+  it('is not for IN / OUT, staff breaks or another place', async () => {
+    const { svc } = withStorage([
+      { id: 'in', code: 'in', kind: 'DEFAULT', name: 'IN' },
+      { id: 'lunch', code: 'staff-lunch', name: 'Lunch', forStaff: true },
+      { id: 'other', code: 'tv', name: 'TV', tenantId: 't2' },
+    ]);
+    await expect(svc.update('t1', 'in', { color: 'blue' })).rejects.toThrow(BadRequestException);
+    await expect(svc.update('t1', 'lunch', { icon: 'meal' })).rejects.toThrow(BadRequestException);
+    await expect(svc.update('t1', 'other', { icon: 'tv' })).rejects.toThrow(NotFoundException);
+  });
+});

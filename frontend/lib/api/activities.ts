@@ -18,6 +18,9 @@ export interface Activity {
   archived: boolean
   /** Shown on its button on the tablet. */
   pictureUrl: string | null
+  /** Names from lib/activity-looks.ts. An icon and a picture never go together. Missing on older servers. */
+  icon?: string | null
+  color?: string | null
   updatedAt: string
 }
 
@@ -49,7 +52,7 @@ export const activitiesApi = {
     return response.data
   },
   /** archived: true = Remove, false = Restore (a name may come with it when the old one is taken). */
-  async update(id: string, patch: { name?: string; archived?: boolean } & Partial<BreakRules>): Promise<Activity> {
+  async update(id: string, patch: { name?: string; archived?: boolean; icon?: string | null; color?: string | null } & Partial<BreakRules>): Promise<Activity> {
     const response = await apiClient.patch(`/admin/activities/${id}`, patch)
     return response.data
   },

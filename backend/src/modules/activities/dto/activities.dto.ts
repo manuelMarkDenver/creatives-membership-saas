@@ -1,5 +1,6 @@
-import { ArrayMaxSize, IsArray, IsBoolean, IsInt, IsOptional, IsString, Length, Max, Min, ValidateIf } from 'class-validator';
+import { ArrayMaxSize, IsArray, IsBoolean, IsIn, IsInt, IsOptional, IsString, Length, Max, Min, ValidateIf } from 'class-validator';
 import { Transform } from 'class-transformer';
+import { ACTIVITY_COLORS, ACTIVITY_ICONS } from '../activity-looks';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -49,6 +50,16 @@ export class UpdateActivityDto extends BreakRulesDto {
   @IsOptional()
   @IsBoolean()
   archived?: boolean;
+
+  /** null = none. Setting one takes the picture away. */
+  @IsOptional()
+  @IsIn(ACTIVITY_ICONS, { message: 'Unknown icon' })
+  icon?: string | null;
+
+  /** null = the usual color. */
+  @IsOptional()
+  @IsIn(ACTIVITY_COLORS, { message: 'Unknown color' })
+  color?: string | null;
 }
 
 export class ReorderActivitiesDto {
