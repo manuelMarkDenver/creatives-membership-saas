@@ -65,6 +65,7 @@ export class TerminalsService {
     return this.prisma.terminal.findMany({
       where: {
         tenantId,
+        removedAt: null,
         ...(params.branchId ? { gymId: params.branchId } : {}),
       },
       include: {
@@ -114,7 +115,7 @@ export class TerminalsService {
     }
 
     const terminal = await this.prisma.terminal.findFirst({
-      where: { id: terminalId, tenantId },
+      where: { id: terminalId, tenantId, removedAt: null },
       select: { id: true },
     });
     if (!terminal) {
@@ -146,7 +147,7 @@ export class TerminalsService {
     }
 
     const terminal = await this.prisma.terminal.findFirst({
-      where: { id: terminalId, tenantId },
+      where: { id: terminalId, tenantId, removedAt: null },
       select: { id: true },
     });
     if (!terminal) {
@@ -166,6 +167,16 @@ export class TerminalsService {
       },
       include: { gym: { select: { id: true, name: true } } },
     });
+  }
+
+  /** A device not used any more. Its taps stay; one turned on again later has to be paired anew. */
+  async removeTerminal(params: { tenantId: string; terminalId: string }) {
+    const { count } = await this.prisma.terminal.updateMany({
+      where: { id: params.terminalId, tenantId: params.tenantId, removedAt: null },
+      data: { isActive: false, removedAt: new Date() },
+    });
+    if (count === 0) throw new BadRequestException('Terminal not found for tenant');
+    return { id: params.terminalId };
   }
 
   async validateTerminal(

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { QRCodeSVG } from 'qrcode.react'
-import { MoreVertical, Plus, Power, QrCode } from 'lucide-react'
+import { MoreVertical, Plus, Power, QrCode, Trash2 } from 'lucide-react'
 import { toast } from 'react-toastify'
 import { BranchPicker, PlacePicker, usePickedPlace } from '@/components/admin/place-picker'
 import { SuperOnly } from '@/components/admin/super-only'
@@ -25,6 +25,7 @@ interface Tablet {
   name: string
   isActive: boolean
   lastSeenAt: string | null
+  lastSyncAt: string | null
   gym?: { name: string }
 }
 interface Pairing {
@@ -32,6 +33,10 @@ interface Pairing {
   expiresAt: string
   tabletName: string
 }
+
+/** Off for a week: probably put away or replaced. */
+const unusedSince = (t: Tablet) =>
+  t.isActive && t.lastSyncAt && Date.now() - Date.parse(t.lastSyncAt) >= 7 * 86_400_000 ? t.lastSyncAt : null
 
 const CONFIGURED_API_URL = process.env.NEXT_PUBLIC_API_URL || ''
 const TABLET_HOST_KEY = 'gymboss.tabletServerHost'
@@ -100,7 +105,7 @@ function Tablets() {
   const queryClient = useQueryClient()
   const { place, branches } = usePickedPlace()
   const [adding, setAdding] = useState(false)
-  const [asking, setAsking] = useState<{ tablet: Tablet; to: 'pair' | 'off' } | null>(null)
+  const [asking, setAsking] = useState<{ tablet: Tablet; to: 'pair' | 'off' | 'remove' } | null>(null)
   const [pairing, setPairing] = useState<Pairing | null>(null)
 
   const key = ['tablets', place?.id]
@@ -132,6 +137,15 @@ function Tablets() {
       toast.success(`${tablet.name} is ${on ? 'on' : 'off'}`)
     },
     onError: (error) => toast.error(apiError(error, 'Could not change the device. Try again.')),
+    onSettled: refresh,
+  })
+  const remove = useMutation({
+    mutationFn: (tablet: Tablet) => apiClient.delete(`/admin/terminals/${tablet.id}`, { params: { tenantId: place!.id } }),
+    onSuccess: (_, tablet) => {
+      setAsking(null)
+      toast.success(`${tablet.name} is removed`)
+    },
+    onError: (error) => toast.error(apiError(error, 'Could not remove the device. Try again.')),
     onSettled: refresh,
   })
 
@@ -180,6 +194,14 @@ function Tablets() {
                     .filter(Boolean)
                     .join(' · ')}
                 </p>
+                {unusedSince(tablet) && (
+                  <p className="text-sm">
+                    Not used since {manilaDate(unusedSince(tablet)!)}.{' '}
+                    <button type="button" className="font-semibold text-primary underline" onClick={() => setAsking({ tablet, to: 'remove' })}>
+                      Remove it?
+                    </button>
+                  </p>
+                )}
               </div>
               <DropdownMenu>
                 <DropdownMenuTrigger asChild>
@@ -200,6 +222,10 @@ function Tablets() {
                   >
                     <Power />
                     {tablet.isActive ? 'Turn off' : 'Turn on'}
+                  </DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setAsking({ tablet, to: 'remove' })}>
+                    <Trash2 />
+                    Remove
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -226,12 +252,18 @@ function Tablets() {
           <DialogContent>
             <DialogHeader>
               <DialogTitle>
-                {asking.to === 'pair' ? `Pair a device as ${asking.tablet.name}?` : `Turn off ${asking.tablet.name}?`}
+                {asking.to === 'pair'
+                  ? `Pair a device as ${asking.tablet.name}?`
+                  : asking.to === 'off'
+                    ? `Turn off ${asking.tablet.name}?`
+                    : `Remove ${asking.tablet.name}?`}
               </DialogTitle>
               <DialogDescription>
                 {asking.to === 'pair'
                   ? 'Once a device uses the new code, the one paired now stops sending its taps.'
-                  : 'It can no longer send taps or get changes until you turn it on again.'}
+                  : asking.to === 'off'
+                    ? 'It can no longer send taps or get changes until you turn it on again.'
+                    : 'It stops working, and you can’t undo this. To use the device again, add it and pair it. Taps it already sent stay.'}
               </DialogDescription>
             </DialogHeader>
             <DialogFooter>
@@ -245,10 +277,10 @@ function Tablets() {
               ) : (
                 <Button
                   variant="destructive"
-                  disabled={turn.isPending}
-                  onClick={() => turn.mutate({ tablet: asking.tablet, on: false })}
+                  disabled={turn.isPending || remove.isPending}
+                  onClick={() => (asking.to === 'off' ? turn.mutate({ tablet: asking.tablet, on: false }) : remove.mutate(asking.tablet))}
                 >
-                  Turn off
+                  {asking.to === 'off' ? 'Turn off' : 'Remove'}
                 </Button>
               )}
             </DialogFooter>

@@ -39,6 +39,8 @@ model Tenant {
   description                     String?
   createdAt                       DateTime                @default(now())
   updatedAt                       DateTime                @updatedAt
+  /// Kept by a trigger: when something tablets are sent last changed (migration tablet_behind).
+  tabletChangedAt                 DateTime?
   freeBranchOverride              Int                     @default(0)
   onboardingCompletedAt           DateTime?
   ownerPasswordChanged            Boolean                 @default(false)
@@ -110,6 +112,8 @@ model Branch {
   createdAt              DateTime                 @default(now())
   createdBy              String?
   updatedAt              DateTime                 @updatedAt
+  /// Kept by a trigger: when something tablets are sent last changed (migration tablet_behind).
+  tabletChangedAt        DateTime?
   deletedAt              DateTime?
   deletedBy              String?
   createdByUser          User?                    @relation("BranchCreatedBy", fields: [createdBy], references: [id])
@@ -228,6 +232,10 @@ model User {
   deletedBy                 String?
   createdAt                 DateTime                  @default(now())
   updatedAt                 DateTime                  @updatedAt
+  /// Kept by a trigger: when something tablets are sent last changed (migration tablet_behind).
+  tabletChangedAt           DateTime?
+  /// Kept by a trigger: PIN given, changed or taken away, or its owner's name or role changed.
+  staffPinChangedAt         DateTime?
   password                  String?
   initialPasswordSet        Boolean                   @default(false)
   emailNotificationsEnabled Boolean                   @default(true)
@@ -341,6 +349,8 @@ model GymMemberProfile {
   photoVersion             String?
   createdAt                DateTime                    @default(now())
   updatedAt                DateTime                    @updatedAt
+  /// Kept by a trigger: when something tablets are sent last changed (migration tablet_behind).
+  tabletChangedAt          DateTime?
   primaryBranch            Branch?                     @relation("PrimaryBranchProfiles", fields: [primaryBranchId], references: [id])
   tenant                   Tenant                      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   user                     User                        @relation(fields: [userId], references: [id], onDelete: Cascade)
@@ -452,6 +462,8 @@ model GymMemberSubscription {
   nextBillingDate      DateTime?                   @db.Date
   createdAt            DateTime                    @default(now())
   updatedAt            DateTime                    @updatedAt
+  /// Kept by a trigger: when something tablets are sent last changed (migration tablet_behind).
+  tabletChangedAt      DateTime?
   customerTransactions CustomerTransaction[]
   branch               Branch?                     @relation(fields: [branchId], references: [id])
   gymMembershipPlan    GymMembershipPlan           @relation(fields: [gymMembershipPlanId], references: [id])
@@ -613,6 +625,10 @@ model Terminal {
   secretHash   String
   isActive     Boolean       @default(true)
   lastSeenAt   DateTime?
+  /// The last time it was sent everything (GET /sync/pull).
+  lastSyncAt   DateTime?
+  /// Removed by a platform admin. Its taps stay.
+  removedAt    DateTime?
   createdAt    DateTime      @default(now())
   events       Event[]
   tapCooldowns TapCooldown[]
@@ -1024,34 +1040,34 @@ model TerminalPairingCode {
 /// CUSTOM ones are what a person who is IN can pick on the tablet. `code` is the stable
 /// slug made at creation and never changes on rename; reports key off id (fallback code), never name.
 model Activity {
-  id          String       @id @default(uuid())
-  tenantId    String
-  code        String
-  kind        ActivityKind @default(CUSTOM)
-  name        String
+  id             String       @id @default(uuid())
+  tenantId       String
+  code           String
+  kind           ActivityKind @default(CUSTOM)
+  name           String
   /// What "Revert to default" restores. Only set for DEFAULT ones ("IN" / "OUT").
-  defaultName String?
-  sortOrder   Int          @default(0)
+  defaultName    String?
+  sortOrder      Int          @default(0)
   /// "Removed" (CUSTOM only): hidden on tablets, restorable. Rows are never deleted; past time stays on Hours.
-  archivedAt  DateTime?
+  archivedAt     DateTime?
   /// Changes with every new picture (kept in photo storage). Null = no picture.
   pictureVersion String?
   /// From ACTIVITY_ICONS (activity-looks.ts). Never together with a picture.
-  icon        String?
+  icon           String?
   /// From ACTIVITY_COLORS. Null = the usual color.
-  color       String?
+  color          String?
   /// A staff break: in a list of its own, only for people who work shifts (shift-days.ts).
-  forStaff    Boolean      @default(false)
+  forStaff       Boolean      @default(false)
   /// Staff breaks: whether its time is paid, and how long it should last. Only marked on Hours, never cut.
-  paid        Boolean      @default(true)
-  minMinutes  Int?
-  maxMinutes  Int?
+  paid           Boolean      @default(true)
+  minMinutes     Int?
+  maxMinutes     Int?
   /// Who added it. Null for the defaults (made by the system).
-  createdById String?
-  createdAt   DateTime     @default(now())
-  updatedAt   DateTime     @updatedAt
-  tenant      Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  createdBy   User?        @relation("ActivityCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
+  createdById    String?
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  createdBy      User?        @relation("ActivityCreatedBy", fields: [createdById], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, code])
   @@index([tenantId, sortOrder])
@@ -1646,20 +1662,20 @@ enum RatePageProblem {
 /// The official page that is looked at every week, one per benefit. `seenLines` is what a person last
 /// looked at, `lastLines` the last reading. Different = something to look at.
 model OfficialRatePage {
-  benefit       OfficialBenefit  @id
+  benefit      OfficialBenefit  @id
   /// https. {year} becomes the current year.
-  url           String
-  triedAt       DateTime?
-  readAt        DateTime?
-  problem       RatePageProblem?
-  problemText   String?
-  seenLines     Json?
-  lastLines     Json?
-  changedAt     DateTime?
+  url          String
+  triedAt      DateTime?
+  readAt       DateTime?
+  problem      RatePageProblem?
+  problemText  String?
+  seenLines    Json?
+  lastLines    Json?
+  changedAt    DateTime?
   /// Someone looked at the page themselves.
-  lookedAt      DateTime?
-  lookedByName  String?
-  updatedAt     DateTime         @updatedAt
+  lookedAt     DateTime?
+  lookedByName String?
+  updatedAt    DateTime         @updatedAt
 }
 
 enum PayDirection {

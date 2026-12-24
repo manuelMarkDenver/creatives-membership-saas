@@ -2,6 +2,7 @@ import {
   BadRequestException,
   Body,
   Controller,
+  Delete,
   Get,
   Param,
   Patch,
@@ -67,6 +68,13 @@ export class TerminalsAdminController {
       tenantId: body.tenantId,
       terminalId,
     });
+  }
+
+  @Delete(':terminalId')
+  @RequiredRoles(Role.SUPER_ADMIN)
+  async remove(@Param('terminalId') terminalId: string, @Query('tenantId') tenantId: string) {
+    if (!tenantId) throw new BadRequestException('tenantId is required');
+    return this.terminalsService.removeTerminal({ tenantId, terminalId });
   }
 
   @Patch(':terminalId')

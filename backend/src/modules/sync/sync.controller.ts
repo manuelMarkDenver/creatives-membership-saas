@@ -23,6 +23,7 @@ import { PrismaService } from '../../core/prisma/prisma.service';
 import { TerminalAuthGuard } from '../access/guards/terminal-auth.guard';
 import { hashKioskPin, isValidKioskPin, verifyKioskPinAsync } from './kiosk-pin';
 import { SyncHistoryService } from './sync-history.service';
+import { TabletsBehindService } from './tablets-behind.service';
 import { SyncFixesService } from './sync-fixes.service';
 import { SyncPhotosService } from './sync-photos.service';
 import { SyncPullService } from './sync-pull.service';
@@ -45,6 +46,7 @@ export class SyncController {
     private photosService: SyncPhotosService,
     private historyService: SyncHistoryService,
     private fixesService: SyncFixesService,
+    private behind: TabletsBehindService,
   ) {}
 
   /** ?ids=a,b,c: at most 5 are answered. Never 403 here: a tablet takes that as being unpaired. */
@@ -63,6 +65,7 @@ export class SyncController {
   async pull(@Req() req: any, @Query('cursor') cursor?: string, @Query('others') others?: string, @Query('fixes') fixes?: string): Promise<PullResult> {
     const tenantId = terminalTenantId(req.terminal);
     const res = await this.pullService.pull(tenantId, cursor || null);
+    await this.behind.synced(req.terminalId, res.serverTime);
     if (others === undefined) return res; // older tablets
     const branchId = req.terminal.gymId;
     // Extras: a problem with them must never stop a sync. Left out, the tablet asks again next time.

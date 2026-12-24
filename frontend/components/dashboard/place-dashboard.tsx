@@ -4,6 +4,7 @@ import Link from 'next/link'
 import { ChevronRight } from 'lucide-react'
 import { GymWidgets } from '@/components/dashboard/gym-widgets'
 import { PRESENCE_WIDGETS, usePresenceDashboard } from '@/components/dashboard/presence-widgets'
+import { TabletsBehind } from '@/components/dashboard/tablets-behind'
 import { PageHeader } from '@/components/layout/page-header'
 import { useProfile } from '@/lib/hooks/use-gym-users'
 import { standingOf, usePeople } from '@/lib/hooks/use-people'
@@ -37,6 +38,7 @@ export function PlaceDashboard() {
   return (
     <div className="max-w-3xl space-y-8">
       <PageHeader title={`Hello${profile?.firstName ? `, ${profile.firstName}` : ''}`} />
+      {['OWNER', 'MANAGER'].includes(role) && <TabletsBehind tenantId={tenantId ?? ''} />}
       {['OWNER', 'MANAGER', 'STAFF'].includes(role) && <ToDo />}
       {runs(widgets).map((run) => {
         const first = run[0]
