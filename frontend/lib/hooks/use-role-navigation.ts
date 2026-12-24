@@ -40,6 +40,8 @@ export interface NavigationItem {
   peopleWord?: boolean
   /** How many wait for an answer. */
   count?: number
+  /** For the count: only good to know, nobody waits for an answer. */
+  quiet?: boolean
   /** Other addresses that belong to this item, so it stays marked while they are open. */
   also?: string[]
 }
@@ -78,6 +80,8 @@ const PLANS: NavigationItem = {
 const CARDS: NavigationItem = { name: 'Cards', href: '/inventory', icon: CreditCard }
 const BRANCHES: NavigationItem = { name: 'Branches', href: '/locations', icon: MapPin }
 const BILLING: NavigationItem = { name: 'Billing', href: '/billing', icon: Receipt }
+/** Only to look, and how many are not connected. */
+const DEVICES: NavigationItem = { name: 'Devices', href: '/devices', icon: Monitor, quiet: true }
 const SETTINGS: NavigationItem = {
   name: 'Settings',
   href: '/settings',
@@ -124,9 +128,9 @@ function groupsFor(role: Role, placeName?: string): NavigationGroup[] {
         ...(placeName ? [{ title: placeName, items: [PEOPLE, STAFF, TAPS, HOURS, LEAVE_REQUESTS, STAFF_PAY, WORK_DAYS, ACTIVITIES, BRANCHES, BILLING] }] : []),
       ]
     case 'OWNER':
-      return [{ items: [OVERVIEW, PEOPLE, STAFF, TAPS, WALK_INS, HOURS, LEAVE_REQUESTS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
+      return [{ items: [OVERVIEW, PEOPLE, STAFF, TAPS, WALK_INS, HOURS, LEAVE_REQUESTS, STAFF_PAY] }, { items: [PLANS, CARDS, DEVICES, SETTINGS] }]
     case 'MANAGER':
-      return [{ items: [OVERVIEW, PEOPLE, STAFF, TAPS, WALK_INS, HOURS, LEAVE_REQUESTS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
+      return [{ items: [OVERVIEW, PEOPLE, STAFF, TAPS, WALK_INS, HOURS, LEAVE_REQUESTS, STAFF_PAY] }, { items: [PLANS, CARDS, DEVICES, SETTINGS] }]
     case 'ACCOUNTANT':
       return [{ items: [HOURS, LEAVE_REQUESTS, STAFF_PAY, WORK_DAYS] }]
     case 'STAFF':
@@ -148,6 +152,7 @@ export function useRoleNavigation(
   hasStaffPage = false,
   mayPay = false,
   leaveRequests = { isOn: false, waiting: 0 },
+  devicesAway = 0,
 ) {
   const { isOn: hasRequests, waiting } = leaveRequests
   const { groups, phoneItems, moreItems } = useMemo(() => {
@@ -163,6 +168,7 @@ export function useRoleNavigation(
           .map((item) => {
             if (place && item.peopleWord) return { ...item, name: place.words.people }
             if (item === LEAVE_REQUESTS) return { ...item, count: waiting }
+            if (item === DEVICES) return { ...item, count: devicesAway }
             if (place && item === ACTIVITIES) return { ...item, name: activitiesPageName(place) }
             return item
           }),
@@ -175,7 +181,7 @@ export function useRoleNavigation(
         ? all.filter((item) => ['/tenants', '/dashboard', '/members', '/locations'].includes(item.href))
         : (visible[0]?.items ?? []).filter((item) => !item.staffPage && (item.href !== LEAVE_REQUESTS.href || (userRole as string) === 'ACCOUNTANT')).slice(0, 4) // Staff and leave requests are under More; an accountant has room
     return { groups: visible, phoneItems: phone, moreItems: all.filter((item) => !phone.includes(item)) }
-  }, [userRole, place, placeName, hasStaffPage, mayPay, hasRequests, waiting])
+  }, [userRole, place, placeName, hasStaffPage, mayPay, hasRequests, waiting, devicesAway])
 
   return {
     groups,

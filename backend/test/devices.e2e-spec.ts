@@ -14,7 +14,7 @@ import { TerminalsService } from '../src/modules/access/terminals.service';
 const MIN = 60_000;
 const DAY = 24 * 60 * MIN;
 
-describe('Tablets that miss changes (e2e)', () => {
+describe('Devices: connected or not, and what they miss (e2e)', () => {
   let app: INestApplication;
   let prisma: PrismaService;
   const id = randomUUID().slice(0, 8);
@@ -24,8 +24,11 @@ describe('Tablets that miss changes (e2e)', () => {
   let b: Place;
 
   const as = (email: string) => ({ 'x-bypass-auth': 'true', 'x-bypass-user': email });
-  const behind = async (email = a.owner, status = 200) =>
-    (await request(app.getHttpServer()).get('/api/v1/admin/tablets-behind').set(as(email)).expect(status)).body.tablets;
+  const devices = async (email = a.owner, status = 200) =>
+    (await request(app.getHttpServer()).get('/api/v1/admin/devices').set(as(email)).expect(status)).body.devices;
+  /** Only what the first page warns about: missing changes, or not used for a week. */
+  const behind = async (email = a.owner) =>
+    (await devices(email)).filter((t: any) => t.missing || t.state === 'unused').map(({ id, name, branchName, lastSyncAt, missing }: any) => ({ id, name, branchName, lastSyncAt, missing }));
   const text = async (email = a.owner) => (await behind(email)).map((t: any) => t.missing?.text ?? null);
   const pull = async (p = a) => (await request(app.getHttpServer()).get('/api/v1/sync/pull?others=&fixes=').set(p.headers).expect(200)).body;
   const syncedAgo = (ms: number, tablet = a.tablet) =>
@@ -163,8 +166,8 @@ describe('Tablets that miss changes (e2e)', () => {
     await person('Secret', b);
     expect(await behind()).toEqual([]);
     expect((await behind(b.owner)).map((t: any) => [t.name, t.missing.text])).toEqual([['Desk B', 'Secret (new)']]);
-    const picked = await request(app.getHttpServer()).get('/api/v1/admin/tablets-behind').set({ ...as(a.owner), 'x-tenant-id': b.tenantId }).expect(200);
-    expect(picked.body.tablets).toEqual([]);
+    const picked = await request(app.getHttpServer()).get('/api/v1/admin/devices').set({ ...as(a.owner), 'x-tenant-id': b.tenantId }).expect(200);
+    expect(picked.body.devices.map((d: any) => d.name)).toEqual(['Desk A']);
     await settle(b);
   });
 
@@ -192,13 +195,54 @@ describe('Tablets that miss changes (e2e)', () => {
     await prisma.tenant.update({ where: { id: a.tenantId }, data: { crossBranchAccessEnabled: false } });
   });
 
-  it('is not for the front desk or an accountant', async () => {
-    for (const role of ['STAFF', 'ACCOUNTANT'] as const) {
-      const email = login(role.toLowerCase());
-      await user(email, role, a.tenantId);
-      await behind(email, 403);
-    }
-    await request(app.getHttpServer()).get('/api/v1/admin/tablets-behind').expect(401);
+  it('is not for the front desk; an accountant sees that one is away, not what changed', async () => {
+    await user(login('staff'), 'STAFF', a.tenantId);
+    await devices(login('staff'), 403);
+    await user(login('accountant'), 'ACCOUNTANT', a.tenantId);
+    await person('Private');
+    expect(await text()).toEqual(['Private (new)']);
+    expect((await devices(login('accountant'))).map((d: any) => [d.name, d.state, d.missing])).toEqual([['Desk A', 'offline', null]]);
+    await request(app.getHttpServer()).get('/api/v1/admin/devices').expect(401);
+  });
+
+  it('says connected, not connected, not used, never paired and turned off', async () => {
+    const state = async () => (await devices()).map((d: any) => d.state)[0];
+    const at = (data: any) => prisma.terminal.update({ where: { id: a.tablet }, data });
+    await pull();
+    expect(await state()).toBe('connected');
+    await syncedAgo(4 * MIN);
+    expect(await state()).toBe('connected');
+    await syncedAgo(6 * MIN);
+    expect(await state()).toBe('offline');
+    await syncedAgo(7 * DAY);
+    expect(await state()).toBe('unused');
+    await at({ lastSyncAt: null, lastSeenAt: null });
+    expect(await state()).toBe('new');
+    // Away since before syncs were noted: known from lastSeenAt, but not what it misses
+    await at({ lastSeenAt: new Date(Date.now() - 2 * DAY) });
+    await person('Unknown');
+    expect((await devices())[0]).toMatchObject({ state: 'offline', missing: null });
+    await at({ isActive: false });
+    expect(await state()).toBe('off');
+    await at({ isActive: true });
+  });
+
+  it('all places with the owner to contact: only for a platform admin, never demo places or connected ones', async () => {
+    const away = (email: string) => request(app.getHttpServer()).get('/api/v1/admin/devices/away').set(as(email));
+    for (const email of [a.owner, login('accountant')]) await away(email).expect(403);
+    await prisma.user.update({ where: { email: a.owner }, data: { phoneNumber: '0917 000 0000' } });
+    await syncedAgo(2 * DAY);
+    await pull(b);
+    const mine = async () => (await away(login('admin')).expect(200)).body.devices.filter((d: any) => [a.tenantId, b.tenantId].includes(d.placeId));
+    expect(await mine()).toEqual([
+      {
+        id: a.tablet, name: 'Desk A', branchName: 'Main', state: 'offline', lastSyncAt: expect.any(String), placeId: a.tenantId, placeName: expect.any(String),
+        owner: { name: 'ownerA Test', email: a.owner, phone: '0917 000 0000' },
+      },
+    ]);
+    await prisma.tenant.update({ where: { id: a.tenantId }, data: { isDemo: true } });
+    expect(await mine()).toEqual([]);
+    await prisma.tenant.update({ where: { id: a.tenantId }, data: { isDemo: false } });
   });
 
   it('after 7 days it is only "not used", with no changes counted', async () => {

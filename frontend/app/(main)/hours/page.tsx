@@ -18,6 +18,7 @@ import { AddDayDialog } from './add-day'
 import { ByPerson } from './by-person'
 import { CorrectionDialog, EditSpec, HistoryDialog } from './corrections'
 import { DayRow } from './day'
+import { DevicesNote } from './devices-note'
 import { isJustFree, MARK_COLUMNS, markCells, withMarks } from './marks'
 import {
   activitySeconds,
@@ -292,6 +293,7 @@ function Hours({
           </div>
         }
       />
+      <DevicesNote tenantId={tenantId} branchId={branchFilter} to={range.to} />
 
       <div className="space-y-3">
         <div className="flex flex-wrap justify-between gap-x-6 gap-y-3">

@@ -1,6 +1,7 @@
 'use client'
 
 import Link from 'next/link'
+import { AwayDevices } from '@/components/admin/away-devices'
 import { BillingPill } from '@/components/billing/billing-pill'
 import { PlaceDashboard } from '@/components/dashboard/place-dashboard'
 import { PageHeader } from '@/components/layout/page-header'
@@ -54,6 +55,7 @@ function AllPlaces() {
           </div>
         ))}
       </dl>
+      <AwayDevices />
       {(tenants.isError || list.isError || stats.isError) && (
         <p className="text-destructive">Some of this could not load. Refresh the page to try again.</p>
       )}

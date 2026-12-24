@@ -14,17 +14,45 @@ export const UNUSED_AFTER_MS = 7 * DAY;
 /** Tablets keep taps this long (sync-history), and get corrections for a day more. */
 const TAP_DAYS = 31;
 
-export interface TabletBehind {
+/** offline = not connected; unused = not for a week; new = never paired; off = turned off by a platform admin. */
+export type DeviceState = 'connected' | 'offline' | 'unused' | 'new' | 'off';
+
+export interface Device {
   id: string;
   name: string;
+  branchId: string;
   branchName: string;
-  lastSyncAt: string;
-  /** null = not used for a week: nothing to warn about. */
+  state: DeviceState;
+  /** When it was last here. While it is not connected, taps made since then can still be only on the device. */
+  lastSyncAt: string | null;
+  /** Changes made on the website that an offline one doesn't have. */
   missing: { total: number; text: string } | null;
 }
 
+/** For the platform admin, to contact the owner. */
+export interface AwayDevice extends Pick<Device, 'id' | 'name' | 'branchName' | 'state'> {
+  lastSyncAt: string;
+  placeId: string;
+  placeName: string;
+  owner: { name: string; email: string | null; phone: string | null } | null;
+}
+
+const PICK = { id: true, name: true, gymId: true, isActive: true, lastSyncAt: true, lastSeenAt: true } as const;
+type Row = { isActive: boolean; lastSyncAt: Date | null; lastSeenAt: Date | null };
+
+/** Devices away since before lastSyncAt was kept only have lastSeenAt. */
+const lastHere = (t: Row) => t.lastSyncAt ?? t.lastSeenAt;
+
+function stateOf(t: Row, now: number): DeviceState {
+  if (!t.isActive) return 'off';
+  const last = lastHere(t);
+  if (!last) return 'new';
+  const away = now - last.getTime();
+  return away < BEHIND_AFTER_MS ? 'connected' : away < UNUSED_AFTER_MS ? 'offline' : 'unused';
+}
+
 @Injectable()
-export class TabletsBehindService {
+export class DevicesService {
   constructor(private prisma: PrismaService) {}
 
   /** Everything up to `serverTime` was sent. A problem here must never stop a sync. */
@@ -34,37 +62,81 @@ export class TabletsBehindService {
       .catch(() => undefined);
   }
 
-  /** Tablets of the caller's branches that have not synced and miss something. Up to date ones are left out. */
-  async list(caller: Caller & { tenantId: string }): Promise<TabletBehind[]> {
+  /** The devices of the caller's branches. An accountant needs to know that taps may be missing, not what changed. */
+  async list(caller: Caller & { tenantId: string }): Promise<Device[]> {
     const { tenantId } = caller;
     const now = Date.now();
     const branches = await visibleBranches(this.prisma, caller, tenantId);
-    const tablets = await this.prisma.terminal.findMany({
-      where: {
-        gymId: { in: branches.map((b) => b.id) },
-        gym: { tenantId },
-        isActive: true,
-        removedAt: null,
-        lastSyncAt: { lte: new Date(now - BEHIND_AFTER_MS) },
-      },
-      select: { id: true, name: true, gymId: true, lastSyncAt: true },
-      orderBy: { lastSyncAt: 'desc' },
+    const rows = await this.prisma.terminal.findMany({
+      where: { gymId: { in: branches.map((b) => b.id) }, gym: { tenantId }, removedAt: null },
+      select: PICK,
+      orderBy: [{ name: 'asc' }, { createdAt: 'asc' }],
     });
+    return Promise.all(
+      rows.map(async (t) => {
+        const state = stateOf(t, now);
+        // Without lastSyncAt it isn't known what the device has.
+        const changes =
+          state === 'offline' && t.lastSyncAt && caller.role !== Role.ACCOUNTANT
+            ? await this.changes(tenantId, t.gymId, t.id, t.lastSyncAt)
+            : [];
+        return {
+          id: t.id,
+          name: t.name,
+          branchId: t.gymId,
+          branchName: branches.find((b) => b.id === t.gymId)!.name,
+          state,
+          lastSyncAt: lastHere(t)?.toISOString() ?? null,
+          missing: changes.length ? { total: changes.length, text: describeChanges(changes) } : null,
+        };
+      }),
+    );
+  }
 
-    const out: TabletBehind[] = [];
-    for (const t of tablets) {
-      const since = t.lastSyncAt!;
-      const changes = now - since.getTime() >= UNUSED_AFTER_MS ? null : await this.changes(tenantId, t.gymId, t.id, since);
-      if (changes?.length === 0) continue;
-      out.push({
-        id: t.id,
-        name: t.name,
-        branchName: branches.find((b) => b.id === t.gymId)!.name,
-        lastSyncAt: since.toISOString(),
-        missing: changes && { total: changes.length, text: describeChanges(changes) },
+  /** Not connected at any real place, the latest first. Platform admins only. */
+  async away(): Promise<AwayDevice[]> {
+    const now = Date.now();
+    const rows = await this.prisma.terminal.findMany({
+      where: { isActive: true, removedAt: null, gym: { deletedAt: null, tenant: { isDemo: false, status: { notIn: ['SUSPENDED', 'CANCELLED'] } } } },
+      select: {
+        ...PICK,
+        gym: {
+          select: {
+            name: true,
+            tenant: {
+              select: {
+                id: true,
+                name: true,
+                users: {
+                  where: { role: Role.OWNER, deletedAt: null },
+                  orderBy: { createdAt: 'asc' },
+                  take: 1,
+                  select: { firstName: true, lastName: true, email: true, phoneNumber: true },
+                },
+              },
+            },
+          },
+        },
+      },
+    });
+    return rows
+      .map((t) => ({ t, state: stateOf(t, now) }))
+      .filter(({ state }) => state === 'offline' || state === 'unused')
+      .sort((a, b) => lastHere(b.t)!.getTime() - lastHere(a.t)!.getTime())
+      .map(({ t, state }) => {
+        const { tenant } = t.gym;
+        const [o] = tenant.users;
+        return {
+          id: t.id,
+          name: t.name,
+          branchName: t.gym.name,
+          state,
+          lastSyncAt: lastHere(t)!.toISOString(),
+          placeId: tenant.id,
+          placeName: tenant.name,
+          owner: o ? { name: `${o.firstName} ${o.lastName}`.trim(), email: o.email, phone: o.phoneNumber || null } : null,
+        };
       });
-    }
-    return out;
   }
 
   /**

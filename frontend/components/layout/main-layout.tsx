@@ -5,6 +5,7 @@ import Link from 'next/link'
 import { usePathname, useRouter } from 'next/navigation'
 import { MoreHorizontal } from 'lucide-react'
 import { Sheet, SheetContent, SheetDescription, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
+import { useDevices } from '@/lib/hooks/use-devices'
 import { useProfile } from '@/lib/hooks/use-gym-users'
 import { useLeaveRequestCount } from '@/lib/hooks/use-leave-requests'
 import { useHasStaffPage } from '@/lib/hooks/use-people'
@@ -47,17 +48,17 @@ function MenuLink({ item, current, onClick }: { item: NavigationItem; current: b
     >
       <item.icon className="h-5 w-5 shrink-0" />
       <span className="truncate">{item.name}</span>
-      {!!item.count && <Count n={item.count} className="ml-auto" />}
+      {!!item.count && <Count n={item.count} quiet={item.quiet} className="ml-auto" />}
     </Link>
   )
 }
 
-/** How many wait. */
-function Count({ n, className }: { n: number; className?: string }) {
+/** How many wait, or in grey how many are not connected. */
+function Count({ n, quiet, className }: { n: number; quiet?: boolean; className?: string }) {
   return (
-    <span className={cn('min-w-5 rounded-full bg-primary px-1.5 text-center text-xs font-bold leading-5 text-primary-foreground', className)}>
+    <span className={cn('min-w-5 rounded-full px-1.5 text-center text-xs font-bold leading-5', quiet ? 'bg-muted-foreground text-background' : 'bg-primary text-primary-foreground', className)}>
       {n > 99 ? '99+' : n}
-      <span className="sr-only"> waiting</span>
+      <span className="sr-only"> {quiet ? 'not connected' : 'waiting'}</span>
     </span>
   )
 }
@@ -90,6 +91,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
   const canSeePeople = ['SUPER_ADMIN', 'OWNER', 'MANAGER', 'STAFF'].includes(profile?.role as string)
   const { has: hasStaffPage } = useHasStaffPage(canSeePeople)
   const leaveRequests = useLeaveRequestCount()
+  const { devices } = useDevices(profile?.tenantId, ['OWNER', 'MANAGER'].includes(profile?.role as string))
   const { groups, phoneItems, moreItems } = useRoleNavigation(
     profile?.role,
     placeLoaded ? place : undefined,
@@ -97,6 +99,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
     hasStaffPage,
     canUsePay(profile),
     leaveRequests,
+    devices.filter((d) => d.state === 'offline').length,
   )
   const moreCount = moreItems.reduce((n, item) => n + (item.count ?? 0), 0)
   // An accountant only has Hours, leave requests, Staff pay and the schedules, so any other address goes to Hours. The server refuses the rest.
@@ -243,7 +246,7 @@ export default function MainLayout({ children }: MainLayoutProps) {
             >
               <span className="relative">
                 <MoreHorizontal className="h-5 w-5 shrink-0" />
-                {moreCount > 0 && <Count n={moreCount} className="absolute -top-2 left-5" />}
+                {moreCount > 0 && <Count n={moreCount} quiet={moreItems.every((item) => !item.count || item.quiet)} className="absolute -top-2 left-5" />}
               </span>
               More
             </SheetTrigger>
