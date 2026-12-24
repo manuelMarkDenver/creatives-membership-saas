@@ -159,6 +159,8 @@ export type PullResult = {
   others?: OtherTaps;
   /** The website waits for a card tap at this branch until then (ms). null = it doesn't. */
   cardWaitUntil?: number | null;
+  /** Times corrected on the website. Only for tablets that ask (`fixes`: the version they have). */
+  fixes?: WebFixes;
 };
 
 /** `next` goes back as `others` with the next pull. */
@@ -268,3 +270,20 @@ export type HistoryActivity = {
 
 /** Newest first. `nextBefore`: pass it back as ?before= for older ones; null = that was all. */
 export type HistoryPage = { taps: HistoryTap[]; activities: HistoryActivity[]; nextBefore: string | null };
+
+/**
+ * A tap or activity time as the website left it. `id` is the tablet's own for one that was tapped (this
+ * takes its place), or a new one for a time added on the website. `at` null = cancelled.
+ */
+export type WebFix = {
+  id: string;
+  kind: 'TAP' | 'ACTIVITY_START' | 'ACTIVITY_END';
+  memberId: string;
+  at: number | null;
+  activityId: string | null;
+  activityCode: string | null;
+  activityName: string | null;
+};
+
+/** `list` is all of them, and left out when the tablet already has this version. */
+export type WebFixes = { version: string; list?: WebFix[] };

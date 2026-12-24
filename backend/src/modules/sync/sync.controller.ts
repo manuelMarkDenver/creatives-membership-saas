@@ -23,6 +23,7 @@ import { PrismaService } from '../../core/prisma/prisma.service';
 import { TerminalAuthGuard } from '../access/guards/terminal-auth.guard';
 import { hashKioskPin, isValidKioskPin, verifyKioskPinAsync } from './kiosk-pin';
 import { SyncHistoryService } from './sync-history.service';
+import { SyncFixesService } from './sync-fixes.service';
 import { SyncPhotosService } from './sync-photos.service';
 import { SyncPullService } from './sync-pull.service';
 import { SyncPushService } from './sync-push.service';
@@ -43,6 +44,7 @@ export class SyncController {
     private pushService: SyncPushService,
     private photosService: SyncPhotosService,
     private historyService: SyncHistoryService,
+    private fixesService: SyncFixesService,
   ) {}
 
   /** ?ids=a,b,c: at most 5 are answered. Never 403 here: a tablet takes that as being unpaired. */
@@ -58,17 +60,19 @@ export class SyncController {
   }
 
   @Get('pull')
-  async pull(@Req() req: any, @Query('cursor') cursor?: string, @Query('others') others?: string): Promise<PullResult> {
+  async pull(@Req() req: any, @Query('cursor') cursor?: string, @Query('others') others?: string, @Query('fixes') fixes?: string): Promise<PullResult> {
     const tenantId = terminalTenantId(req.terminal);
     const res = await this.pullService.pull(tenantId, cursor || null);
     if (others === undefined) return res; // older tablets
     const branchId = req.terminal.gymId;
     // Extras: a problem with them must never stop a sync. Left out, the tablet asks again next time.
-    const [otherTaps, cardWaitUntil] = await Promise.all([
+    const [otherTaps, cardWaitUntil, webFixes] = await Promise.all([
       this.historyService.others(tenantId, branchId, req.terminalId, String(others)).catch(() => undefined),
       this.historyService.cardWaitUntil(branchId).catch(() => undefined),
+      // Tablets before 0.1.45 don't ask.
+      fixes === undefined ? undefined : this.fixesService.fixes(tenantId, branchId, String(fixes)).catch(() => undefined),
     ]);
-    return { ...res, others: otherTaps, cardWaitUntil };
+    return { ...res, others: otherTaps, cardWaitUntil, ...(webFixes && { fixes: webFixes }) };
   }
 
   /** Asked once after pairing. Only the branch this terminal belongs to. */
