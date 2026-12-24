@@ -89,6 +89,8 @@ export default function BranchesPage() {
             : a.name.localeCompare(b.name),
     )
   const deleted = branches.filter((b) => !b.isActive)
+  // A home has one branch (the server refuses more). One without any can still make or bring back one.
+  const canAddMore = canAdd && !(config.key === 'home' && active.length > 0)
   const { person, people } = everyPlace ? { person: 'Person', people: 'People' } : config.words
   const many = active.length > 1
 
@@ -99,7 +101,7 @@ export default function BranchesPage() {
         about={everyPlace ? 'Every branch of every place. Pick a place at the top to add or change one.' : undefined}
         back={isOwner ? { name: 'Settings', href: '/settings' } : undefined}
         action={
-          canAdd && (
+          canAddMore && (
             <Button onClick={() => setEditing('new')}>
               <Plus />
               Add branch
@@ -214,7 +216,7 @@ export default function BranchesPage() {
         </ul>
       )}
 
-      {canAdd && deleted.length > 0 && (
+      {canAddMore && deleted.length > 0 && (
         <details>
           <summary className="flex min-h-11 cursor-pointer items-center text-sm font-semibold text-muted-foreground">
             Deleted ({deleted.length})

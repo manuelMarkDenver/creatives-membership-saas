@@ -222,7 +222,7 @@ const ENTRIES: [string, Entry][] = [
     'gym',
     payForAccess('Gym', MEMBERS, { ...PASSES_WALK_INS, staffPay: true }),
   ],
-  ['martial-arts', payForAccess('Martial arts / boxing gym', MEMBERS)],
+  ['martial-arts', payForAccess('Martial arts / boxing gym', MEMBERS, PASSES_WALK_INS)],
   ['crossfit', classPacks('CrossFit / training box', MEMBERS, [VISIT_PACKS])],
   ['dance', classPacks('Dance studio', STUDENTS, [VISIT_PACKS])],
   [
