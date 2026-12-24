@@ -18,6 +18,8 @@ import { TerminalPairingService } from './terminal-pairing.service';
 import { HoursController } from './hours.controller';
 import { HoursService } from './hours.service';
 import { HoursCorrectionsService } from './hours-corrections.service';
+import { TapsController } from './taps.controller';
+import { TapsService } from './taps.service';
 
 @Module({
   imports: [PrismaModule, forwardRef(() => DailyModule)],
@@ -27,6 +29,7 @@ import { HoursCorrectionsService } from './hours-corrections.service';
     TerminalsAdminController,
     InventoryOwnerController,
     HoursController,
+    TapsController,
   ],
   providers: [
     AccessService,
@@ -41,6 +44,7 @@ import { HoursCorrectionsService } from './hours-corrections.service';
     TerminalPairingService,
     HoursService,
     HoursCorrectionsService,
+    TapsService,
   ],
   exports: [TerminalsService, EventsService, CardAssignmentService, TerminalPairingService],
 })

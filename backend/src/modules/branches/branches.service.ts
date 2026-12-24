@@ -14,6 +14,7 @@ import {
   UpdateUserBranchAccessDto,
 } from './dto/branch.dto';
 import { assertSameTenant, TenantCaller } from '../../core/guard/tenant-scope';
+import { resolvePlaceType } from '../place-types/place-types';
 
 /** A member's card works at the branch that holds it, so it moves with them. */
 async function moveMemberCards(
@@ -53,7 +54,23 @@ export class BranchesService {
     assertSameTenant(caller, branch.tenantId, 'Branch not found');
   }
 
+  /** A home has one flat price and one branch. Homes that already have more keep them. */
+  private async assertMayAddBranch(tenantId: string) {
+    const tenant = await this.prisma.tenant.findUnique({
+      where: { id: tenantId },
+      select: { placeType: true },
+    });
+    if (!tenant || resolvePlaceType(tenant.placeType).key !== 'home') return;
+    const open = await this.prisma.branch.count({
+      where: { tenantId, isActive: true },
+    });
+    if (open > 0) throw new ConflictException('A home has one branch');
+  }
+
   async createBranch(createBranchDto: CreateBranchDto) {
+    if (createBranchDto.tenantId) {
+      await this.assertMayAddBranch(createBranchDto.tenantId);
+    }
     try {
       if (!createBranchDto.tenantId) {
         throw new BadRequestException(
@@ -475,6 +492,8 @@ export class BranchesService {
     if (branch.isActive) {
       throw new ConflictException('Branch is already active');
     }
+
+    await this.assertMayAddBranch(branch.tenantId);
 
     // Check for main branch conflict
     await this.validateMainBranchConflict(branch);

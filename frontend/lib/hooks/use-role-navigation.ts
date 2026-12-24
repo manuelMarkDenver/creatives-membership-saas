@@ -6,6 +6,7 @@ import {
   CalendarDays,
   Clock,
   CreditCard,
+  DoorOpen,
   Home,
   IdCard,
   Landmark,
@@ -52,6 +53,8 @@ export interface NavigationGroup {
 const OVERVIEW: NavigationItem = { name: 'Overview', href: '/dashboard', icon: Home }
 const PEOPLE: NavigationItem = { name: 'People', href: '/members', icon: Users, peopleWord: true }
 const STAFF: NavigationItem = { name: 'Staff', href: '/team', icon: IdCard, staffPage: true }
+/** Refused taps too. Not for the front desk: owners check the desk with it. */
+const TAPS: NavigationItem = { name: 'Taps', href: '/taps', icon: DoorOpen }
 const WALK_INS: NavigationItem = { name: 'Walk-ins', href: '/daily', icon: CalendarDays, feature: 'walkIns' }
 const HOURS: NavigationItem = { name: 'Hours', href: '/hours', icon: Clock, feature: 'hours' }
 /** An add-on, only for logins that may see pay (lib/pay-access.ts). */
@@ -118,12 +121,12 @@ function groupsFor(role: Role, placeName?: string): NavigationGroup[] {
       return [
         { title: 'All places', items: ALL_PLACES },
         // The rest works on one place, so it needs one to be picked.
-        ...(placeName ? [{ title: placeName, items: [PEOPLE, STAFF, HOURS, LEAVE_REQUESTS, STAFF_PAY, WORK_DAYS, ACTIVITIES, BRANCHES, BILLING] }] : []),
+        ...(placeName ? [{ title: placeName, items: [PEOPLE, STAFF, TAPS, HOURS, LEAVE_REQUESTS, STAFF_PAY, WORK_DAYS, ACTIVITIES, BRANCHES, BILLING] }] : []),
       ]
     case 'OWNER':
-      return [{ items: [OVERVIEW, PEOPLE, STAFF, WALK_INS, HOURS, LEAVE_REQUESTS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
+      return [{ items: [OVERVIEW, PEOPLE, STAFF, TAPS, WALK_INS, HOURS, LEAVE_REQUESTS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
     case 'MANAGER':
-      return [{ items: [OVERVIEW, PEOPLE, STAFF, WALK_INS, HOURS, LEAVE_REQUESTS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
+      return [{ items: [OVERVIEW, PEOPLE, STAFF, TAPS, WALK_INS, HOURS, LEAVE_REQUESTS, STAFF_PAY] }, { items: [PLANS, CARDS, SETTINGS] }]
     case 'ACCOUNTANT':
       return [{ items: [HOURS, LEAVE_REQUESTS, STAFF_PAY, WORK_DAYS] }]
     case 'STAFF':
