@@ -94,7 +94,7 @@ export function PlaceFeatures({ tenantId, placeName }: { tenantId: string; place
       <div>
         <h3 className="flex min-h-9 items-center text-sm font-semibold text-muted-foreground">Paid add-ons</h3>
         <ul className="divide-y">
-          {data.addOns.map((a) => row(a, <Badge variant="secondary">{priceOf(a)}</Badge>))}
+          {data.addOns.map((a) => row(a, <Badge variant="secondary" className="whitespace-normal">{priceOf(a)}</Badge>))}
         </ul>
       </div>
 
@@ -167,7 +167,7 @@ export function PlaceFeatures({ tenantId, placeName }: { tenantId: string; place
 /** Amber when it is switched that way now, or about to be. */
 function Misfit({ now, children }: { now: boolean; children: React.ReactNode }) {
   return (
-    <span className={`flex items-start gap-1.5 text-sm ${now ? 'text-amber-800 dark:text-amber-300' : 'text-muted-foreground'}`}>
+    <span className={`flex items-start gap-1.5 text-left text-sm ${now ? 'text-amber-800 dark:text-amber-300' : 'text-muted-foreground'}`}>
       <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
       <span>
         {now ? 'Doesn’t match this kind of place.' : 'May not match this kind of place.'} {children}
