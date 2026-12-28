@@ -15,6 +15,8 @@ export interface PlaceSwitch {
   blocked: string | null
   /** What to say before it is switched from where it is now. */
   confirm: string | null
+  /** The position that doesn't match this kind of place, and why. Not there while the server is older. */
+  misfit?: { when: boolean; why: string } | null
 }
 export interface FeatureSwitch extends PlaceSwitch {
   /** What this kind of place normally has. */
@@ -31,6 +33,8 @@ export interface AddOnSwitch extends PlaceSwitch {
 export interface PlaceFeaturesList {
   /** The kind of place, in words. */
   kind: string
+  /** Which of the four groups it is in. Not there while the server is older. */
+  group?: string
   features: FeatureSwitch[]
   addOns: AddOnSwitch[]
   ownerChoices: { key: string; name: string; about: string; on: boolean }[]

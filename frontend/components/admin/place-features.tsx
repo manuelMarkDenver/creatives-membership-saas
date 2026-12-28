@@ -1,6 +1,7 @@
 'use client'
 
 import { useState } from 'react'
+import { TriangleAlert } from 'lucide-react'
 import { Section } from '@/components/members/section'
 import { Badge } from '@/components/ui/badge'
 import { Button } from '@/components/ui/button'
@@ -23,6 +24,9 @@ const CHANGED = (
     Changed by hand
   </Badge>
 )
+
+/** Switching it now puts it where it doesn't match the kind of place. */
+const wouldNotFit = (s: PlaceSwitch) => !!s.misfit && s.misfit.when === !s.on
 
 const onOff = (on: boolean) => (on ? 'on' : 'off')
 
@@ -54,7 +58,7 @@ export function PlaceFeatures({ tenantId, placeName }: { tenantId: string; place
   const isOn = (s: PlaceSwitch) => (saving && saving !== 'usual' && saving.key === s.key ? saving.on : s.on)
   const flip = (s: PlaceSwitch) => {
     if (saving) return
-    if (s.confirm) setAsking(s)
+    if (s.confirm || wouldNotFit(s)) setAsking(s)
     else change.mutate({ key: s.key, on: !s.on })
   }
   const row = (s: PlaceSwitch, badge: React.ReactNode, note?: string) => (
@@ -65,7 +69,7 @@ export function PlaceFeatures({ tenantId, placeName }: { tenantId: string; place
     <Section title="Features and add-ons">
       <div>
         <div className="flex min-h-9 flex-wrap items-center justify-between gap-x-4">
-          <h3 className="text-sm font-semibold text-muted-foreground">Come with the kind of place: {data.kind}</h3>
+          <h3 className="text-sm font-semibold text-muted-foreground">Come with the kind of place: {data.kind}{data.group && data.group !== 'Other' && ` (${data.group})`}</h3>
           {changed.length > 0 && (
             <button
               type="button"
@@ -137,6 +141,7 @@ export function PlaceFeatures({ tenantId, placeName }: { tenantId: string; place
                 <DialogDescription>
                   For {placeName}. {asking.confirm}
                 </DialogDescription>
+                {wouldNotFit(asking) && <Misfit now>{asking.misfit?.why}</Misfit>}
               </DialogHeader>
             )}
             <DialogFooter>
@@ -156,6 +161,18 @@ export function PlaceFeatures({ tenantId, placeName }: { tenantId: string; place
         </Dialog>
       )}
     </Section>
+  )
+}
+
+/** Amber when it is switched that way now, or about to be. */
+function Misfit({ now, children }: { now: boolean; children: React.ReactNode }) {
+  return (
+    <span className={`flex items-start gap-1.5 text-sm ${now ? 'text-amber-800 dark:text-amber-300' : 'text-muted-foreground'}`}>
+      <TriangleAlert className="mt-0.5 size-4 shrink-0" aria-hidden />
+      <span>
+        {now ? 'Doesn’t match this kind of place.' : 'May not match this kind of place.'} {children}
+      </span>
+    </span>
   )
 }
 
@@ -182,6 +199,9 @@ function Row(props: {
           </span>
           <span className="block text-sm text-muted-foreground">{item.about}</span>
           {note && <span className="block text-sm">{note}</span>}
+          {item.misfit && (item.misfit.when || !on) && (
+            <Misfit now={on === item.misfit.when}>{item.misfit.why}</Misfit>
+          )}
         </span>
         <span className="flex shrink-0 items-center gap-2">
           <span className={`w-7 text-right text-sm font-semibold ${on ? '' : 'text-muted-foreground'}`}>{on ? 'On' : 'Off'}</span>

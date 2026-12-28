@@ -159,6 +159,44 @@ describe('Features and add-ons per place (e2e)', () => {
     await http().get(`${URL}/${randomUUID()}`).set(as(admin)).expect(404);
   });
 
+  it('says what does not match the kind of place, and still lets it be switched', async () => {
+    const { id } = await makePlace('home');
+    const list = await see(id);
+    expect(list).toMatchObject({ kind: 'Home / family', group: 'Households' });
+    for (const key of ['staffHours', 'staffPay', 'crossBranch'])
+      expect(row(list, key)).toMatchObject({ on: false, blocked: null, misfit: { when: true, why: expect.any(String) } });
+    expect(row(list, 'hours')).toMatchObject({ on: true, misfit: { when: false } });
+    expect(row(list, 'activities').misfit).toBeNull();
+    // What is locked says why it is locked, nothing more.
+    expect(row(list, 'plans')).toMatchObject({ blocked: 'Nobody pays at this kind of place.', misfit: null });
+    // Looking changed nothing, and a mismatch is not refused.
+    expect((await stored(id)).featureOverrides).toBeNull();
+    await flip(id, 'staffHours', true).expect(200);
+    expect(row(await see(id), 'staffHours')).toMatchObject({ on: true, misfit: { when: true } });
+    expect((await stored(id)).featureOverrides).toEqual({ staffHours: true });
+
+    const gym = await see((await makePlace('gym')).id);
+    expect(gym.group).toBe('Memberships');
+    expect(row(gym, 'activities').misfit.when).toBe(true);
+    expect(row(gym, 'staffHours').misfit).toBeNull();
+  });
+
+  it('lists the kinds under the four groups, and keeps the old headings for older websites', async () => {
+    const { templates, groups, types } = (await http().get('/api/v1/place-types').expect(200)).body;
+    expect(templates.map((t: any) => t.label)).toEqual(['Memberships', 'Workplaces', 'Communities', 'Households', 'Other']);
+    for (const t of types) {
+      expect(templates.map((x: any) => x.key)).toContain(t.template);
+      expect(groups.map((x: any) => x.key)).toContain(t.group);
+    }
+  });
+
+  it('a household has one branch, other places can have more', async () => {
+    for (const [kind, status] of [['home', 409], ['office', 201], ['gym', 201]] as const) {
+      const { id } = await makePlace(kind);
+      await http().post('/api/v1/branches').set(as(admin)).send({ name: 'Second', address: 'Here', tenantId: id }).expect(status);
+    }
+  });
+
   it('asks first only when the place uses it, and says what happens', async () => {
     const { id, branchId } = await makePlace('gym');
     let list = await see(id);

@@ -38,6 +38,8 @@ export interface PlaceTypeDefinition {
   key: string
   label: string
   group: string
+  /** One of the four groups people see, or 'other'. Not there while the server is older than the website. */
+  template?: string
   words: { person: string; people: string; in: string; out: string }
   memberBilling: MemberBilling
   features: PlaceFeatures
@@ -62,7 +64,12 @@ export const hasPageFor = (place: PlaceConfig, feature: FeatureKey) =>
 /** The activities page only has the staff breaks where activities are off. */
 export const activitiesPageName = (place: PlaceConfig) => (place.features.activities ? 'Activities' : 'Staff breaks')
 
+/** A household has one branch (place-templates.ts on the server, which refuses more). */
+export const hasOneBranch = (place: PlaceConfig) => place.template === 'households' || place.key === 'home'
+
 export interface PlaceTypesList {
+  /** The four groups and "Other". Not there while the server is older than the website. */
+  templates?: { key: string; label: string }[]
   groups: { key: string; label: string }[]
   types: PlaceTypeDefinition[]
   featureKeys: FeatureKey[]

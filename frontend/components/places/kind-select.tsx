@@ -15,6 +15,10 @@ import { usePlaceTypes } from '@/lib/place-types'
 export function KindSelect(props: { id: string; value: string; onChange: (key: string) => void }) {
   const { data, isError } = usePlaceTypes()
   const kind = data?.types.find((t) => t.key === props.value)
+  // An older server only knows the headings from before the four groups.
+  const sections = data?.templates
+    ? data.templates.map((g) => ({ ...g, kinds: data.types.filter((t) => t.template === g.key) }))
+    : data?.groups.map((g) => ({ ...g, kinds: data.types.filter((t) => t.group === g.key) }))
   return (
     <div className="space-y-1.5">
       <Select value={props.value} onValueChange={props.onChange}>
@@ -22,16 +26,14 @@ export function KindSelect(props: { id: string; value: string; onChange: (key: s
           <SelectValue placeholder={data ? 'Pick one' : 'Loading...'} />
         </SelectTrigger>
         <SelectContent className="max-h-80">
-          {data?.groups.map((group) => (
+          {sections?.map((group) => (
             <SelectGroup key={group.key}>
               <SelectLabel>{group.label}</SelectLabel>
-              {data.types
-                .filter((t) => t.group === group.key)
-                .map((t) => (
-                  <SelectItem key={t.key} value={t.key}>
-                    {t.label}
-                  </SelectItem>
-                ))}
+              {group.kinds.map((t) => (
+                <SelectItem key={t.key} value={t.key}>
+                  {t.label}
+                </SelectItem>
+              ))}
             </SelectGroup>
           ))}
         </SelectContent>

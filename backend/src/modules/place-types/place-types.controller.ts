@@ -18,6 +18,7 @@ import {
   PLACE_TYPES,
   resolvePlaceConfig,
 } from './place-types';
+import { PLACE_TEMPLATES } from './place-templates';
 
 /** Place types: the list (for the super admin's select) and the current place's resolved config. */
 @Controller('place-types')
@@ -28,6 +29,9 @@ export class PlaceTypesController {
   @Get()
   list() {
     return {
+      /** The four groups of the chooser, then "Other". */
+      templates: Object.entries(PLACE_TEMPLATES).map(([key, { label }]) => ({ key, label })),
+      /** The headings of websites from before the four groups. */
       groups: PLACE_GROUPS,
       types: PLACE_TYPES,
       featureKeys: FEATURE_KEYS,
