@@ -15,6 +15,7 @@ import {
 } from './dto/branch.dto';
 import { assertSameTenant, TenantCaller } from '../../core/guard/tenant-scope';
 import { resolvePlaceType } from '../place-types/place-types';
+import { PLACE_TEMPLATES } from '../place-types/place-templates';
 import { countryOf, phoneToSave } from '../../common/utils/ph-phone';
 
 /** A member's card works at the branch that holds it, so it moves with them. */
@@ -61,11 +62,13 @@ export class BranchesService {
       where: { id: tenantId },
       select: { placeType: true },
     });
-    if (!tenant || resolvePlaceType(tenant.placeType).key !== 'home') return;
+    if (!tenant) return;
+    const { maxBranches } = PLACE_TEMPLATES[resolvePlaceType(tenant.placeType).template];
+    if (maxBranches === null) return;
     const open = await this.prisma.branch.count({
       where: { tenantId, isActive: true },
     });
-    if (open > 0) throw new ConflictException('A home has one branch');
+    if (open >= maxBranches) throw new ConflictException('A home has one branch');
   }
 
   async createBranch(createBranchDto: CreateBranchDto) {

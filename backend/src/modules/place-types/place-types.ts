@@ -5,7 +5,11 @@
  * GET /place-types (and /place-types/current); the tablet gets it on every sync pull.
  * Neither keeps its own copy beyond a fallback for when the server hasn't answered yet.
  *
- * To add a kind of place, add one PLACE_TYPES entry. Every widget key must be in DASHBOARD_WIDGETS
+ * Every kind belongs to one of four groups: the group says who pays, the price group, the limits and
+ * what doesn't fit (place-templates.ts), and the usual features (TEMPLATE_FEATURES). A kind adds its words and its few exceptions. One place
+ * can still differ, with the super admin's switches.
+ *
+ * To add a kind of place, add one ENTRIES line with its group. Every widget key must be in DASHBOARD_WIDGETS
  * (place-types.spec.ts checks this).
  *
  * The 31 kinds come from the "Tap access beyond gyms" study (the same keys as the login page's
@@ -13,10 +17,15 @@
  */
 
 import { ADD_ON_FEATURE_KEYS, ADD_ONS, type AddOnFeatureKey } from './feature-list';
+import { PLACE_TEMPLATES, type PlaceTemplateKey } from './place-templates';
 
 /** How the place charges its people. NONE: the place pays Tap1k; its people never pay and never expire. */
 export type MemberBilling = 'PASSES' | 'NONE';
 
+/**
+ * How the taps work at a kind of place. Not the four groups people see: those are `template`.
+ * Installed tablets read 'time-clock' from this, so these keys must not change.
+ */
 export type PlaceGroupKey =
   | 'pay-for-access'
   | 'class-packs'
@@ -83,6 +92,8 @@ export interface PlaceTypeDefinition {
   key: string;
   label: string;
   group: PlaceGroupKey;
+  /** Which of the four groups it is in ('other' for `general`). */
+  template: PlaceTemplateKey;
   words: PlaceWords;
   memberBilling: MemberBilling;
   features: PlaceFeatures;
@@ -137,6 +148,13 @@ const NO_MONEY: PlaceFeatures = {
 };
 /** Places with staff besides the people they are for. */
 const NO_MONEY_STAFF: PlaceFeatures = { ...NO_MONEY, staffHours: true };
+/** The features a group starts with. A kind that differs says so in its entry. */
+const TEMPLATE_FEATURES: Record<Exclude<PlaceTemplateKey, 'other'>, PlaceFeatures> = {
+  memberships: PASSES,
+  workplaces: NO_MONEY,
+  communities: NO_MONEY_STAFF,
+  households: NO_MONEY,
+};
 
 const w = (person: string, people: string): PlaceWords => ({
   person,
@@ -151,18 +169,19 @@ const WORKERS = w('Worker', 'Workers');
 const RESIDENTS = w('Resident', 'Residents');
 const PLAYERS = w('Player', 'Players');
 
-type Entry = Omit<PlaceTypeDefinition, 'key'>;
+/** Who pays is the group's to say, so no kind sets it. */
+type Entry = Omit<PlaceTypeDefinition, 'key' | 'memberBilling'>;
 
 const payForAccess = (
   label: string,
   words: PlaceWords,
-  features = PASSES,
+  features = TEMPLATE_FEATURES.memberships,
   notAvailable: string[] = [],
 ): Entry => ({
   label,
   group: 'pay-for-access',
+  template: 'memberships',
   words,
-  memberBilling: 'PASSES',
   features,
   dashboard: GYM_DASHBOARD,
   notAvailable,
@@ -174,9 +193,9 @@ const classPacks = (
 ): Entry => ({
   label,
   group: 'class-packs',
+  template: 'memberships',
   words,
-  memberBilling: 'PASSES',
-  features: PASSES,
+  features: TEMPLATE_FEATURES.memberships,
   dashboard: GYM_DASHBOARD,
   notAvailable,
 });
@@ -188,23 +207,24 @@ const perHour = (
 ): Entry => ({
   label,
   group: 'per-hour',
+  template: 'memberships',
   words,
-  memberBilling: 'PASSES',
   features,
   dashboard: PER_HOUR_DASHBOARD,
   notAvailable,
 });
 const noMoney = (
+  template: 'workplaces' | 'communities' | 'households',
   group: 'time-clock' | 'attendance' | 'home-and-dorm',
   label: string,
   words: PlaceWords,
   notAvailable: string[] = [],
-  features = NO_MONEY,
+  features = TEMPLATE_FEATURES[template],
 ): Entry => ({
   label,
   group,
+  template,
   words,
-  memberBilling: 'NONE',
   features,
   dashboard: PRESENCE_DASHBOARD,
   notAvailable,
@@ -265,25 +285,25 @@ const ENTRIES: [string, Entry][] = [
   // Workplaces
   [
     'office',
-    noMoney('time-clock', 'Office', EMPLOYEES, [
+    noMoney('workplaces', 'time-clock', 'Office', EMPLOYEES, [
       'Late, undertime and overtime counts',
     ]),
   ],
   [
     'staff-shifts',
-    noMoney('time-clock', 'Clinic / shop (staff shifts)', EMPLOYEES, [
+    noMoney('workplaces', 'time-clock', 'Clinic / shop (staff shifts)', EMPLOYEES, [
       'Shift times and late counts',
     ]),
   ],
   [
     'construction',
-    noMoney('time-clock', 'Construction site / warehouse', WORKERS, [
+    noMoney('workplaces', 'time-clock', 'Construction site / warehouse', WORKERS, [
       'Longer offline limit',
     ]),
   ],
   [
     'farm',
-    noMoney('time-clock', 'Farm / plantation', WORKERS, [
+    noMoney('workplaces', 'time-clock', 'Farm / plantation', WORKERS, [
       'Longer offline limit',
     ]),
   ],
@@ -291,21 +311,21 @@ const ENTRIES: [string, Entry][] = [
   [
     'dorm',
     noMoney(
+      'communities',
       'home-and-dorm',
       'Dorm / boarding house',
       RESIDENTS,
       ['Visitor log'],
-      NO_MONEY_STAFF,
     ),
   ],
   [
     'subdivision',
     noMoney(
+      'communities',
       'home-and-dorm',
       'Subdivision gate',
       RESIDENTS,
       [GATE_HARDWARE, 'Vehicle readers'],
-      NO_MONEY_STAFF,
     ),
   ],
   ['condo', payForAccess('Condo amenities', RESIDENTS)],
@@ -313,11 +333,11 @@ const ENTRIES: [string, Entry][] = [
   [
     'school',
     noMoney(
+      'communities',
       'attendance',
       'Private school / daycare',
       STUDENTS,
       ['Parent text messages'],
-      NO_MONEY_STAFF,
     ),
   ],
   ['driving-school', classPacks('Driving school', STUDENTS, [VISIT_PACKS])],
@@ -331,11 +351,10 @@ const ENTRIES: [string, Entry][] = [
   [
     'community-center',
     noMoney(
+      'communities',
       'attendance',
       'Senior / community center',
       MEMBERS,
-      [],
-      NO_MONEY_STAFF,
     ),
   ],
   // Leisure
@@ -365,7 +384,8 @@ const ENTRIES: [string, Entry][] = [
     ]),
   ],
   // Community
-  ['church', noMoney('attendance', 'Church / organization', MEMBERS)],
+  // Its members do the work, so no separate staff.
+  ['church', noMoney('communities', 'attendance', 'Church / organization', MEMBERS, [], NO_MONEY)],
   [
     'events',
     payForAccess(
@@ -379,6 +399,7 @@ const ENTRIES: [string, Entry][] = [
   [
     'home',
     noMoney(
+      'households',
       'home-and-dorm',
       'Home / family',
       w('Family member', 'Family members'),
@@ -393,6 +414,7 @@ const ENTRIES: [string, Entry][] = [
         staffHours: false,
       }),
       group: 'general',
+      template: 'other',
     },
   ],
 ];
@@ -400,6 +422,7 @@ const ENTRIES: [string, Entry][] = [
 export const PLACE_TYPES: PlaceTypeDefinition[] = ENTRIES.map(([key, e]) => ({
   key,
   ...e,
+  memberBilling: PLACE_TEMPLATES[e.template].memberBilling,
 }));
 
 export const PLACE_TYPE_KEYS = PLACE_TYPES.map((t) => t.key);

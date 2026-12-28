@@ -7,6 +7,7 @@
  *
  * This is not the gym's own member plans (GymMembershipPlan).
  */
+import { PLACE_TEMPLATES } from './place-templates';
 import { resolvePlaceType } from './place-types';
 
 export const PRICE_GROUP_KEYS = ['tens', 'bands', 'home'] as const;
@@ -85,7 +86,5 @@ export function isPriceGroupKey(key: unknown): key is PriceGroupKey {
 export function priceGroupForPlaceType(
   placeType: string | null | undefined,
 ): PriceGroupKey {
-  const type = resolvePlaceType(placeType);
-  if (type.key === 'home') return 'home';
-  return type.memberBilling === 'PASSES' ? 'bands' : 'tens';
+  return PLACE_TEMPLATES[resolvePlaceType(placeType).template].priceGroup;
 }

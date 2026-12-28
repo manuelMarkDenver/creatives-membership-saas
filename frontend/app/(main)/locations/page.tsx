@@ -16,7 +16,7 @@ import { useBranchPerformance, useRevenueMetrics, type TimePeriod } from '@/lib/
 import { useBilling } from '@/lib/hooks/use-billing'
 import { useBranchesByTenant, useBranchesSystemWide } from '@/lib/hooks/use-branches'
 import { useProfile } from '@/lib/hooks/use-gym-users'
-import { usePlaceConfig } from '@/lib/place-types'
+import { hasOneBranch, usePlaceConfig } from '@/lib/place-types'
 import { peso } from '@/lib/utils/peso'
 import type { Branch } from '@/types'
 
@@ -89,8 +89,8 @@ export default function BranchesPage() {
             : a.name.localeCompare(b.name),
     )
   const deleted = branches.filter((b) => !b.isActive)
-  // A home has one branch (the server refuses more). One without any can still make or bring back one.
-  const canAddMore = canAdd && !(config.key === 'home' && active.length > 0)
+  // A household has one branch (the server refuses more). One without any can still make or bring back one.
+  const canAddMore = canAdd && !(hasOneBranch(config) && active.length > 0)
   const { person, people } = everyPlace ? { person: 'Person', people: 'People' } : config.words
   const many = active.length > 1
 

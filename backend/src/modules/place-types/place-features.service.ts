@@ -15,6 +15,7 @@ import {
   type FeatureOverrides,
   type PlaceConfig,
 } from './place-types';
+import { PLACE_TEMPLATES, type Misfit } from './place-templates';
 
 type SwitchKey = BaseFeatureKey | AddOnKey;
 
@@ -65,6 +66,8 @@ export class PlaceFeaturesService {
     const confirm = await this.confirmations(place, config);
     return {
       kind: config.label,
+      /** Which of the four groups the kind is in. */
+      group: PLACE_TEMPLATES[config.template].label,
       features: BASE_FEATURE_KEYS.map((key) => ({
         key,
         ...FEATURE_LIST[key],
@@ -72,6 +75,7 @@ export class PlaceFeaturesService {
         usual: config.typeFeatures[key],
         changed: key in config.overrides,
         blocked: this.blocked(config, key),
+        misfit: this.misfit(config, key),
         /** What switching it now does to things the place already has; null: nothing to ask. */
         confirm: confirm[key] ?? null,
       })),
@@ -84,6 +88,7 @@ export class PlaceFeaturesService {
         freeForNow,
         on: this.hasAddOn(place, config, key),
         blocked: this.blocked(config, key),
+        misfit: this.misfit(config, key),
         confirm: confirm[key] ?? null,
       })),
       ownerChoices: [{ key: 'tabletPhotos', ...TABLET_PHOTOS, on: place.tabletPhotosEnabled }],
@@ -155,6 +160,12 @@ export class PlaceFeaturesService {
     const need = FEATURE_NEEDS[key as FeatureKey] ?? addOnOf(key)?.needs;
     if (need && !config.features[need]) return `Needs the ${FEATURE_LIST[need as BaseFeatureKey].name}.`;
     return null;
+  }
+
+  /** When a switch doesn't match this kind of place, and why. Only information: nothing is switched or refused. */
+  private misfit(config: PlaceConfig, key: SwitchKey): Misfit | null {
+    if (this.blocked(config, key)) return null;
+    return PLACE_TEMPLATES[config.template].misfits[key] ?? null;
   }
 
   /** What to say before a switch is flipped from where it is now. Only for things the place has. */

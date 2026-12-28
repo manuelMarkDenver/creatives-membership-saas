@@ -10,6 +10,7 @@ import {
   resolvePlaceConfig,
   resolvePlaceType,
 } from './place-types';
+import { PLACE_TEMPLATES } from './place-templates';
 
 describe('place types registry', () => {
   it('has the 31 kinds of place from the study, plus home and general', () => {
@@ -102,6 +103,39 @@ describe('place types registry', () => {
   it('maps the old category', () => {
     expect(placeTypeForCategory('GYM')).toBe('gym');
     expect(placeTypeForCategory('OTHER')).toBe('general');
+  });
+});
+
+describe('the four groups', () => {
+  const kinds = (template: string) => PLACE_TYPES.filter((t) => t.template === template).map((t) => t.key).sort();
+
+  it('hold every kind once; only general is in none', () => {
+    expect(kinds('memberships')).toHaveLength(22);
+    expect(kinds('workplaces')).toEqual(['construction', 'farm', 'office', 'staff-shifts']);
+    expect(kinds('communities')).toEqual(['church', 'community-center', 'dorm', 'school', 'subdivision']);
+    expect(kinds('households')).toEqual(['home']);
+    expect(kinds('other')).toEqual(['general']);
+  });
+
+  it('say who pays', () => {
+    for (const t of PLACE_TYPES) expect([t.key, t.memberBilling]).toEqual([t.key, PLACE_TEMPLATES[t.template].memberBilling]);
+  });
+
+  it('only households have a maximum of branches', () => {
+    expect(Object.entries(PLACE_TEMPLATES).filter(([, t]) => t.maxBranches !== null).map(([k, t]) => [k, t.maxBranches])).toEqual([['households', 1]]);
+  });
+
+  it('leave the groups installed tablets read as they were', () => {
+    expect(PLACE_TYPES.filter((t) => t.group === 'time-clock').map((t) => t.key).sort()).toEqual(kinds('workplaces'));
+  });
+
+  it('never call what a kind usually has a mismatch, and explain only what can be switched', () => {
+    for (const t of PLACE_TYPES)
+      for (const [key, misfit] of Object.entries(PLACE_TEMPLATES[t.template].misfits)) {
+        const usual = t.features[key as keyof typeof t.features] ?? false; // crossBranch starts off everywhere
+        expect([t.key, key, usual]).not.toEqual([t.key, key, misfit.when]);
+        if (t.memberBilling === 'NONE') expect(MONEY_FEATURES).not.toContain(key);
+      }
   });
 });
 
