@@ -736,7 +736,7 @@
                   "",
                   "pm.test(\"User was updated\", function () {",
                   "    const jsonData = pm.response.json();",
-                  "    pm.expect(jsonData.phoneNumber).to.eql('09171111111');",
+                  "    pm.expect(jsonData.phoneNumber).to.eql('+639171111111');",
                   "    pm.expect(jsonData.businessData.membershipType).to.eql('Platinum');",
                   "});"
                 ],

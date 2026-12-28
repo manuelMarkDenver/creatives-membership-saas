@@ -10,6 +10,7 @@ import { isAtWork, worksShifts } from '../access/shift-days';
 import { createActivity, updateActivity } from '../activities/activities.service';
 import { ACTIVITY_COLORS, ACTIVITY_ICONS } from '../activities/activity-looks';
 import { finishPendingCard } from '../access/pending-card-tap';
+import { toPhPhone } from '../../common/utils/ph-phone';
 import { ActivityPayload, ActivitySavedPayload, MAX_PUSH_BATCH, OutboxEvent, PushResult, TapPayload } from './sync.types';
 
 type Tx = Prisma.TransactionClient;
@@ -392,7 +393,7 @@ export class SyncPushService {
       throw new Rejection('INVALID_EVENT', 'Malformed member');
     }
     const homeBranchId = await this.assertBranch(tx, ctx, m.homeBranchId);
-    const tenant = await tx.tenant.findUnique({ where: { id: ctx.tenantId }, select: { crossBranchAccessEnabled: true, placeType: true } });
+    const tenant = await tx.tenant.findUnique({ where: { id: ctx.tenantId }, select: { crossBranchAccessEnabled: true, placeType: true, country: true } });
     // Without the cross-branch add-on, members are always stored as home-branch only.
     const crossBranch = !!tenant?.crossBranchAccessEnabled;
     const scope = !crossBranch
@@ -408,12 +409,16 @@ export class SyncPushService {
       if (found !== new Set(allowed).size) throw new Rejection('INVALID_EVENT', 'Allowed branch is not in this gym');
     }
     const { firstName, lastName } = splitName(m.name);
-    const phone = isStr(m.phone) ? m.phone.slice(0, 40) : null;
+    const typedPhone = isStr(m.phone) ? m.phone.slice(0, 40) : null;
 
     const existingUser = await tx.user.findUnique({ where: { id: m.id }, include: { gymMemberProfile: true } });
     if (existingUser && existingUser.gymMemberProfile?.tenantId !== ctx.tenantId) {
       throw new Rejection('INVALID_EVENT', 'Member id belongs to another gym');
     }
+    // A wrong number is kept as typed, never refused: the tablet can't ask again, and without the member
+    // their card and payment would be refused too.
+    const keep = !typedPhone || typedPhone === existingUser?.phoneNumber || (tenant?.country ?? 'PH') !== 'PH';
+    const phone = keep ? typedPhone : (toPhPhone(typedPhone) ?? typedPhone);
 
     if (!existingUser) {
       await tx.user.create({

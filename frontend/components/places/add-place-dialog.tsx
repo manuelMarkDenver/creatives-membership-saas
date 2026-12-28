@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { PhoneInput } from '@/components/ui/phone-input'
 import { apiError } from '@/lib/hooks/use-staff'
 import { useCreateTenant } from '@/lib/hooks/use-tenants'
 import { useTenantContext } from '@/lib/providers/tenant-context'
@@ -90,7 +91,15 @@ export function AddPlaceDialog({ onClose }: { onClose: () => void }) {
             {field('lastName', 'Last name')}
           </div>
           {field('email', 'Email', 'email')}
-          {field('phone', 'Phone (optional)', 'tel')}
+          <div className="space-y-1.5">
+            <Label htmlFor="place-phone">Phone (optional)</Label>
+            <PhoneInput
+              id="place-phone"
+              autoComplete="off"
+              value={form.phone}
+              onChange={(e) => setForm({ ...form, phone: e.target.value })}
+            />
+          </div>
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancel

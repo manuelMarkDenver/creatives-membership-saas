@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { PhoneInput } from '@/components/ui/phone-input'
 import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import type { UpdateTenantDto } from '@/lib/api/tenants'
@@ -167,6 +168,16 @@ function Field(props: { id: string; label: string; value: string; onChange: (val
   )
 }
 
+function PhoneField(props: { id: string; value: string; saved: string; country?: string; onChange: (value: string) => void }) {
+  const { onChange, ...rest } = props
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={props.id}>Phone (optional)</Label>
+      <PhoneInput {...rest} onChange={(e) => onChange(e.target.value)} />
+    </div>
+  )
+}
+
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 
 function Details({ place }: { place: Place }) {
@@ -205,7 +216,7 @@ function Details({ place }: { place: Place }) {
       </div>
       <Field id="address" label="Address (optional)" value={form.address} onChange={set('address')} />
       <div className="grid gap-4 sm:grid-cols-2">
-        <Field id="phone" type="tel" label="Phone (optional)" value={form.phoneNumber} onChange={set('phoneNumber')} />
+        <PhoneField id="phone" value={form.phoneNumber} saved={saved.phoneNumber} country={place.country} onChange={set('phoneNumber')} />
         <Field id="email" type="email" label="Email (optional)" value={form.email} onChange={set('email')} />
       </div>
       <Field id="website" label="Website (optional)" placeholder="https://" value={form.websiteUrl} onChange={set('websiteUrl')} />
@@ -304,7 +315,7 @@ function OwnerForm({ place, owner }: { place: Place; owner: OwnerInfo }) {
           <Field id="owner-first" label="First name" value={form.firstName} onChange={set('firstName')} />
           <Field id="owner-last" label="Last name" value={form.lastName} onChange={set('lastName')} />
           <Field id="owner-email" type="email" label="Email (used to sign in)" value={form.email} onChange={set('email')} />
-          <Field id="owner-phone" type="tel" label="Phone (optional)" value={form.phoneNumber} onChange={set('phoneNumber')} />
+          <PhoneField id="owner-phone" value={form.phoneNumber} saved={saved.phoneNumber} country={place.country} onChange={set('phoneNumber')} />
         </div>
         <button
           type="button"

@@ -5,6 +5,7 @@ import { toast } from 'react-toastify'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { PhoneInput } from '@/components/ui/phone-input'
 import { Switch } from '@/components/ui/switch'
 import { RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import {
@@ -116,11 +117,12 @@ export function StaffDialog(props: { tenantId: string; member?: StaffMember; onC
           </Field>
           {showPhone && (
             <Field id="staff-phone" label="Phone (optional)">
-              <Input
+              <PhoneInput
                 id="staff-phone"
-                type="tel"
                 autoComplete="off"
-                value={form.phoneNumber}
+                value={form.phoneNumber ?? ''}
+                saved={member?.phoneNumber}
+                country={place.country}
                 onChange={(e) => set({ phoneNumber: e.target.value })}
               />
             </Field>

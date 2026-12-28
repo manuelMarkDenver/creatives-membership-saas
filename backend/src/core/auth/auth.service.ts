@@ -19,6 +19,7 @@ import {
 } from './auth-tokens';
 import { placeTypeForCategory } from '../../modules/place-types/place-types';
 import { newBillingRecord } from '../../modules/billing/billing-records';
+import { phoneToSave } from '../../common/utils/ph-phone';
 
 @Injectable()
 export class AuthService {
@@ -35,6 +36,8 @@ export class AuthService {
    */
   async registerTenant(data: RegisterTenantDto) {
     try {
+      const ownerPhone = phoneToSave(data.ownerPhoneNumber) ?? null;
+
       // Check if email already exists
       const existingUser = await this.prisma.user.findUnique({
         where: { email: data.ownerEmail },
@@ -95,7 +98,7 @@ export class AuthService {
             firstName: data.ownerFirstName.trim(),
             lastName: data.ownerLastName.trim(),
             email: data.ownerEmail.trim().toLowerCase(),
-            phoneNumber: data.ownerPhoneNumber?.trim() || null,
+            phoneNumber: ownerPhone,
             password: hashedPassword,
             role: 'OWNER',
             emailVerified: false,

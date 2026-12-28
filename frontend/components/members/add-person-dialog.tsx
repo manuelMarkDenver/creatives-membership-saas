@@ -11,7 +11,7 @@ import { AvatarPicker } from '@/components/members/avatar-picker'
 import PhotoUpload from '@/components/members/photo-upload'
 import { DaysField, goodDays } from '@/components/members/pass-dialogs'
 import { changesOf, MoreFields } from '@/components/members/edit-person-dialog'
-import { EMPTY_PERSON, Field, goodEmail, usePersonFields } from '@/components/members/person-form'
+import { EMPTY_PERSON, Field, goodEmail, PhoneField, usePersonFields } from '@/components/members/person-form'
 import { BranchOption } from '@/components/staff/branch-picker'
 import { apiClient } from '@/lib/api/client'
 import { gymMemberPhotosApi } from '@/lib/api/gym-member-photos'
@@ -178,10 +178,10 @@ export function AddPersonDialog(props: {
               />
               <AvatarPicker value={fields.avatar} onChange={(key) => set('avatar', key)} />
               <div className="grid gap-4 sm:grid-cols-2">
-                <Field name="phoneNumber" label="Phone" type="tel" fields={fields} set={set} />
+                <PhoneField name="phoneNumber" label="Phone" fields={fields} set={set} saved={EMPTY_PERSON} country={config.country} />
                 <Field name="email" label="Email" type="email" fields={fields} set={set} />
               </div>
-              <MoreFields fields={fields} set={set} />
+              <MoreFields fields={fields} set={set} saved={EMPTY_PERSON} />
             </div>
           </details>
           <DialogFooter>

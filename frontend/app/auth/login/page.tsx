@@ -12,6 +12,7 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { PhoneInput } from '@/components/ui/phone-input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { authApi } from '@/lib/api/client'
 import { useStartSession } from '@/lib/auth/use-start-session'
@@ -246,7 +247,15 @@ function SignUp({ preset }: { preset: string | null }) {
         {field('lastName', 'Your last name', 'family-name')}
       </div>
       {field('email', 'Your email', 'email', 'email')}
-      {field('phone', 'Phone (optional)', 'tel', 'tel')}
+      <div className="space-y-1.5">
+        <Label htmlFor="signup-phone">Phone (optional)</Label>
+        <PhoneInput
+          id="signup-phone"
+          autoComplete="tel"
+          value={form.phone}
+          onChange={(e) => setForm({ ...form, phone: e.target.value })}
+        />
+      </div>
       <Problem text={problem} />
       <Button type="submit" className="w-full" disabled={busy || !ready}>
         {busy ? 'One moment...' : 'Start free'}

@@ -154,7 +154,7 @@ describe('Staff data (e2e)', () => {
 
   it('saving a person does not send their secrets back', async () => {
     const res = await call('patch', `/gym/users/${ids.staff}`, 'manager', {
-      phoneNumber: '1',
+      phoneNumber: '0917 123 4567',
     }).expect(200);
     await expectNoSecrets(res.text);
   });

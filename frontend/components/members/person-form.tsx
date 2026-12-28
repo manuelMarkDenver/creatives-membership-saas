@@ -3,6 +3,7 @@
 import { useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { PhoneInput } from '@/components/ui/phone-input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Textarea } from '@/components/ui/textarea'
 
@@ -98,6 +99,30 @@ export function Field(props: {
         placeholder={props.placeholder}
         maxLength={props.maxLength}
         value={props.fields[props.name]}
+        onChange={(e) => props.set(props.name, e.target.value)}
+      />
+    </div>
+  )
+}
+
+/** `saved` is what they had, `country` that of the place (see PhoneInput). */
+export function PhoneField(props: {
+  name: keyof PersonFields
+  label: string
+  fields: PersonFields
+  set: Set
+  saved: PersonFields
+  country?: string
+}) {
+  const id = `person-${props.name}`
+  return (
+    <div className="space-y-1.5">
+      <Label htmlFor={id}>{props.label}</Label>
+      <PhoneInput
+        id={id}
+        value={props.fields[props.name]}
+        saved={props.saved[props.name]}
+        country={props.country}
         onChange={(e) => props.set(props.name, e.target.value)}
       />
     </div>

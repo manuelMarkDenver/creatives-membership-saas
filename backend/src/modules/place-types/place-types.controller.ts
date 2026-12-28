@@ -49,11 +49,17 @@ export class PlaceTypesController {
     if (!id) throw new ForbiddenException('No place selected');
     const tenant = await this.prisma.tenant.findUnique({
       where: { id },
-      select: { id: true, placeType: true, featureOverrides: true },
+      select: {
+        id: true,
+        placeType: true,
+        featureOverrides: true,
+        country: true,
+      },
     });
     if (!tenant) throw new NotFoundException('Place not found');
     return {
       tenantId: tenant.id,
+      country: tenant.country,
       placeType: resolvePlaceConfig(tenant.placeType, tenant.featureOverrides),
     };
   }

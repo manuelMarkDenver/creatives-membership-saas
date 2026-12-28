@@ -12,6 +12,7 @@ import {
   hasFitness,
   LongField,
   PersonFields,
+  PhoneField,
   Pick,
   usePersonFields,
 } from '@/components/members/person-form'
@@ -61,9 +62,15 @@ export function changesOf(before: PersonFields, after: PersonFields) {
 }
 
 /** Everything about someone except their name and how to reach them. */
-export function MoreFields({ fields, set }: { fields: PersonFields; set: (f: keyof PersonFields, v: string) => void }) {
+export function MoreFields(props: {
+  fields: PersonFields
+  set: (f: keyof PersonFields, v: string) => void
+  saved: PersonFields
+}) {
+  const { fields, set, saved } = props
   const { config } = usePlaceConfig()
   const p = { fields, set }
+  const phone = { ...p, saved, country: config.country }
   const fitness = hasFitness(config.key) || FITNESS.some((f) => fields[f])
   return (
     <>
@@ -75,7 +82,7 @@ export function MoreFields({ fields, set }: { fields: PersonFields; set: (f: key
         <legend className="font-semibold">In an emergency, call</legend>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field name="emergencyContactName" label="Name" {...p} />
-          <Field name="emergencyContactPhone" label="Phone" type="tel" {...p} />
+          <PhoneField name="emergencyContactPhone" label="Phone" {...phone} />
         </div>
         <Field name="emergencyContactRelation" label="Who they are (mother, friend...)" {...p} />
       </fieldset>
@@ -92,7 +99,7 @@ export function MoreFields({ fields, set }: { fields: PersonFields; set: (f: key
             <Field name="favoriteEquipment" label="Favorite equipment" {...p} />
             <Field name="preferredTrainer" label="Trainer" {...p} />
           </div>
-          <Field name="trainerContactNumber" label="Trainer's phone" type="tel" {...p} />
+          <PhoneField name="trainerContactNumber" label="Trainer's phone" {...phone} />
           <LongField name="fitnessGoals" label="Goals" {...p} />
         </fieldset>
       )}
@@ -140,7 +147,7 @@ export function EditPersonDialog({ person, onClose }: { person: Person; onClose:
           <div className="grid gap-4 sm:grid-cols-2">
             <Field name="firstName" label="First name" fields={fields} set={set} />
             <Field name="lastName" label="Last name" fields={fields} set={set} />
-            <Field name="phoneNumber" label="Phone" type="tel" fields={fields} set={set} />
+            <PhoneField name="phoneNumber" label="Phone" fields={fields} set={set} saved={before} country={config.country} />
             <Field name="email" label="Email" type="email" fields={fields} set={set} />
           </div>
           {worksHere(person, config) && (
@@ -153,7 +160,7 @@ export function EditPersonDialog({ person, onClose }: { person: Person; onClose:
               </div>
             </fieldset>
           )}
-          <MoreFields fields={fields} set={set} />
+          <MoreFields fields={fields} set={set} saved={before} />
           <DialogFooter>
             <Button type="button" variant="ghost" onClick={onClose}>
               Cancel

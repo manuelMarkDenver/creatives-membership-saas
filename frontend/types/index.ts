@@ -69,6 +69,8 @@ export interface Tenant {
   featureOverrides?: Partial<import('@/lib/place-types').PlaceFeatures> | null
   /** The type with this place's switches applied (sent by the tenant API). */
   placeConfig?: import('@/lib/place-types').PlaceConfig
+  /** ISO code, for phone numbers. */
+  country?: string
   logoUrl?: string
   address?: string
   phoneNumber?: string

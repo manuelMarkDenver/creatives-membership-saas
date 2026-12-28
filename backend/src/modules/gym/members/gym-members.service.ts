@@ -36,6 +36,7 @@ import {
   assertSameTenant,
   TenantCaller,
 } from '../../../core/guard/tenant-scope';
+import { countryOf, phoneToSave } from '../../../common/utils/ph-phone';
 
 @Injectable()
 export class GymMembersService {
@@ -75,6 +76,7 @@ export class GymMembersService {
       );
     }
 
+    const country = await countryOf(this.prisma, tenantId);
     const results: Array<{
       externalMemberId: string;
       status: 'CREATED' | 'UPDATED' | 'FAILED';
@@ -106,8 +108,6 @@ export class GymMembersService {
       }
 
       const email = row?.email?.trim().toLowerCase() || null;
-      const phoneNumber = row?.phoneNumber?.trim() || null;
-
       try {
         const outcome = await this.prisma.$transaction(async (tx) => {
           await holdCodes(tx, tenantId);
@@ -118,8 +118,19 @@ export class GymMembersService {
                 externalMemberId,
               },
             },
-            select: { userId: true, primaryBranchId: true },
+            select: {
+              userId: true,
+              primaryBranchId: true,
+              user: { select: { phoneNumber: true } },
+            },
           });
+          // A wrong one stops only its own row
+          const phoneNumber =
+            phoneToSave(
+              row?.phoneNumber,
+              existingProfile?.user.phoneNumber,
+              country,
+            ) ?? null;
 
           if (!existingProfile) {
             await this.billingService.assertCanAddPerson(tenantId);
@@ -310,8 +321,14 @@ export class GymMembersService {
       // Places where nobody pays (home, office) have no passes, so no days or payment either.
       const place = await this.prisma.tenant.findUnique({
         where: { id: tenantId },
-        select: { placeType: true, featureOverrides: true },
+        select: { placeType: true, featureOverrides: true, country: true },
       });
+      const phoneNumber = phoneToSave(data.phoneNumber, null, place?.country);
+      const emergencyContactPhone = phoneToSave(
+        data.emergencyContactPhone,
+        null,
+        place?.country,
+      );
       const config = resolvePlaceConfig(
         place?.placeType,
         place?.featureOverrides,
@@ -347,7 +364,7 @@ export class GymMembersService {
             firstName: userFirstName,
             lastName: userLastName,
             email: data.email?.trim().toLowerCase() || null,
-            phoneNumber: data.phoneNumber?.trim() || null,
+            phoneNumber,
             role: 'CLIENT', // Platform-level role for gym members
             tenantId: tenantId,
           },
@@ -371,7 +388,7 @@ export class GymMembersService {
             accessLevel: 'SINGLE_BRANCH', // Cross-branch is opt-in (tenant add-on + per-member setting)
             cardStatus: 'PENDING_CARD', // Set card status for access control
             emergencyContactName: data.emergencyContactName,
-            emergencyContactPhone: data.emergencyContactPhone,
+            emergencyContactPhone,
             emergencyContactRelation: data.emergencyContactRelation,
             dateOfBirth: data.dateOfBirth ? new Date(data.dateOfBirth) : null,
             joinedDate: startDate,
