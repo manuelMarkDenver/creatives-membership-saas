@@ -31,6 +31,11 @@ import {
   reopenCancelledPass,
 } from '../../modules/gym/passes/pass-sales';
 import { NOT_HIDDEN } from '../../modules/gym/passes/pass-changes';
+import {
+  countryOf,
+  phoneSearches,
+  phoneToSave,
+} from '../../common/utils/ph-phone';
 
 @Injectable()
 export class UsersService {
@@ -160,7 +165,13 @@ export class UsersService {
         lastName: data.lastName.trim(),
         tenantId: tenantId || null,
         email: data.email?.trim().toLowerCase() || null,
-        phoneNumber: data.phoneNumber?.trim() || null,
+        phoneNumber: data.phoneNumber
+          ? phoneToSave(
+              data.phoneNumber,
+              null,
+              await countryOf(this.prisma, tenantId),
+            )
+          : null,
         notes: data.notes?.trim() || null,
         role: data.role || null,
         photoUrl: data.photoUrl || null,
@@ -254,6 +265,43 @@ export class UsersService {
     }
   }
 
+  /** The phones in a change, checked. One that is already saved passes, whatever it is. */
+  private async phonesToSave(
+    user: { id: string; tenantId: string | null; phoneNumber: string | null },
+    data: UpdateUserDto,
+  ) {
+    const { phoneNumber, emergencyContactPhone, trainerContactNumber } = data;
+    if (!phoneNumber && !emergencyContactPhone && !trainerContactNumber)
+      return {};
+    const country = await countryOf(this.prisma, user.tenantId);
+    const profile =
+      emergencyContactPhone || trainerContactNumber
+        ? await this.prisma.gymMemberProfile.findUnique({
+            where: { userId: user.id },
+            select: { emergencyContactPhone: true, trainerContactNumber: true },
+          })
+        : null;
+    return {
+      ...(phoneNumber && {
+        phoneNumber: phoneToSave(phoneNumber, user.phoneNumber, country),
+      }),
+      ...(emergencyContactPhone && {
+        emergencyContactPhone: phoneToSave(
+          emergencyContactPhone,
+          profile?.emergencyContactPhone,
+          country,
+        ),
+      }),
+      ...(trainerContactNumber && {
+        trainerContactNumber: phoneToSave(
+          trainerContactNumber,
+          profile?.trainerContactNumber,
+          country,
+        ),
+      }),
+    };
+  }
+
   async updateUser(id: string, data: UpdateUserDto, changedBy?: string) {
     try {
       // Validate user ID format
@@ -279,8 +327,7 @@ export class UsersService {
       if (updateData.lastName) updateData.lastName = updateData.lastName.trim();
       if (updateData.email)
         updateData.email = updateData.email.trim().toLowerCase();
-      if (updateData.phoneNumber)
-        updateData.phoneNumber = updateData.phoneNumber.trim();
+      Object.assign(updateData, await this.phonesToSave(existingUser, data));
       if (updateData.notes) updateData.notes = updateData.notes.trim();
 
       const workDetails: WorkDetails = {};
@@ -799,7 +846,9 @@ export class UsersService {
           { firstName: { contains: filters.search, mode: 'insensitive' } },
           { lastName: { contains: filters.search, mode: 'insensitive' } },
           { email: { contains: filters.search, mode: 'insensitive' } },
-          { phoneNumber: { contains: filters.search, mode: 'insensitive' } },
+          ...phoneSearches(filters.search).map((number) => ({
+            phoneNumber: { contains: number, mode: 'insensitive' },
+          })),
           // Of people who work here. A member's own number comes from an import and isn't shown.
           {
             gymMemberProfile: {

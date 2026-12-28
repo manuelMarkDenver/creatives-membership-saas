@@ -8,6 +8,7 @@ import { Checkbox } from '@/components/ui/checkbox'
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { PhoneInput } from '@/components/ui/phone-input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { branchesApi } from '@/lib/api'
 import { nameOf, useRefreshPeople } from '@/lib/hooks/use-people'
@@ -32,7 +33,8 @@ export function useRefreshBranches() {
 /** Add a branch, or change one. Mount it only while open. */
 export function BranchDialog(props: { branch?: Branch; tenantId: string; extraPrice: number; onClose: () => void }) {
   const { branch } = props
-  const { walkIns } = usePlaceConfig().config.features
+  const { config } = usePlaceConfig()
+  const { walkIns } = config.features
   const refresh = useRefreshBranches()
   const [name, setName] = useState(branch?.name ?? '')
   const [address, setAddress] = useState(branch?.address ?? '')
@@ -98,7 +100,13 @@ export function BranchDialog(props: { branch?: Branch; tenantId: string; extraPr
           <div className="grid gap-4 sm:grid-cols-2">
             <div className="space-y-1.5">
               <Label htmlFor="branch-phone">Phone (optional)</Label>
-              <Input id="branch-phone" type="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+              <PhoneInput
+                id="branch-phone"
+                value={phone}
+                saved={branch?.phoneNumber}
+                country={config.country}
+                onChange={(e) => setPhone(e.target.value)}
+              />
             </div>
             <div className="space-y-1.5">
               <Label htmlFor="branch-email">Email (optional)</Label>

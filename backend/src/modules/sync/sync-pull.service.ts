@@ -18,6 +18,7 @@ import {
 import { endOfPassDate } from '../gym/passes/pass-dates';
 import { memberStandings } from '../gym/passes/member-standing';
 import { placeBilling } from '../billing/place-stop';
+import { localPhone } from '../../common/utils/ph-phone';
 import { resolvePlaceConfig, type PlaceConfig } from '../place-types/place-types';
 
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -173,7 +174,8 @@ export class SyncPullService {
         tenantId,
         homeBranchId: p.primaryBranchId ?? fallbackBranchId,
         name: `${p.user.firstName} ${p.user.lastName}`.trim(),
-        phone: p.user.phoneNumber ?? null,
+        // Tablets look for the text as typed, and people type 0917..., not +63917...
+        phone: localPhone(p.user.phoneNumber),
         accessScope: scope,
         allowedBranchIds: scope === 'SELECTED' ? allowed : [],
         disabled: !!p.deletedAt || !!p.user.deletedAt || p.status === 'SUSPENDED',

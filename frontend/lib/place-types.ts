@@ -48,6 +48,8 @@ export interface PlaceTypeDefinition {
 export interface PlaceConfig extends PlaceTypeDefinition {
   typeFeatures: PlaceFeatures
   overrides: Partial<PlaceFeatures>
+  /** ISO code of the place, for phone numbers. */
+  country?: string
 }
 
 /** Has a list of breaks for its staff (activity-defaults.ts on the server). */
@@ -108,9 +110,10 @@ export function usePlaceConfig() {
     profile?.role === 'SUPER_ADMIN' ? currentTenant?.id ?? null : profile?.tenantId ?? currentTenant?.id ?? null
   const query = useQuery({
     queryKey: placeTypeKeys.current(tenantId),
-    queryFn: async (): Promise<PlaceConfig> =>
-      (await apiClient.get('/place-types/current', { params: tenantId ? { tenantId } : undefined })).data
-        .placeType,
+    queryFn: async (): Promise<PlaceConfig> => {
+      const { data } = await apiClient.get('/place-types/current', { params: tenantId ? { tenantId } : undefined })
+      return { ...data.placeType, country: data.country }
+    },
     enabled: !!tenantId,
     staleTime: 60 * 1000,
   })

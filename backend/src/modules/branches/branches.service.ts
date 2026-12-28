@@ -15,6 +15,7 @@ import {
 } from './dto/branch.dto';
 import { assertSameTenant, TenantCaller } from '../../core/guard/tenant-scope';
 import { resolvePlaceType } from '../place-types/place-types';
+import { countryOf, phoneToSave } from '../../common/utils/ph-phone';
 
 /** A member's card works at the branch that holds it, so it moves with them. */
 async function moveMemberCards(
@@ -98,9 +99,15 @@ export class BranchesService {
         }
       }
 
+      const phoneNumber = phoneToSave(
+        createBranchDto.phoneNumber,
+        null,
+        await countryOf(this.prisma, createBranchDto.tenantId),
+      );
+
       // Create the branch
       const branch = await this.prisma.branch.create({
-        data: createBranchDto as any,
+        data: { ...createBranchDto, phoneNumber } as any,
       });
 
       return branch;
@@ -145,6 +152,15 @@ export class BranchesService {
       throw new NotFoundException('Branch not found');
     }
 
+    const data = {
+      ...updateBranchDto,
+      phoneNumber: phoneToSave(
+        updateBranchDto.phoneNumber,
+        branch.phoneNumber,
+        await countryOf(this.prisma, branch.tenantId),
+      ),
+    };
+
     // Handle main branch swap logic
     if (updateBranchDto.isMainBranch === true && !branch.isMainBranch) {
       // Check if there's already a main branch
@@ -169,7 +185,7 @@ export class BranchesService {
           // Set new main branch
           return tx.branch.update({
             where: { id: branchId },
-            data: updateBranchDto,
+            data,
           });
         });
       }
@@ -177,7 +193,7 @@ export class BranchesService {
 
     return this.prisma.branch.update({
       where: { id: branchId },
-      data: updateBranchDto,
+      data,
     });
   }
 

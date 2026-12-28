@@ -27,6 +27,7 @@ import {
   usePeopleRights,
 } from '@/lib/hooks/use-people'
 import { usePlaceConfig } from '@/lib/place-types'
+import { phoneHas } from '@/lib/utils/ph-phone'
 
 const PAGE_SIZE = 25
 
@@ -92,7 +93,12 @@ export function PeopleList({ staff: onStaff = false }: { staff?: boolean }) {
   const words = search.trim().toLowerCase()
   const rows = all
     .filter((r) => active.fits(r.standing))
-    .filter((r) => !words || `${r.name} ${r.person.email ?? ''} ${r.person.phoneNumber ?? ''} ${employeeCode(r.person, config)}`.toLowerCase().includes(words))
+    .filter(
+      (r) =>
+        !words ||
+        `${r.name} ${r.person.email ?? ''} ${r.person.phoneNumber ?? ''} ${employeeCode(r.person, config)}`.toLowerCase().includes(words) ||
+        phoneHas(r.person.phoneNumber, words),
+    )
     .sort((a, b) => a.name.localeCompare(b.name))
   const lastPage = Math.max(1, Math.ceil(rows.length / PAGE_SIZE))
   const shown = Math.min(page, lastPage)

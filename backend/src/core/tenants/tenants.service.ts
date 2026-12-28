@@ -15,6 +15,7 @@ import { Prisma } from '@prisma/client';
 import slugify from 'slugify';
 import { BillingService } from '../../modules/billing/billing.service';
 import { newBillingRecord } from '../../modules/billing/billing-records';
+import { phoneToSave } from '../../common/utils/ph-phone';
 import * as bcrypt from 'bcrypt';
 import {
   addOnOverrides,
@@ -49,6 +50,9 @@ export class TenantsService {
             `Invalid business category. Must be one of: ${Object.values(BusinessCategory).join(', ')}`,
           );
         }
+
+        const phoneNumber = phoneToSave(data.phoneNumber);
+        const ownerPhone = phoneToSave(data.ownerPhoneNumber);
 
         const slug = slugify(data.name.trim(), { lower: true, strict: true });
 
@@ -91,7 +95,7 @@ export class TenantsService {
             billing: { create: newBillingRecord(placeType) },
             logoUrl: data.logoUrl,
             address: data.address,
-            phoneNumber: data.phoneNumber,
+            phoneNumber,
             email: data.email,
             websiteUrl: data.websiteUrl,
             description: data.description,
@@ -113,7 +117,7 @@ export class TenantsService {
             firstName: data.ownerFirstName,
             lastName: data.ownerLastName,
             email: data.ownerEmail,
-            phoneNumber: data.ownerPhoneNumber,
+            phoneNumber: ownerPhone,
             password: hashedPassword,
             role: Role.OWNER,
             // No link is emailed: the super admin hands over the password, so it has to work.
@@ -401,7 +405,14 @@ export class TenantsService {
       }
 
       const { featureOverrides, ...rest } = data;
-      const updateData: Prisma.TenantUpdateInput & { slug?: string } = { ...rest };
+      const updateData: Prisma.TenantUpdateInput & { slug?: string } = {
+        ...rest,
+        phoneNumber: phoneToSave(
+          rest.phoneNumber,
+          existingTenant.phoneNumber,
+          existingTenant.country,
+        ),
+      };
       // Only known feature keys with true/false are kept; {} or null means "the type's defaults".
       if (featureOverrides !== undefined) {
         const clean = cleanFeatureOverrides(featureOverrides);
@@ -613,7 +624,11 @@ export class TenantsService {
           ...(ownerData.lastName && { lastName: ownerData.lastName.trim() }),
           ...(ownerData.email && { email: ownerData.email.trim() }),
           ...(ownerData.phoneNumber && {
-            phoneNumber: ownerData.phoneNumber.trim(),
+            phoneNumber: phoneToSave(
+              ownerData.phoneNumber,
+              owner.phoneNumber,
+              existingTenant.country,
+            ),
           }),
         },
       });

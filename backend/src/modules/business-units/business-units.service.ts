@@ -5,6 +5,7 @@ import {
 } from '@nestjs/common';
 import { PrismaService } from '../../core/prisma/prisma.service';
 import { BusinessUnitType, SaasSubscriptionStatus } from '@prisma/client';
+import { countryOf, phoneToSave } from '../../common/utils/ph-phone';
 
 export interface CreateBusinessUnitDto {
   tenantId: string;
@@ -53,6 +54,12 @@ export class BusinessUnitsService {
       throw new BadRequestException(canCreate.reason);
     }
 
+    const phoneNumber = phoneToSave(
+      createDto.phoneNumber,
+      null,
+      tenant.country,
+    );
+
     // Calculate trial end date
     const trialEndsAt = new Date();
     trialEndsAt.setDate(trialEndsAt.getDate() + tenant.trialDurationDays);
@@ -64,7 +71,7 @@ export class BusinessUnitsService {
         name: createDto.name,
         unitType: createDto.unitType || BusinessUnitType.LOCATION,
         address: createDto.address,
-        phoneNumber: createDto.phoneNumber,
+        phoneNumber,
         email: createDto.email,
         isPaid: false, // Always start as free/trial
         trialEndsAt,
@@ -225,12 +232,17 @@ export class BusinessUnitsService {
     updateDto: UpdateBusinessUnitDto,
   ) {
     // Verify unit exists and belongs to tenant
-    await this.getBusinessUnit(unitId, tenantId);
+    const unit = await this.getBusinessUnit(unitId, tenantId);
 
     return this.prisma.businessUnit.update({
       where: { id: unitId },
       data: {
         ...updateDto,
+        phoneNumber: phoneToSave(
+          updateDto.phoneNumber,
+          unit.phoneNumber,
+          await countryOf(this.prisma, tenantId),
+        ),
         updatedAt: new Date(),
       },
       include: {

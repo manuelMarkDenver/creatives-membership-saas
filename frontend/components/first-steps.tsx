@@ -8,6 +8,7 @@ import { KindSelect } from '@/components/places/kind-select'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { PhoneInput } from '@/components/ui/phone-input'
 import { branchesApi } from '@/lib/api'
 import { authApi } from '@/lib/api/client'
 import { onboardingApi } from '@/lib/api/onboarding'
@@ -15,6 +16,7 @@ import { tenantsApi } from '@/lib/api/tenants'
 import { authManager } from '@/lib/auth/auth-utils'
 import { useBillingStatus } from '@/lib/hooks/use-billing'
 import { useChangePassword } from '@/lib/hooks/use-gym-users'
+import { usePlaceConfig } from '@/lib/place-types'
 import { useTenantContext } from '@/lib/providers/tenant-context'
 import type { Branch, Tenant } from '@/types'
 
@@ -218,6 +220,7 @@ function PlaceStep(props: { step: string; place: Tenant | null; onDone: (place: 
 }
 
 function BranchStep(props: { step: string; branch?: Branch; onDone: () => Promise<void> }) {
+  const { config } = usePlaceConfig()
   const { branch } = props
   const [name, setName] = useState(branch?.name ?? '')
   const [address, setAddress] = useState(branch?.address ?? '')
@@ -252,7 +255,14 @@ function BranchStep(props: { step: string; branch?: Branch; onDone: () => Promis
           </div>
           <div className="space-y-1.5">
             <Label htmlFor="step-phone">Phone (optional)</Label>
-            <Input id="step-phone" type="tel" autoComplete="tel" value={phone} onChange={(e) => setPhone(e.target.value)} />
+            <PhoneInput
+              id="step-phone"
+              autoComplete="tel"
+              value={phone}
+              saved={branch.phoneNumber}
+              country={config.country}
+              onChange={(e) => setPhone(e.target.value)}
+            />
           </div>
         </>
       )}
